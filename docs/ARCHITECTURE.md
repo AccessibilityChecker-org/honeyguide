@@ -1,0 +1,146 @@
+# Architecture
+
+A map of the codebase and the reasoning behind the parts that are not obvious.
+Read this before adding a check, a rule, or anything that makes a request.
+
+## Layout
+
+```
+src/
+  errors.ts          Error taxonomy. Everything thrown deliberately has a stable `code`.
+  validate.ts        Runtime validation for values crossing a trust boundary.
+  severity.ts        The agent-impact scale, and its mapping onto axe's scale.
+
+  html/
+    tokenizer.ts     Tolerant HTML tokenizer, a state machine over the source.
+    document.ts      Queryable document model built from the tokens.
+
+  net/
+    ip.ts            IP parsing and CIDR classification.
+    url-policy.ts    The one place that decides whether a destination may be contacted.
+    budget.ts        Deadline, byte budget, request budget, cancellation.
+    http-client.ts   The only outbound path: manual redirects, streaming caps, retries.
+
+  core/engine.ts     The DOM rule engine.
+  rules/             The eight element-level rules, one file each.
+  registry.ts        The rule registry: the single source of truth.
+  adapters/axe.ts    Optional front end for teams already running axe-core.
+
+  readiness/
+    types.ts         Every shape the audit produces or consumes.
+    context.ts       Fetches what a scan needs, once, and parses it.
+    checks/          The 37 site-level checks, grouped by category.
+    emerging.ts      Signals too new to require.
+    guidance.ts      The fix catalog: problem, meaning, steps, examples.
+    mcp-probe.ts     The opt-in live MCP quality suite.
+    index.ts         Orchestration, option validation, scoring, tiers.
+
+  cli/
+    args.ts          Argument parsing and the CI gate. No I/O, fully unit-testable.
+    main.ts          The command. Returns an exit code; it never calls process.exit.
+```
+
+`bin/honeyguide.js` is a shim that calls `main()` and sets `process.exitCode`. Everything
+worth testing is therefore reachable in-process.
+
+## Why there is a hand-written HTML parser
+
+The readiness checks read raw server HTML, and the only honest way to read HTML is to
+parse it. Pattern matching is fine right up until it is not:
+
+- `<a href="/x" title="a>b">` ends the tag early
+- `if (a < b)` in prose looks like a tag opening
+- `</div>` inside a JavaScript string looks like markup
+- one unclosed quote swallows the rest of the document
+
+None of these are exotic; all four occur on ordinary sites, and each one produces a wrong
+measurement rather than an error, which is the worst failure mode a measurement tool has.
+
+The alternative was a parser dependency, and zero runtime dependencies is a property
+worth keeping for something people run in CI. So `src/html` implements the
+tokenization states from the HTML Standard that decide where a tag starts and ends,
+including raw-text elements, comments, unquoted attributes and end-of-input in every
+state. `document.ts` then reconstructs nesting using the implied-end-tag rules, so an
+unclosed `<p>` or a bare `<li>` yields the shape a browser would build.
+
+It is not a conforming parser and does not try to be. It never throws, always terminates,
+and every state advances the cursor. `test/unit/html.test.ts` is the list of cases that
+pattern matching gets wrong, plus a hostile-input set that asserts no throw and no hang.
+
+The DOM rules do not use any of this. They run against a real document (browser, jsdom,
+Playwright) where real DOM semantics are available.
+
+## Why the network layer is its own module
+
+A scanner that fetches whatever a target tells it to fetch can be pointed at
+`169.254.169.254` and read cloud credentials, or at `127.0.0.1:6379` and talk to Redis.
+That is not a hypothetical: the natural implementation, `fetch(url, { redirect: 'follow' })`,
+has exactly this property, because the redirect is the target's choice.
+
+So every outbound request goes through `HttpClient`, which:
+
+- validates each destination through `UrlPolicy` **including every redirect hop**, which
+  is why automatic redirect following is switched off
+- reads bodies as a stream against a byte counter, cancelling at the cap, rather than
+  buffering first and measuring afterwards
+- draws on a shared `ScanBudget` for deadline, total bytes and total requests
+- retries only genuinely transient failures, with capped jittered backoff
+- gives up on an origin that keeps failing, instead of hammering it
+
+Failures are values, not exceptions: a check needs to say "the homepage answered 503"
+without a try/catch around every call. `HttpResponse.failure` is non-null when no usable
+HTTP response was obtained, and `status` is 0.
+
+The limits of this design, in particular DNS rebinding between validation and connection,
+are written down in [SECURITY.md](../SECURITY.md) rather than left to be discovered.
+
+## Validation and error handling
+
+TypeScript checks the code that is compiled. It cannot check what a JavaScript caller
+passes at runtime, what a network response contains, or what `JSON.parse` produced. Three
+rules follow from that:
+
+1. **Public entry points assert.** `scan`, `checkReadiness` and the axe adapter validate
+   every argument and throw a typed error naming the parameter. Unknown option keys are an
+   error, not a silent no-op, because a typo in a CI gate is a gate that does not gate.
+2. **Remote data narrows.** Anything that came off the network goes through the `as*` and
+   `parse*` helpers in `validate.ts`, which return `undefined` rather than throwing.
+   `recordValues(x)` exists because `Object.values("abc")` returns the characters, which is
+   a silent wrong answer when `x` came from someone else's server.
+3. **Failures degrade, and say so.** A check that cannot run is reported as `na` with
+   `unmeasured: true` and an evidence string explaining why, never as a `fail`. A spent
+   deadline is a fact about the scan, not a finding about the site.
+
+## Scoring
+
+Weights live on the check definitions. Core weights must sum to 75, which a test enforces:
+if you add a core check you have to rebalance, deliberately. `impact` is derived from
+weight and bucket rather than judged separately, so severity can never contradict the
+score. The readable floor is the one editorial override, and it is applied in one function
+with a comment explaining why.
+
+## Adding things
+
+**A DOM rule**: one file in `src/rules/`, registered in `src/registry.ts`, tested in
+`test/unit/rules.test.ts`, docs regenerated with `npm run docs`.
+
+**A readiness check**: one entry in the matching `src/readiness/checks/*.ts` file, plus a
+`GUIDANCE` entry (a test fails without one), plus a test. If it needs a document that is
+not fetched yet, add one line to `RESOURCE_PATHS` in `types.ts` and update the README's
+"What the scanner sends to your site".
+
+**Anything that makes a request**: use `context.http`. Do not call `fetch` directly; that
+is the whole point of the network layer.
+
+## Toolchain
+
+```bash
+npm ci
+npm run check     # typecheck, lint, format check, tests
+npm run build     # tsc to dist/
+npm test          # compiles src + test to build/, then runs node:test
+```
+
+Tests are TypeScript and compile against the real sources, so they exercise what ships.
+Lint enforces readability as well as correctness: identifiers of one character, functions
+past a complexity budget and several statements on a line are build failures.

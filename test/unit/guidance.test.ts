@@ -1,0 +1,156 @@
+/**
+ * The metadata layer: guidance, impact and audience membership.
+ *
+ * These assertions exist so the catalog and the check registry cannot drift:
+ * a renamed check with an orphaned guidance entry is a silent regression that
+ * only shows up as a blank panel in whatever renders the report.
+ */
+
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  AUDIENCES,
+  CHECKS,
+  GUIDANCE,
+  IMPACT_LEVELS,
+  PROFILES,
+  audiencesFor,
+  checkImpact,
+} from '../../src/readiness/index.js';
+import type { Impact } from '../../src/readiness/types.js';
+import { GOOD_ROUTES } from '../support/fixtures.js';
+import { scanRoutes } from '../support/readiness.js';
+
+describe('guidance catalog', () => {
+  it('covers every check and nothing else', () => {
+    const ids = new Set(CHECKS.map((check) => check.id));
+    for (const check of CHECKS) {
+      const entry = GUIDANCE[check.id];
+      assert.ok(entry, `${check.id} has no guidance entry`);
+      assert.ok(entry.problem.length > 10, `${check.id} needs a problem sentence`);
+      if (entry.partialProblem !== undefined) {
+        assert.ok(
+          entry.partialProblem.length > 10,
+          `${check.id} partialProblem must be a sentence`,
+        );
+        assert.notEqual(
+          entry.partialProblem,
+          entry.problem,
+          `${check.id} partialProblem repeats problem, so it earns nothing`,
+        );
+      }
+      assert.ok(entry.meaning.length > 40, `${check.id} needs a meaning paragraph`);
+      assert.ok(entry.steps.length >= 2, `${check.id} needs at least two fix steps`);
+      assert.ok(Array.isArray(entry.standards), `${check.id} needs a standards array`);
+      for (const sample of [entry.good, entry.bad]) {
+        if (sample !== undefined) {
+          assert.ok(
+            sample.label !== '' && sample.lang !== '' && sample.code !== '',
+            `${check.id} has a malformed code sample`,
+          );
+        }
+      }
+      if (entry.docs !== undefined) {
+        assert.match(entry.docs.url, /^https:\/\//, `${check.id} docs url must be https`);
+      }
+    }
+    for (const id of Object.keys(GUIDANCE)) {
+      assert.ok(ids.has(id), `guidance for "${id}" matches no check: a rename went unnoticed`);
+    }
+  });
+
+  it('links WCAG only where a check restates a criterion', () => {
+    const mapped = Object.entries(GUIDANCE).filter(([, entry]) => entry.wcag !== undefined);
+    assert.equal(
+      mapped.length,
+      5,
+      'the WCAG overlap is deliberately sparse; changing it is a decision, not a refactor',
+    );
+    for (const [id, entry] of mapped) {
+      const wcag = entry.wcag;
+      assert.ok(wcag);
+      assert.match(wcag.criterion, /^\d+\.\d+\.\d+$/, `${id} criterion should look like 1.3.1`);
+      assert.ok(['A', 'AA', 'AAA'].includes(wcag.level), `${id} has a bad level`);
+      assert.ok(wcag.axeRules.length > 0 && wcag.why !== '', `${id} needs rule ids and a why`);
+    }
+  });
+});
+
+describe('impact levels', () => {
+  it('is derived from the weight, never a second opinion on it', () => {
+    assert.equal(checkImpact(13, 'core'), 'high');
+    assert.equal(checkImpact(7, 'core'), 'high');
+    assert.equal(checkImpact(4, 'core'), 'medium');
+    assert.equal(checkImpact(3, 'extended'), 'medium');
+    assert.equal(checkImpact(2, 'extended'), 'low');
+  });
+
+  it('always ranks the heaviest check above the lightest', () => {
+    const rank: Record<Impact, number> = { high: 3, medium: 2, low: 1 };
+    const sorted = [...CHECKS].sort((left, right) => right.weight - left.weight);
+    const heaviest = sorted[0];
+    const lightest = sorted[sorted.length - 1];
+    assert.ok(heaviest && lightest);
+    assert.ok(
+      rank[checkImpact(heaviest.weight, heaviest.bucket)] >
+        rank[checkImpact(lightest.weight, lightest.bucket)],
+    );
+  });
+
+  it('explains each level rather than just naming it', () => {
+    for (const [level, meaning] of Object.entries(IMPACT_LEVELS)) {
+      assert.ok(meaning.length > 30, `${level} needs a meaning, not just a label`);
+    }
+  });
+});
+
+describe('audience profiles', () => {
+  it('reports membership consistent with the profile table', () => {
+    for (const [audience, ids] of Object.entries(PROFILES)) {
+      assert.ok(AUDIENCES[audience as keyof typeof AUDIENCES], `${audience} has no label`);
+      for (const id of ids) {
+        assert.ok(audiencesFor(id).includes(audience as never), `${id} feeds ${audience} silently`);
+        assert.ok(
+          CHECKS.some((check) => check.id === id),
+          `PROFILES names unknown check ${id}`,
+        );
+      }
+    }
+  });
+
+  it('reports an empty list for foundational checks rather than a wrong one', () => {
+    const foundational = CHECKS.filter((check) => audiencesFor(check.id).length === 0)
+      .map((check) => check.id)
+      .sort();
+    assert.deepEqual(foundational, [
+      'agents-md',
+      'https-transport',
+      'security-headers',
+      'trust-pages',
+    ]);
+  });
+});
+
+describe('guidance on a real report', () => {
+  it('attaches to open work and is withheld from passing checks', async () => {
+    const report = await scanRoutes('https://store.example', GOOD_ROUTES);
+    for (const check of report.checks) {
+      assert.equal(typeof check.impact, 'string', `${check.id} missing impact`);
+      assert.ok(Array.isArray(check.audiences), `${check.id} missing audiences`);
+
+      if (check.status === 'pass') {
+        assert.equal(check.guidance, undefined, `${check.id} passes and needs no fix guidance`);
+        assert.equal(check.problem, undefined, `${check.id} passes; asserting a problem is wrong`);
+      } else {
+        assert.ok((check.guidance?.steps.length ?? 0) >= 2, `${check.id} should carry fix steps`);
+      }
+      if (check.status === 'na') {
+        assert.equal(check.problem, undefined, `${check.id} is n/a and has no problem`);
+      }
+      if (check.status === 'fail' || check.status === 'partial') {
+        assert.ok(check.problem, `${check.id} needs a problem sentence`);
+      }
+    }
+  });
+});

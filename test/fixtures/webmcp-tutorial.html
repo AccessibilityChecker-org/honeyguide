@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>How to use WebMCP: a tutorial</title>
+  </head>
+  <body>
+    <main>
+      <h1>Adding WebMCP to your site</h1>
+      <p>Annotate a form and the browser derives the schema for you:</p>
+      <pre><code>&lt;form toolname="createSupportRequest" tooldescription="Submits a request."&gt;
+  &lt;input name="email"&gt;
+&lt;/form&gt;</code></pre>
+      <p>Or register imperatively:</p>
+      <pre><code>document.modelContext.registerTool({ name: 'doThing' });</code></pre>
+      <p>That is all there is to it. This page only documents the API; it does not implement it.</p>
+    </main>
+  </body>
+</html>

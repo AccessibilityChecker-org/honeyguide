@@ -1,0 +1,266 @@
+/**
+ * The outbound HTTP path: redirects revalidated hop by hop, streaming size
+ * caps and aggregate budgets, and the scan deadline, retry policy, circuit
+ * breaker and cancellation.
+ */
+
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { ScanBudget } from '../../src/net/budget.js';
+import { HttpClient } from '../../src/net/http-client.js';
+import type { StubResponseSpec } from '../support/net.js';
+import { FakeClock, stubFetch, stubResolver } from '../support/net.js';
+import { UrlPolicy } from '../../src/net/url-policy.js';
+
+const MEGABYTE = 1024 * 1024;
+
+interface Harness {
+  readonly client: HttpClient;
+  readonly budget: ScanBudget;
+  readonly requests: { url: string; method: string; redirect: string | undefined }[];
+}
+
+function harness(
+  route: (url: string) => StubResponseSpec | undefined,
+  overrides: {
+    deadlineMs?: number;
+    maxTotalBytes?: number;
+    maxRequests?: number;
+    defaultMaxBytes?: number;
+    maxRetries?: number;
+    circuitBreakerThreshold?: number;
+    now?: () => number;
+    signal?: AbortSignal;
+  } = {},
+): Harness {
+  const budget = new ScanBudget({
+    deadlineMs: overrides.deadlineMs ?? 60_000,
+    maxTotalBytes: overrides.maxTotalBytes ?? 32 * MEGABYTE,
+    maxRequests: overrides.maxRequests ?? 100,
+    ...(overrides.now === undefined ? {} : { now: overrides.now }),
+    ...(overrides.signal === undefined ? {} : { signal: overrides.signal }),
+  });
+  const stub = stubFetch(route);
+  const client = new HttpClient({
+    fetchImpl: stub.fetch,
+    policy: new UrlPolicy({ resolve: stubResolver({}) }),
+    budget,
+    userAgent: 'honeyguide-test',
+    defaultMaxBytes: overrides.defaultMaxBytes ?? MEGABYTE,
+    maxRetries: overrides.maxRetries ?? 1,
+    circuitBreakerThreshold: overrides.circuitBreakerThreshold ?? 5,
+    random: () => 0,
+    sleep: async () => undefined,
+  });
+  return { client, budget, requests: stub.requests };
+}
+
+describe('HTTP client: redirects are revalidated', () => {
+  it('refuses a redirect from a public origin into a private address', async () => {
+    const { client } = harness((url) =>
+      url === 'https://example.com/'
+        ? { status: 302, headers: { location: 'http://169.254.169.254/latest/meta-data/' } }
+        : { status: 200, chunks: ['SECRET CREDENTIALS'] },
+    );
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 0);
+    assert.equal(response.failure?.kind, 'blocked');
+    assert.equal(response.failure?.reason, 'non-public-address');
+    assert.equal(response.body, '');
+  });
+
+  it('refuses a private address several hops down a chain', async () => {
+    const chain: Record<string, string> = {
+      'https://example.com/': 'https://example.com/one',
+      'https://example.com/one': 'https://example.com/two',
+      'https://example.com/two': 'http://10.0.0.5/admin',
+    };
+    const { client } = harness((url) => {
+      const next = chain[url];
+      return next === undefined
+        ? { status: 200, chunks: ['internal'] }
+        : { status: 302, headers: { location: next } };
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'blocked');
+    assert.equal(response.redirectChain.length, 3);
+  });
+
+  it('never delegates redirect following to the fetch implementation', async () => {
+    const { client, requests } = harness(() => ({ status: 200, chunks: ['ok'] }));
+    await client.get('https://example.com/');
+    assert.equal(requests[0]?.redirect, 'manual');
+  });
+
+  it('follows an allowed public redirect and reports the final URL', async () => {
+    const { client } = harness((url) =>
+      url === 'https://example.com/'
+        ? { status: 301, headers: { location: 'https://www.example.com/' } }
+        : { status: 200, chunks: ['landed'] },
+    );
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 200);
+    assert.equal(response.body, 'landed');
+    assert.deepEqual([...response.redirectChain], ['https://www.example.com/']);
+  });
+
+  it('stops after the redirect limit rather than looping', async () => {
+    let hop = 0;
+    const { client } = harness(() => {
+      hop += 1;
+      return { status: 302, headers: { location: `https://example.com/${hop}` } };
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'network');
+    assert.match(response.failure?.message ?? '', /redirects/);
+  });
+});
+
+describe('HTTP client: response size limits', () => {
+  it('caps a chunked body that declares no Content-Length', async () => {
+    const { client } = harness(() => ({ chunks: ['a'.repeat(500), 'b'.repeat(500)] }), {
+      defaultMaxBytes: 600,
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.byteLength, 600);
+    assert.equal(response.truncated, true);
+    assert.equal(response.body.length, 600);
+  });
+
+  it('ignores a Content-Length that lies about the body size', async () => {
+    const { client } = harness(
+      () => ({
+        headers: { 'content-length': '10' },
+        chunks: ['x'.repeat(5000)],
+      }),
+      { defaultMaxBytes: 1000 },
+    );
+    const response = await client.get('https://example.com/');
+    assert.equal(response.byteLength, 1000);
+    assert.equal(response.truncated, true);
+  });
+
+  it('terminates on an endless stream by cancelling the reader at the cap', async () => {
+    const { client } = harness(() => ({ infinite: true }), { defaultMaxBytes: 4096 });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.byteLength, 4096);
+    assert.equal(response.truncated, true);
+  });
+
+  it('counts bytes, not characters, for multi-byte UTF-8', async () => {
+    // '€' is three bytes. A ten-byte cap must stop inside the fourth character.
+    const { client } = harness(() => ({ chunks: ['€'.repeat(20)] }), { defaultMaxBytes: 10 });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.byteLength, 10);
+    assert.equal(response.truncated, true);
+    assert.ok(response.body.length < 20, 'decoded text should be shorter than the source');
+  });
+
+  it('enforces an aggregate byte budget across separate requests', async () => {
+    const { client, budget } = harness(() => ({ chunks: ['y'.repeat(400)] }), {
+      defaultMaxBytes: 1000,
+      maxTotalBytes: 1000,
+    });
+    await client.get('https://example.com/one');
+    await client.get('https://example.com/two');
+    const third = await client.get('https://example.com/three');
+    assert.equal(budget.bytesRemaining, 0);
+    assert.equal(third.byteLength, 200, 'the last request is capped by what the budget has left');
+    const fourth = await client.get('https://example.com/four');
+    assert.equal(fourth.failure?.kind, 'budget');
+  });
+
+  it('reads no body for a HEAD request', async () => {
+    const { client } = harness(() => ({ chunks: ['should not be read'] }));
+    const response = await client.head('https://example.com/sitemap.xml');
+    assert.equal(response.body, '');
+    assert.equal(response.byteLength, 0);
+  });
+});
+
+describe('HTTP client: deadlines, retries and breakers', () => {
+  it('makes no further requests once the scan deadline passes', async () => {
+    const clock = new FakeClock();
+    const { client, requests } = harness(() => ({ chunks: ['ok'] }), {
+      deadlineMs: 1000,
+      now: clock.now,
+    });
+    await client.get('https://example.com/one');
+    clock.advance(1500);
+    const late = await client.get('https://example.com/two');
+    assert.equal(late.failure?.kind, 'budget');
+    assert.match(late.failure?.message ?? '', /deadline/);
+    assert.equal(requests.length, 1);
+  });
+
+  it('honours a request-count budget', async () => {
+    const { client, requests } = harness(() => ({ chunks: ['ok'] }), { maxRequests: 2 });
+    await client.get('https://example.com/one');
+    await client.get('https://example.com/two');
+    const third = await client.get('https://example.com/three');
+    assert.equal(third.failure?.kind, 'budget');
+    assert.equal(requests.length, 2);
+  });
+
+  it('retries a transport failure exactly once', async () => {
+    let calls = 0;
+    const { client } = harness(() => {
+      calls += 1;
+      return calls === 1 ? { throws: new Error('ECONNRESET') } : { chunks: ['recovered'] };
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.body, 'recovered');
+    assert.equal(calls, 2);
+  });
+
+  it('does not retry a 404', async () => {
+    let calls = 0;
+    const { client } = harness(() => {
+      calls += 1;
+      return { status: 404, chunks: ['nope'] };
+    });
+    const response = await client.get('https://example.com/missing');
+    assert.equal(response.status, 404);
+    assert.equal(calls, 1);
+  });
+
+  it('retries a 503 but not indefinitely', async () => {
+    let calls = 0;
+    const { client } = harness(() => {
+      calls += 1;
+      return { status: 503, chunks: ['busy'] };
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 503);
+    assert.equal(calls, 2, 'one attempt plus one retry');
+  });
+
+  it('abandons an origin after repeated transport failures', async () => {
+    let calls = 0;
+    const { client } = harness(
+      () => {
+        calls += 1;
+        return { throws: new Error('ECONNREFUSED') };
+      },
+      { circuitBreakerThreshold: 2, maxRetries: 0 },
+    );
+
+    await client.get('https://dead.example/one');
+    await client.get('https://dead.example/two');
+    const third = await client.get('https://dead.example/three');
+    assert.equal(third.failure?.kind, 'circuit-open');
+    assert.equal(calls, 2, 'no request is sent once the breaker is open');
+  });
+
+  it('stops immediately when the caller aborts', async () => {
+    const controller = new AbortController();
+    const { client, requests } = harness(() => ({ chunks: ['ok'] }), {
+      signal: controller.signal,
+    });
+    controller.abort();
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'aborted');
+    assert.equal(requests.length, 0);
+  });
+});

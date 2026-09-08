@@ -1,0 +1,108 @@
+{
+  "name": "honeyguide",
+  "version": "1.0.0",
+  "description": "Agent accessibility for the web: a scored site readiness audit plus element-level DOM rules. Can an AI agent actually find, read, and use your website?",
+  "keywords": [
+    "accessibility",
+    "a11y",
+    "ai-agents",
+    "agentic",
+    "axe-core",
+    "axe",
+    "testing",
+    "agent-experience",
+    "web-agents",
+    "wcag"
+  ],
+  "type": "module",
+  "license": "MIT",
+  "author": "AccessibilityChecker.org (https://www.accessibilitychecker.org)",
+  "homepage": "https://github.com/AccessibilityChecker-org/honeyguide",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AccessibilityChecker-org/honeyguide.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AccessibilityChecker-org/honeyguide/issues"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./axe": {
+      "types": "./dist/adapters/axe.d.ts",
+      "default": "./dist/adapters/axe.js"
+    },
+    "./rules": {
+      "types": "./dist/registry.d.ts",
+      "default": "./dist/registry.js"
+    },
+    "./readiness": {
+      "types": "./dist/readiness/index.d.ts",
+      "default": "./dist/readiness/index.js"
+    },
+    "./guidance": {
+      "types": "./dist/readiness/guidance.d.ts",
+      "default": "./dist/readiness/guidance.js"
+    },
+    "./html": {
+      "types": "./dist/html/document.d.ts",
+      "default": "./dist/html/document.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "honeyguide": "./bin/honeyguide.js"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "SPEC.md",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "pretest": "tsc -p tsconfig.test.json && node scripts/prepare-tests.mjs",
+    "test": "node scripts/run-tests.mjs",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "docs": "npm run build && node scripts/generate-docs.js",
+    "prepack": "npm run build",
+    "example": "node examples/scan-url.js",
+    "example:readiness": "node examples/check-readiness.js",
+    "test:watch": "node scripts/run-tests.mjs --watch"
+  },
+  "comment": "The published package has ZERO runtime dependencies. axe-core is only needed if you use the optional honeyguide/axe adapter; jsdom is only needed for the CLI's --dom flag.",
+  "peerDependencies": {
+    "axe-core": ">=4.8.0"
+  },
+  "peerDependenciesMeta": {
+    "axe-core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^22.10.2",
+    "axe-core": "^4.10.0",
+    "eslint": "^9.17.0",
+    "jsdom": "^25.0.0",
+    "prettier": "^3.4.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.19.0"
+  },
+  "engines": {
+    "node": ">=18.18"
+  }
+}

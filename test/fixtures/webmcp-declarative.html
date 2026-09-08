@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Parts store</title>
+  </head>
+  <body>
+    <main>
+      <h1>Order parts</h1>
+
+      <form
+        toolname="checkOrderStatus"
+        tooldescription="Look up the status of an order by number."
+        action="/orders/status"
+      >
+        <label for="order">Order number</label>
+        <input type="text" name="order" id="order" required />
+        <button type="submit">Check</button>
+      </form>
+
+      <form
+        toolname="bookCallback"
+        tooldescription="Request a callback from support."
+        action="/support/callback"
+      >
+        <label for="phone">Phone</label>
+        <input type="tel" name="phone" id="phone" required />
+        <select name="team" toolparamdescription="Which team should call back.">
+          <option value="sales">Sales</option>
+          <option value="support">Support</option>
+        </select>
+        <button type="submit">Request</button>
+      </form>
+
+      <form
+        toolname="searchCatalog"
+        tooldescription="Search the parts catalog by keyword."
+        action="/search"
+        toolautosubmit
+      >
+        <label for="q">Search</label>
+        <input type="search" name="q" id="q" />
+        <button type="submit">Search</button>
+      </form>
+    </main>
+  </body>
+</html>

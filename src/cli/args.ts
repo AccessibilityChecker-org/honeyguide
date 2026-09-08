@@ -1,0 +1,188 @@
+/**
+ * Command-line argument parsing and the CI gate.
+ *
+ * Separated from the renderer so both are unit-testable without spawning a
+ * process.
+ *
+ * The gate has one contract worth stating plainly: `--fail-on` with a TIER name
+ * compares TIERS, using the tier the report actually shows including the
+ * readable floor. Only a numeric threshold looks at the score. Converting a
+ * tier into a score threshold would let the gate fail a report the tool itself
+ * labelled `operable`, which is why it does not.
+ */
+
+import { InvalidArgumentError } from '../errors.js';
+import { TIER_ORDER, tierRank } from '../readiness/index.js';
+import type { ReadinessReport, Tier } from '../readiness/types.js';
+
+export type Gate =
+  | { readonly kind: 'tier'; readonly tier: Tier }
+  | { readonly kind: 'score'; readonly minimum: number };
+
+export interface ParsedArgs {
+  readonly target: string;
+  readonly json: boolean;
+  readonly dom: boolean;
+  readonly probe: boolean;
+  readonly probeAllowCrossOrigin: boolean;
+  readonly probeCallUnknownTool: boolean;
+  readonly uaProbes: boolean;
+  readonly allowPrivateAddresses: boolean;
+  readonly timeoutMs: number | undefined;
+  readonly deadlineMs: number | undefined;
+  readonly gate: Gate;
+}
+
+/** Flags that never take a value. */
+const BOOLEAN_FLAGS = [
+  'json',
+  'dom',
+  'probe',
+  'probe-cross-origin',
+  'probe-error-contract',
+  'no-ua-probes',
+  'allow-private-addresses',
+] as const;
+
+/** Flags that require `--name=value`. */
+const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline'] as const;
+
+/** Every tier except the best one, which would fail every scan. */
+const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(' | ');
+
+export const USAGE = `usage: honeyguide <domain-or-url> [options]
+
+  --json                    full JSON report on stdout
+  --dom                     also run the DOM rules against the homepage HTML (needs jsdom)
+  --probe                   open a live MCP session and grade its contract
+  --probe-cross-origin      let the probe follow MCP endpoints the target names
+                            on other origins (off by default)
+  --probe-error-contract    let the probe call a nonexistent tool to grade error
+                            handling (off by default)
+  --no-ua-probes            skip the three AI-user-agent homepage fetches
+  --allow-private-addresses scan a host on a private network you control
+  --timeout=<ms>            per-request timeout (default 12000)
+  --deadline=<ms>           wall-clock limit for the whole scan (default 60000)
+  --fail-on=<tier|score>    exit 1 when the result lands in <tier> or worse, or
+                            below a numeric score. Tiers: ${GATEABLE_TIERS}
+                            (default: not-ready)
+  --help                    this message`;
+
+/**
+ * Parse argv.
+ *
+ * @throws {InvalidArgumentError} on an unknown flag, a missing target, or a
+ *         flag value that is out of range. Silently ignoring a misspelled flag
+ *         is how a CI gate ends up not gating anything.
+ */
+export function parseArgs(argv: readonly string[]): ParsedArgs {
+  const flags = new Map<string, string | true>();
+  const positional: string[] = [];
+
+  for (const argument of argv) {
+    if (!argument.startsWith('--')) {
+      positional.push(argument);
+      continue;
+    }
+    const [rawName = '', ...rest] = argument.slice(2).split('=');
+    const name = rawName;
+    const value = rest.length === 0 ? true : rest.join('=');
+    assertKnownFlag(name, value);
+    flags.set(name, value);
+  }
+
+  const target = positional[0];
+  if (target === undefined || target === '') {
+    throw new InvalidArgumentError(`no site given.\n\n${USAGE}`);
+  }
+  if (positional.length > 1) {
+    throw new InvalidArgumentError(
+      `honeyguide scans one site at a time, received ${positional.length}: ${positional.join(', ')}`,
+    );
+  }
+
+  return {
+    target,
+    json: flags.has('json'),
+    dom: flags.has('dom'),
+    probe: flags.has('probe'),
+    probeAllowCrossOrigin: flags.has('probe-cross-origin'),
+    probeCallUnknownTool: flags.has('probe-error-contract'),
+    uaProbes: !flags.has('no-ua-probes'),
+    allowPrivateAddresses: flags.has('allow-private-addresses'),
+    timeoutMs: readMilliseconds(flags.get('timeout'), 'timeout'),
+    deadlineMs: readMilliseconds(flags.get('deadline'), 'deadline'),
+    gate: parseGate(flags.get('fail-on')),
+  };
+}
+
+function assertKnownFlag(name: string, value: string | true): void {
+  if ((BOOLEAN_FLAGS as readonly string[]).includes(name)) {
+    if (value !== true) {
+      throw new InvalidArgumentError(`--${name} does not take a value`);
+    }
+    return;
+  }
+  if ((VALUE_FLAGS as readonly string[]).includes(name)) {
+    if (value === true || value === '') {
+      throw new InvalidArgumentError(`--${name} needs a value, for example --${name}=…`);
+    }
+    return;
+  }
+  if (name === 'help') return;
+  throw new InvalidArgumentError(`unknown option --${name}.\n\n${USAGE}`);
+}
+
+function readMilliseconds(value: string | true | undefined, name: string): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new InvalidArgumentError(`--${name} must be a positive number of milliseconds`);
+  }
+  return Math.round(parsed);
+}
+
+/** `--fail-on` accepts a tier name or a minimum score. Default: the worst tier. */
+export function parseGate(value: string | true | undefined): Gate {
+  if (value === undefined || value === true) return { kind: 'tier', tier: 'not-ready' };
+
+  const asNumber = Number(value);
+  if (value.trim() !== '' && Number.isFinite(asNumber)) {
+    if (asNumber < 0 || asNumber > 100) {
+      throw new InvalidArgumentError(
+        `--fail-on=${value} is out of range: a score threshold is between 0 and 100`,
+      );
+    }
+    return { kind: 'score', minimum: asNumber };
+  }
+
+  if (value === 'agent-ready') {
+    throw new InvalidArgumentError(
+      '--fail-on=agent-ready would fail every scan, since every result is agent-ready or worse. ' +
+        'Use a numeric threshold such as --fail-on=85.',
+    );
+  }
+  if (tierRank(value) === -1) {
+    throw new InvalidArgumentError(
+      `unknown --fail-on value "${value}". Use a minimum score, or a tier: ${GATEABLE_TIERS}`,
+    );
+  }
+  return { kind: 'tier', tier: value as Tier };
+}
+
+/**
+ * Should this report fail the build?
+ *
+ * A tier gate compares the report's FINAL tier, the one printed in the report,
+ * including any readable-floor adjustment. A score gate compares the score.
+ * Mixing the two is what made the gate contradict its own output.
+ */
+export function gateFails(report: Pick<ReadinessReport, 'score' | 'tier'>, gate: Gate): boolean {
+  if (gate.kind === 'score') return report.score < gate.minimum;
+  return tierRank(report.tier) <= tierRank(gate.tier);
+}
+
+/** How the gate will be described in the failure message. */
+export function describeGate(gate: Gate): string {
+  return gate.kind === 'score' ? `score below ${gate.minimum}` : `tier ${gate.tier} or worse`;
+}

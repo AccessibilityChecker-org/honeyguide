@@ -1,0 +1,384 @@
+/**
+ * The `honeyguide` command.
+ *
+ * `main` returns an exit code rather than calling `process.exit`, so the whole
+ * command is testable in-process: the bin shim is a few lines and everything
+ * interesting happens here.
+ */
+
+import type { JSDOM as JsdomConstructor } from 'jsdom';
+
+import { ScanBudget } from '../net/budget.js';
+import { HttpClient } from '../net/http-client.js';
+import { UrlPolicy } from '../net/url-policy.js';
+import { errorMessage, isHoneyguideError } from '../errors.js';
+import { checkReadiness } from '../readiness/index.js';
+import type { ReadinessOptions } from '../readiness/index.js';
+import type {
+  CheckCategory,
+  CheckStatus,
+  Impact,
+  ReadinessCheck,
+  ReadinessReport,
+} from '../readiness/types.js';
+import { USAGE, describeGate, gateFails, parseArgs } from './args.js';
+import type { ParsedArgs } from './args.js';
+
+const EXIT_OK = 0;
+const EXIT_GATE_FAILED = 1;
+const EXIT_ERROR = 2;
+
+const BOLD = '\u001b[1m';
+const DIM = '\u001b[2m';
+const RESET = '\u001b[0m';
+const GREEN = '\u001b[32m';
+const YELLOW = '\u001b[33m';
+const RED = '\u001b[31m';
+const CYAN = '\u001b[36m';
+
+const CATEGORY_LABELS: Readonly<Record<CheckCategory, string>> = {
+  discovery: 'Discovery',
+  content: 'Content',
+  security: 'Security & trust',
+  'machine-content': 'Machine-readable content',
+  protocols: 'Agent protocols & API',
+  commerce: 'Commerce & payments',
+};
+
+const IMPACT_RANK: Readonly<Record<Impact, number>> = { high: 0, medium: 1, low: 2 };
+const IMPACT_COLOUR: Readonly<Record<Impact, string>> = { high: RED, medium: YELLOW, low: DIM };
+
+const MAX_LISTED_FIXES = 5;
+const DOM_HTML_CAP = 2 * 1024 * 1024;
+
+interface OutputStream {
+  log(message: string): void;
+  error(message: string): void;
+}
+
+export interface MainDependencies {
+  readonly output?: OutputStream;
+  readonly colour?: boolean;
+}
+
+export async function main(
+  argv: readonly string[],
+  dependencies: MainDependencies = {},
+): Promise<number> {
+  const output = dependencies.output ?? console;
+  const colour = dependencies.colour ?? process.stdout.isTTY;
+  const paint = (code: string, text: string): string => (colour ? `${code}${text}${RESET}` : text);
+
+  if (argv.includes('--help') || argv.length === 0) {
+    output.error(USAGE);
+    return argv.includes('--help') ? EXIT_OK : EXIT_ERROR;
+  }
+
+  let args: ParsedArgs;
+  try {
+    args = parseArgs(argv);
+  } catch (error) {
+    output.error(`honeyguide: ${errorMessage(error)}`);
+    return EXIT_ERROR;
+  }
+
+  try {
+    return await runScan(args, { output, paint });
+  } catch (error) {
+    const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
+    output.error(`honeyguide: ${errorMessage(error)}${code}`);
+    return EXIT_ERROR;
+  }
+}
+
+function scanOptionsFrom(args: ParsedArgs): ReadinessOptions {
+  return {
+    probe: args.probe,
+    probeAllowCrossOrigin: args.probeAllowCrossOrigin,
+    probeCallUnknownTool: args.probeCallUnknownTool,
+    uaProbes: args.uaProbes,
+    allowPrivateAddresses: args.allowPrivateAddresses,
+    ...(args.timeoutMs === undefined ? {} : { timeoutMs: args.timeoutMs }),
+    ...(args.deadlineMs === undefined ? {} : { deadlineMs: args.deadlineMs }),
+  };
+}
+
+async function runScan(args: ParsedArgs, renderer: Renderer): Promise<number> {
+  const { output, paint } = renderer;
+  if (!args.json) {
+    const seconds = Math.round((args.deadlineMs ?? 60_000) / 1000);
+    output.error(
+      paint(
+        DIM,
+        `  scanning ${args.target}: about 45 polite requests plus redirect hops, at most ${seconds}s`,
+      ),
+    );
+  }
+
+  const report = await checkReadiness(args.target, scanOptionsFrom(args));
+  const dom = args.dom ? await runDomScan(report.site, args.allowPrivateAddresses) : null;
+  const failed = gateFails(report, args.gate);
+
+  if (args.json) {
+    output.log(JSON.stringify({ ...report, dom }, null, 2));
+    return failed ? EXIT_GATE_FAILED : EXIT_OK;
+  }
+
+  renderReport(report, dom, renderer);
+  if (failed) {
+    const detail = `${describeGate(args.gate)} (got ${report.score}, ${report.tier})`;
+    output.error(paint(RED, `  gate failed: ${detail}`));
+  }
+  return failed ? EXIT_GATE_FAILED : EXIT_OK;
+}
+
+interface Renderer {
+  readonly output: OutputStream;
+  readonly paint: (code: string, text: string) => string;
+}
+
+export interface DomSummary {
+  readonly error?: string;
+  readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
+  readonly incomplete?: readonly { id: string; nodes: number }[];
+}
+
+function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer: Renderer): void {
+  const { output, paint } = renderer;
+  const statusIcon: Readonly<Record<CheckStatus, string>> = {
+    pass: paint(GREEN, '✓'),
+    partial: paint(YELLOW, '~'),
+    fail: paint(RED, '✗'),
+    na: paint(DIM, '·'),
+  };
+
+  const tierColour =
+    report.tier === 'agent-ready' ? GREEN : report.tier === 'operable' ? YELLOW : RED;
+  output.log('');
+  output.log(`  ${paint(BOLD, report.site)}`);
+  output.log(`  ${paint(tierColour + BOLD, `${report.score} / 100 · ${report.label}`)}`);
+  if (report.tierNote !== undefined) output.log(`  ${paint(DIM, report.tierNote)}`);
+
+  const coverage = report.coverage;
+  const unmeasured = coverage.unmeasured === 0 ? '' : `, ${coverage.unmeasured} not measured`;
+  const seconds = Math.round(coverage.elapsedMs / 100) / 10;
+  const summary = [
+    `${coverage.checks} checks`,
+    `${coverage.pagesSampled} page(s) sampled`,
+    `${coverage.requestsMade} requests in ${seconds}s${unmeasured}`,
+  ].join(' · ');
+  output.log(`  ${paint(DIM, summary)}`);
+  output.log('');
+
+  renderBuckets(report, renderer);
+  renderCategories(report, statusIcon, renderer);
+  if (report.mcp !== undefined) renderMcp(report, statusIcon, renderer);
+  renderProfiles(report, renderer);
+  renderFixes(report, renderer);
+  if (dom !== null) renderDom(dom, renderer);
+  renderWarnings(report, renderer);
+  output.log('');
+}
+
+function renderBuckets(report: ReadinessReport, { output, paint }: Renderer): void {
+  const buckets = report.buckets;
+  const earned = (value: number, available: number): string => {
+    const ratio = available === 0 ? 0 : value / available;
+    const colour = ratio >= 0.7 ? GREEN : ratio >= 0.4 ? YELLOW : RED;
+    return paint(colour, `${value} / ${available}`.padEnd(11));
+  };
+  const notApplicable = buckets.extended.notApplicable ?? 0;
+  const naNote = notApplicable === 0 ? '' : `, ${notApplicable} n/a`;
+
+  const core = `${buckets.core.passing}/${buckets.core.total} checks passed`;
+  output.log(
+    `  Core         ${earned(buckets.core.earned, buckets.core.available)}  ${paint(DIM, core)}`,
+  );
+  const extended = `${buckets.extended.passing}/${buckets.extended.total} applicable passed${naNote}`;
+  output.log(
+    `  Extended     ${earned(buckets.extended.earned, buckets.extended.available)}  ${paint(DIM, extended)}`,
+  );
+  const signals = buckets.emerging.signals.map((signal) => signal.id).join(', ');
+  output.log(
+    `  Emerging     ${paint(CYAN, `+${buckets.emerging.points}`)}       ${paint(DIM, signals === '' ? 'none detected' : signals)}`,
+  );
+  output.log('');
+}
+
+function renderCategories(
+  report: ReadinessReport,
+  statusIcon: Readonly<Record<CheckStatus, string>>,
+  { output, paint }: Renderer,
+): void {
+  for (const [category, label] of Object.entries(CATEGORY_LABELS)) {
+    const checks = report.checks.filter((check) => check.category === category);
+    if (checks.length === 0) continue;
+    output.log(`  ${paint(BOLD, label)}`);
+    for (const check of checks) {
+      output.log(`    ${statusIcon[check.status]} ${check.name}  ${paint(DIM, check.evidence)}`);
+    }
+  }
+}
+
+function renderMcp(
+  report: ReadinessReport,
+  statusIcon: Readonly<Record<CheckStatus, string>>,
+  { output, paint }: Renderer,
+): void {
+  const mcp = report.mcp;
+  if (mcp === undefined) return;
+  output.log('');
+  output.log(`  ${paint(BOLD, 'MCP server quality (live probe)')}`);
+
+  if (mcp.authRequired === true) {
+    output.log(`    ${paint(GREEN, '✓')} ${mcp.endpoint ?? ''}  ${paint(DIM, mcp.evidence ?? '')}`);
+    return;
+  }
+  if (mcp.reachable === false) {
+    output.log(`    ${paint(DIM, mcp.evidence ?? '')}`);
+    return;
+  }
+  const name = mcp.serverInfo?.name === undefined ? '' : ` (${mcp.serverInfo.name})`;
+  const header = `${mcp.endpoint ?? ''}${name}. ${mcp.passing}/${mcp.total} quality checks passed`;
+  output.log(`    ${paint(DIM, header)}`);
+  for (const check of mcp.checks) {
+    output.log(`    ${statusIcon[check.status]} ${check.name}  ${paint(DIM, check.evidence)}`);
+  }
+}
+
+function renderProfiles(report: ReadinessReport, { output, paint }: Renderer): void {
+  const scored = Object.entries(report.profiles).filter(([, profile]) => profile.score !== null);
+  if (scored.length === 0) return;
+  output.log('');
+  output.log(`  ${paint(BOLD, 'Readiness by audience')}`);
+  for (const [name, profile] of scored) {
+    const score = profile.score ?? 0;
+    const colour = score >= 70 ? GREEN : score >= 40 ? YELLOW : RED;
+    const noun = profile.applicable === 1 ? 'check' : 'checks';
+    output.log(
+      `    ${paint(colour, String(score).padStart(3))}  ${name.replace(/_/g, ' ')}  ${paint(DIM, `(${profile.applicable} ${noun})`)}`,
+    );
+  }
+}
+
+function renderFixes(report: ReadinessReport, { output, paint }: Renderer): void {
+  // Ordered by impact, which is the scoring weight restated, so this is also
+  // the order that moves the score most.
+  const fixes = report.checks
+    .filter(
+      (check): check is ReadinessCheck & { remediation: string } =>
+        (check.status === 'fail' || check.status === 'partial') && check.remediation !== undefined,
+    )
+    .sort(
+      (left, right) =>
+        IMPACT_RANK[left.impact] - IMPACT_RANK[right.impact] || right.weight - left.weight,
+    );
+  if (fixes.length === 0) return;
+
+  output.log('');
+  output.log(`  ${paint(BOLD, 'Start with these')}`);
+  fixes.slice(0, MAX_LISTED_FIXES).forEach((check, index) => {
+    const heading = check.problem ?? check.name;
+    output.log(
+      `    ${paint(BOLD, String(index + 1))}. ${paint(BOLD, heading)}  ${paint(IMPACT_COLOUR[check.impact], `[${check.impact}]`)}`,
+    );
+    output.log(`       ${check.remediation}`);
+    const firstStep = check.guidance?.steps[0];
+    if (firstStep !== undefined) output.log(`       ${paint(DIM, `First step: ${firstStep}`)}`);
+  });
+  if (fixes.length > MAX_LISTED_FIXES) {
+    const remaining = fixes.length - MAX_LISTED_FIXES;
+    output.log(
+      `    ${paint(DIM, `and ${remaining} more (--json for all, with fix steps and examples)`)}`,
+    );
+  }
+}
+
+function renderDom(dom: DomSummary, { output, paint }: Renderer): void {
+  output.log('');
+  output.log(`  ${paint(BOLD, 'DOM rules (raw homepage HTML)')}`);
+  if (dom.error !== undefined) {
+    output.log(`    ${paint(DIM, dom.error)}`);
+    return;
+  }
+  const violations = dom.violations ?? [];
+  const incomplete = dom.incomplete ?? [];
+  if (violations.length === 0 && incomplete.length === 0) {
+    output.log(`    ${paint(GREEN, '✓')} no violations in server HTML`);
+  }
+  for (const finding of violations) {
+    const detail = `${finding.nodes} node(s), agent impact: ${finding.agentImpact ?? 'unknown'}`;
+    output.log(`    ${paint(RED, '✗')} ${finding.id}  ${paint(DIM, detail)}`);
+  }
+  for (const finding of incomplete) {
+    output.log(
+      `    ${paint(YELLOW, '~')} ${finding.id}  ${paint(DIM, `${finding.nodes} node(s) need review`)}`,
+    );
+  }
+  output.log(
+    `    ${paint(DIM, 'Static HTML only: run the browser example for the hydrated DOM.')}`,
+  );
+}
+
+function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): void {
+  if (report.warnings.length === 0) return;
+  output.log('');
+  output.log(`  ${paint(BOLD, 'Scan notes')}`);
+  for (const warning of report.warnings) output.log(`    ${paint(DIM, warning)}`);
+}
+
+/**
+ * Fetch the homepage and run the DOM rules over it.
+ *
+ * The fetch goes through the same URL policy and byte cap as the readiness
+ * audit, so `--dom` is not a side door around either of them.
+ */
+async function runDomScan(site: string, allowPrivateAddresses: boolean): Promise<DomSummary> {
+  let JSDOM: typeof JsdomConstructor;
+  try {
+    ({ JSDOM } = await import('jsdom'));
+  } catch {
+    return { error: 'jsdom not installed: run `npm i -D jsdom` to enable --dom' };
+  }
+
+  try {
+    const budget = new ScanBudget({
+      deadlineMs: 30_000,
+      maxTotalBytes: DOM_HTML_CAP,
+      maxRequests: 4,
+    });
+    const client = new HttpClient({
+      fetchImpl: globalThis.fetch,
+      policy: new UrlPolicy({ allowPrivateAddresses }),
+      budget,
+      userAgent: 'Honeyguide-DOM/1.0',
+      defaultMaxBytes: DOM_HTML_CAP,
+    });
+    const response = await client.get(site, { headers: { accept: 'text/html' } });
+    if (!response.ok) {
+      const reason = response.failure?.message ?? `HTTP ${response.status}`;
+      return { error: `DOM scan skipped: ${reason}` };
+    }
+
+    const { scan } = await import('../index.js');
+    const dom = new JSDOM(response.body, { url: `${site}/` });
+    try {
+      const results = scan(dom.window.document);
+      return {
+        violations: results.violations.map((finding) => ({
+          id: finding.id,
+          agentImpact: finding.honeyguide.agentImpact,
+          nodes: finding.nodes.length,
+        })),
+        incomplete: results.incomplete.map((finding) => ({
+          id: finding.id,
+          nodes: finding.nodes.length,
+        })),
+      };
+    } finally {
+      dom.window.close();
+    }
+  } catch (error) {
+    return { error: `DOM scan failed: ${errorMessage(error)}` };
+  }
+}

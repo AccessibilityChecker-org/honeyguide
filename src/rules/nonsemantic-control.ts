@@ -1,0 +1,79 @@
+import { defineRule } from '../define-rule.js';
+import { AGENT_IMPACT } from '../severity.js';
+import {
+  approximateName,
+  explicitRole,
+  isFocusable,
+  looksClickableByCursor,
+  withinControl,
+} from '../dom-utils.js';
+
+/**
+ * A non-semantic element (div, span, ...) is wired as a control but is not
+ * exposed as one in the accessibility tree. A browser agent plans actions from
+ * that tree, so a click-handler `<div>` with no role is invisible as an action:
+ * the agent cannot see there is a button there.
+ *
+ * Static analysis has a known limit here. Listeners added with
+ * `addEventListener` are not observable from the DOM, so an inline handler
+ * attribute is treated as a violation while a bare `cursor: pointer` is
+ * reported as needs-review rather than guessed at.
+ */
+const INLINE_HANDLER_ATTRIBUTES = [
+  'onclick',
+  'onmousedown',
+  'onmouseup',
+  'ng-click',
+  '@click',
+  'data-onclick',
+] as const;
+
+function hasInlineHandler(node: Element): boolean {
+  return INLINE_HANDLER_ATTRIBUTES.some((attribute) => node.hasAttribute(attribute));
+}
+
+export default defineRule({
+  id: 'nonsemantic-control',
+  name: 'Non-semantic control',
+  agentImpact: AGENT_IMPACT.BLOCKER,
+  failureCode: 'F1',
+  wcag: '4.1.2 Name, Role, Value',
+  selector: 'div, span, li, td, i, b, section, article, p, img, svg',
+  matches(node: Element): boolean {
+    if (withinControl(node)) return false; // already inside a real control
+    if (explicitRole(node) !== '') return false; // has a role: naming rules cover it
+    if (isFocusable(node)) return false; // tabindex or native: operable
+    if (hasInlineHandler(node)) return true;
+
+    // Browser only. `cursor: pointer` hints at clickability, but every card and
+    // banner uses it, so this path is constrained to leaf-ish named elements and
+    // only ever produces needs-review.
+    if (looksClickableByCursor(node) === true) {
+      const name = approximateName(node);
+      return name.length >= 1 && name.length <= 60 && node.childElementCount <= 3;
+    }
+    return false;
+  },
+  evaluate(node: Element) {
+    const inlineHandler = hasInlineHandler(node);
+    this.data({
+      name: approximateName(node).slice(0, 80),
+      via: inlineHandler ? 'inline-handler' : 'cursor-pointer',
+    });
+    if (inlineHandler) return false;
+    return undefined;
+  },
+  messages: {
+    fail: 'This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable.',
+    incomplete:
+      'This element looks clickable (cursor styling) but exposes no role: confirm whether it is an interactive control.',
+  },
+  rationale:
+    'Browser agents plan clicks from the accessibility tree. A non-semantic element with a click handler is not represented as an actionable node, so the agent cannot target it: the same failure that hides the control from screen-reader users. Static analysis can only prove this for INLINE handlers; framework apps attach handlers via addEventListener, so those surface as needs-review through the cursor signal rather than as violations.',
+  remediation:
+    'Use a native <button> or <a href>, or add role="button" plus tabindex="0" and a keyboard handler. Native elements are always preferable.',
+  references: [
+    'https://www.w3.org/WAI/ARIA/apg/patterns/button/',
+    'https://www.nngroup.com/articles/ai-agents-as-users/',
+  ],
+});

@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+/**
+ * Generate per-rule docs (docs/rules/<id>.md) and the shared rule table
+ * (docs/rules/README.md) from the rule registry: the single source of truth.
+ * Reads the COMPILED registry, so the docs describe what ships.
+ * Run: npm run docs
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { meta } from '../dist/registry.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const rulesDir = path.join(root, 'docs', 'rules');
+fs.mkdirSync(rulesDir, { recursive: true });
+
+const IMPACT_BADGE = {
+  blocker: '🛑 blocker',
+  serious: '🟠 serious',
+  moderate: '🟡 moderate',
+  advisory: '🔵 advisory',
+};
+
+for (const m of meta) {
+  const md = `# ${m.id}
+
+**${m.name}**. ${IMPACT_BADGE[m.agentImpact] || m.agentImpact}
+${m.wcag ? `\n> Related WCAG: ${m.wcag}` : ''}${m.failureCode ? ` · Honeyguide taxonomy: ${m.failureCode}` : ''}
+
+## What it checks
+${m.description}
+
+## Why it matters to agents
+${m.rationale}
+
+## How to fix it
+${m.remediation}
+
+## Result type
+This rule reports **${resultKind(m)}**.
+
+${m.references.length ? `## References\n${m.references.map((r) => `- ${r}`).join('\n')}\n` : ''}
+---
+_Part of [Honeyguide](../../README.md): agent-accessibility rules for AI agents. Generated from the rule registry; edit \`src/rules/${m.id.replace('honeyguide-', '')}.ts\`, not this file._
+`;
+  fs.writeFileSync(path.join(rulesDir, `${m.id}.md`), md);
+}
+
+// shared table
+const rows = meta
+  .map(
+    (m) =>
+      `| [\`${m.id}\`](${m.id}.md) | ${IMPACT_BADGE[m.agentImpact]} | ${m.failureCode || ', '} | ${m.wcag || ', '} | ${m.description.replace(/\|/g, '/')} |`,
+  )
+  .join('\n');
+const table = `# Honeyguide rules
+
+${meta.length} rules. Each detects an **AI-agent** barrier that conformance tooling does not cover.
+
+| Rule | Agent impact | Taxonomy | Related WCAG | What it checks |
+|---|---|---|---|---|
+${rows}
+
+Impact legend: 🛑 blocker · 🟠 serious · 🟡 moderate · 🔵 advisory (see [SPEC.md](../../SPEC.md#agent-impact-model)).
+`;
+fs.writeFileSync(path.join(rulesDir, 'README.md'), table);
+
+console.log(`Generated ${meta.length} rule docs + index in docs/rules/`);
+
+function resultKind(m) {
+  // Rules that only ever return undefined are needs-review; the rest are violations
+  // (they may also surface needs-review on ambiguous nodes).
+  const reviewOnly = [
+    'honeyguide-canvas-no-fallback',
+    'honeyguide-pointer-only-interaction',
+    'honeyguide-duplicate-accessible-name',
+    'honeyguide-client-rendered-shell',
+  ];
+  return reviewOnly.includes(m.id)
+    ? 'needs review (incomplete)'
+    : 'violations (and needs-review on ambiguous cases)';
+}
