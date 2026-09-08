@@ -96,7 +96,7 @@
     "@types/jsdom": "^21.1.7",
     "@types/node": "^22.10.2",
     "axe-core": "^4.10.0",
-    "eslint": "^9.17.0",
+    "eslint": "^10.10.0",
     "jsdom": "^25.0.0",
     "prettier": "^3.4.0",
     "typescript": "^5.7.0",
