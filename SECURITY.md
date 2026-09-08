@@ -1,0 +1,91 @@
+# Security
+
+## Reporting a vulnerability
+
+Email security@accessibilitychecker.org. We aim to respond within 72 hours. Please do not
+open a public issue for anything exploitable.
+
+## Two surfaces, two threat models
+
+**The DOM rules** (`import { scan }`) are static analysis over a document you already
+have. No network, no filesystem, no subprocess, no dynamic evaluation. The only untrusted
+input is the document itself, and the engine treats a rule that throws as inconclusive
+rather than letting it fail the scan.
+
+**The readiness audit** (`honeyguide/readiness`, the CLI) makes HTTP requests to a site
+you name. That makes it a network client acting on your behalf, and a network client that
+follows instructions from the site it is scanning is a server-side request forgery
+primitive. The controls below exist because of that, and each one has tests under
+`test/security/`.
+
+## What the scanner will not do
+
+| Control                 | Behaviour                                                                                                                                                                                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Address policy          | Every destination is resolved and classified before connecting. Loopback, private, link-local, carrier-grade NAT, multicast, reserved, documentation and cloud-metadata addresses are refused, in IPv4, IPv6, IPv4-mapped IPv6 and NAT64 form. |
+| Redirects               | Automatic redirect following is off. Each hop is revalidated against the same policy, so a public origin cannot redirect the scanner inward.                                                                                                   |
+| Split DNS answers       | A hostname whose answer set contains **any** disallowed address is refused outright, rather than picking one answer and hoping.                                                                                                                |
+| Schemes and credentials | Only `http` and `https`. A URL carrying credentials in its authority is refused.                                                                                                                                                               |
+| Response size           | Bodies are read as a stream against a byte counter and the reader is cancelled at the cap. `Content-Length` is a hint, never trusted.                                                                                                          |
+| Total scan cost         | A whole-scan deadline, a total byte budget and a request budget, all configurable, all enforced on every request.                                                                                                                              |
+| Failing origins         | A per-origin circuit breaker stops the scan contacting a host that has already failed repeatedly.                                                                                                                                              |
+| Cancellation            | An `AbortSignal` you pass stops in-flight and queued work.                                                                                                                                                                                     |
+| Active probes           | Nothing is POSTed unless you pass `probe: true` / `--probe`.                                                                                                                                                                                   |
+| Probe endpoints         | Under `--probe`, MCP endpoints that the **target's own documents** name are contacted only when same-origin. Cross-origin endpoints require you to name their hosts explicitly.                                                                |
+| Destructive probes      | Grading a server's error contract means calling a nonexistent tool, so it is behind a second opt-in (`--probe-error-contract`).                                                                                                                |
+
+## What it does not close
+
+**DNS rebinding between validation and connection.** Honeyguide resolves and classifies a
+hostname immediately before connecting, but the runtime's own resolver performs a second
+lookup when the connection is actually made. An answer that changes in between is not
+caught by any application-level check. Closing it requires pinning the validated address
+at connect time, which no portable `fetch` API exposes.
+
+Two supported ways to close it:
+
+- run the scanner behind an egress firewall that denies internal ranges, which is the
+  right control regardless, or
+- pass your own `fetch` with a dispatcher that pins the resolved address.
+
+**Content you scan is not sanitised.** Evidence strings quote what a site returned.
+Anything that renders a report should treat those strings as untrusted text.
+
+## Embedding the scanner in a service
+
+Honeyguide ships a library and a CLI. It deliberately does **not** ship an HTTP service,
+because the convenience version of one is always missing authentication, a rate limit, a
+concurrency cap and a bounded cache, and shipping it would invite exactly the deployment
+this file warns about.
+
+If you expose Honeyguide over HTTP yourself, the library gives you the pieces and you own
+the rest:
+
+```js
+import { checkReadiness } from 'honeyguide/readiness';
+
+const report = await checkReadiness(site, {
+  allowedHosts: tenantDomains, // only scan what this tenant owns
+  deadlineMs: 45_000, // bound the work per request
+  maxRequests: 150,
+  maxTotalBytes: 16 * 1024 * 1024,
+  signal: request.signal, // stop when the caller disconnects
+});
+```
+
+You still need, outside the library: authentication and authorisation, a rate limit and a
+per-principal quota, a bounded queue, a bounded cache, generic error responses that do not
+echo internal hostnames, and metrics on scan rate, egress destinations, queue depth and
+heap.
+
+## Supply chain
+
+Zero runtime dependencies in the published package. `axe-core` is an optional peer
+dependency, used only if you load the `honeyguide/axe` adapter yourself; `jsdom` is a dev
+dependency, needed only for the CLI's `--dom` flag. GitHub Actions are pinned to immutable
+commit SHAs. Releases run the full quality gate against the exact tagged commit, assert
+the package's file list, and publish with npm provenance from a protected environment.
+
+## Scope
+
+Run the scanner against sites you operate or have permission to test.

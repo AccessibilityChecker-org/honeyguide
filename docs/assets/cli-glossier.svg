@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="475" viewBox="0 0 760 475" font-family="SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13">
+  <rect width="760" height="475" rx="10" fill="#1D1913"/>
+  <circle cx="22" cy="20" r="6" fill="#DD8874"/><circle cx="42" cy="20" r="6" fill="#D9B25A"/><circle cx="62" cy="20" r="6" fill="#85BC92"/>
+  <text x="24" y="56" fill="#A79B7F">$ </text><text x="40" y="56" fill="#F0E7D2">npx honeyguide glossier.com</text>
+  <text x="24" y="88" fill="#F0E7D2" font-weight="bold">https://glossier.com</text>
+  <text x="24" y="110" fill="#D9B25A" font-weight="bold">83.2 / 100 · Operable with friction</text>
+  <text x="24" y="130" fill="#7E7458">37 checks · 5 pages sampled</text>
+  <text x="24" y="162" fill="#F0E7D2">Core       <tspan fill="#D9B25A">66.5 / 75</tspan>   <tspan fill="#7E7458">13/15 checks passed</tspan></text>
+  <text x="24" y="182" fill="#F0E7D2">Extended   <tspan fill="#D9B25A">14.7 / 25</tspan>   <tspan fill="#7E7458">11/21 applicable passed, 1 n/a</tspan></text>
+  <text x="24" y="202" fill="#F0E7D2">Emerging   <tspan fill="#7FB0C9">+2</tspan>          <tspan fill="#7E7458">llms-full-txt, oauth-protected-resource</tspan></text>
+  <text x="24" y="234" fill="#F0E7D2" font-weight="bold">Discovery</text>
+  <text x="36" y="254" fill="#85BC92">✓ <tspan fill="#F0E7D2">Reachable as an AI agent</tspan>  <tspan fill="#7E7458">served to ClaudeBot, GPTBot, PerplexityBot</tspan></text>
+  <text x="36" y="274" fill="#85BC92">✓ <tspan fill="#F0E7D2">Missing pages fail honestly</tspan>  <tspan fill="#7E7458">404, and the body links somewhere useful</tspan></text>
+  <text x="24" y="306" fill="#F0E7D2" font-weight="bold">Commerce &amp; payments</text>
+  <text x="36" y="326" fill="#85BC92">✓ <tspan fill="#F0E7D2">Agent commerce protocol</tspan>  <tspan fill="#7E7458">UCP 2026-04-08</tspan></text>
+  <text x="36" y="346" fill="#85BC92">✓ <tspan fill="#F0E7D2">Cart page reachable</tspan>  <tspan fill="#7E7458">/cart renders server-side (10,247 chars)</tspan></text>
+  <text x="24" y="378" fill="#F0E7D2" font-weight="bold">Machine-readable content</text>
+  <text x="36" y="398" fill="#85BC92">✓ <tspan fill="#F0E7D2">llms.txt quality</tspan>  <tspan fill="#7E7458">well-formatted index, probed links resolve</tspan></text>
+  <text x="36" y="418" fill="#DD8874">✗ <tspan fill="#F0E7D2">JSON-LD structured data</tspan>  <tspan fill="#7E7458">no JSON-LD on homepage HTML</tspan></text>
+  <text x="24" y="452" fill="#E3A83F" font-weight="bold">Start with these</text><text x="170" y="452" fill="#7E7458">1. JSON-LD structured data …</text>
+</svg>

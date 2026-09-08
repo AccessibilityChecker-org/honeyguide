@@ -1,0 +1,63 @@
+name: Release
+
+# Publishes to npm when a version tag is pushed (for example v1.0.0).
+#
+# The publish job runs the SAME quality gate as CI against the exact tagged
+# commit and will not start until it passes, because a tag cut from an
+# unreviewed commit must not be able to publish a package whose generated docs
+# and registry disagree. Publishing also requires the protected `npm-publish`
+# environment, so a tag alone is not enough to release.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Full quality gate on the tagged commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - name: Generated rule docs are in sync with the registry
+        run: |
+          npm run docs
+          git diff --exit-code docs/
+      - name: The published package contains what it should, and nothing else
+        run: node scripts/check-package.mjs
+      - name: The tag matches the version in package.json
+        run: node scripts/check-version.mjs "${GITHUB_REF_NAME}"
+
+  publish:
+    name: Publish to npm
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Trusted publishing (OIDC) is preferred and needs no token at all.
+      # NODE_AUTH_TOKEN is the fallback while trusted publishing is being set up.
+      - run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

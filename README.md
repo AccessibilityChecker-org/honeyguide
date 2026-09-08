@@ -1,0 +1,216 @@
+# Honeyguide
+
+**Can an AI agent actually find, read, and use your website?**
+
+```bash
+npx honeyguide yoursite.com
+```
+
+[![CI](https://github.com/AccessibilityChecker-org/honeyguide/actions/workflows/ci.yml/badge.svg)](https://github.com/AccessibilityChecker-org/honeyguide/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/honeyguide)](https://www.npmjs.com/package/honeyguide) [![license](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
+
+A few seconds later you get a scored report. This is a real scan of glossier.com:
+
+![honeyguide CLI report for glossier.com: 83.2/100, Operable with friction, 37 checks over 5 pages. Core 66.5/75, extended 14.7/25, emerging +2. Passing checks for AI-agent reachability, honest 404s, llms.txt quality, UCP commerce protocol and a server-rendered cart. Failing JSON-LD structured data.](./docs/assets/cli-glossier.svg)
+
+Every check comes with evidence (what was actually observed) and a fix you can paste into
+a ticket.
+
+---
+
+## Why
+
+AI agents are becoming a real audience for websites. Browser agents (ChatGPT agent,
+Perplexity's Comet, Claude) navigate by reading the accessibility tree, the same layer
+screen readers use. So sites break for agents where they break for blind users, and also
+in a bunch of new places nothing was testing: WAFs that block agent user-agents while
+robots.txt says welcome, app shells that render nothing without JavaScript, carts that
+agents can't load.
+
+A honeyguide is a real bird (_Indicator indicator_) that leads humans to wild beehives.
+That's roughly the job description of good markup and agent infrastructure: guide a
+traveler that can't see from your homepage to checkout.
+
+Honeyguide is an MIT-licensed engine written in TypeScript, with zero runtime
+dependencies and types generated from the source rather than hand-maintained. Two layers:
+
+1. **Readiness audit** (`npx honeyguide`): 37 site-level checks over up to 5 pages. Can an
+   agent find, fetch, and read the site, and does the site speak the agent protocols it
+   claims to?
+2. **DOM rules** (`import { scan }`): 8 element-level rules that run against a real
+   document and name the exact control that will strand an agent. Optional adapter for
+   axe-core setups.
+
+## The readiness audit
+
+```bash
+npx honeyguide yoursite.com                       # pretty report
+npx honeyguide yoursite.com --json                # machine-readable
+npx honeyguide yoursite.com --probe               # + live MCP server quality suite
+npx honeyguide yoursite.com --fail-on=struggling  # exit 1 when struggling or worse
+npx honeyguide yoursite.com --deadline=30000      # bound the whole scan
+npx honeyguide --help                             # every flag
+```
+
+The CI gate compares the tier the report actually shows, including the readable floor
+below, so `--fail-on=struggling` never fails a report the tool itself called `operable`.
+Pass a number instead of a tier name for a score threshold.
+
+**Scoring.** One score, 0-100, three parts. Core (75 pts) is what every public site needs
+for agents to reach and read it. Extended (25 pts) is agent-specific surfaces: llms.txt,
+structured data, OpenAPI, commerce protocols. A check that doesn't apply to your site is
+`n/a` and doesn't count against you. Emerging (up to +5) is credit for standards too new
+to require.
+
+The score maps to a tier: `agent-ready`, `operable`, `struggling`, `not-ready`. One
+special rule, the readable floor: a site that's reachable and server-rendered never rates
+below `operable`, no matter how bare its metadata and protocol surfaces. Tiers describe
+behavior, and an agent can use a site it can read. Hacker News is the canonical case.
+
+Every check reports an `impact` (high / medium / low), which audiences it affects, the
+standards it measures against, and, when it is not passing, a `problem` sentence and
+`guidance` with ordered fix steps and copyable examples. Weights, thresholds and what the
+severity levels mean live in [docs/readiness.md](./docs/readiness.md). Scoring is
+editorial in every tool of this kind; ours is at least published and arguable. Open an
+issue against any weight.
+
+Some checks you won't find in a crawler:
+
+- **Behavioral reachability.** Fetches your homepage _as_ ClaudeBot, GPTBot, and
+  PerplexityBot and compares to a baseline fetch. A robots.txt allow means nothing if the
+  WAF 403s the same user agents.
+- **Interior-page sampling.** Catches sites that server-render only the front door.
+- **llms.txt quality, not just presence.** Index format, balanced code fences, and whether
+  the links in it actually resolve to content.
+- **API contract checks.** OpenAPI presence and function-calling quality (operationId,
+  descriptions, typed error responses), OAuth discovery, machine-readable scopes, JSON
+  error responses.
+- **Commerce.** UCP/ACP discovery, and whether `/cart` renders server-side.
+- **Live MCP quality** (`--probe` only). Opens a real MCP session and grades the contract:
+  tool descriptions, parameter schemas, naming, error handling, resources, plus a
+  prompt-injection scan of the tool definitions.
+
+### What the scanner sends to your site
+
+A default scan makes about 45 GET requests, plus one more per redirect hop, capped at 6
+in flight and retried once on a transient network error: the homepage (plus one
+content-negotiation variant and three fetches with real AI agent user-agent strings;
+disable those with `--no-ua-probes`), robots.txt, sitemap (HEAD), one deliberately
+nonexistent path (soft-404 probe), up to 4 interior pages, /about, /contact, /privacy,
+/pricing, /cart and variants, and 19 well-known documents (llms.txt, AGENTS.md, OpenAPI,
+MCP, OAuth, UCP, and friends).
+
+Nothing is POSTed unless you pass `--probe`, which opens one MCP session (`initialize`,
+`tools/list`, and `resources/list`). Grading the error contract means calling a
+nonexistent tool, so that is a second opt-in: `--probe-error-contract`. Under `--probe`,
+MCP endpoints that your site's own documents point at on _other_ origins are not
+contacted unless you name their hosts.
+
+A scan is bounded: a 60-second deadline, a 250-request budget and a 32 MB total response
+budget, all configurable, plus per-response size caps and a per-origin circuit breaker.
+A check that could not run is reported as `na` with `unmeasured: true` and an evidence
+string saying why, never as a failure, because a spent deadline is a fact about the scan
+and not a finding about the site.
+
+Results reflect live network behavior. There's a retry, but a flaky CDN can still move a
+borderline check between runs. That's why the CI gate defaults to the `not-ready` tier
+instead of an exact score.
+
+Run it against sites you operate or have permission to test. What the scanner refuses to
+do, and what it cannot protect you from, is in [SECURITY.md](./SECURITY.md).
+
+## The DOM rules
+
+The readiness audit reads raw server HTML. The DOM rules run against a real document
+(browser, jsdom, Playwright) and report the offending nodes:
+
+```js
+import { scan } from 'honeyguide';
+
+const results = scan(document); // synchronous, zero-dependency
+for (const v of results.violations) {
+  console.log(v.honeyguide.agentImpact, v.id, v.nodes[0].target, '→', v.honeyguide.remediation);
+}
+```
+
+| Rule                                     | Agent impact    | What it catches                                                             |
+| ---------------------------------------- | --------------- | --------------------------------------------------------------------------- |
+| `honeyguide-nonsemantic-control`         | 🛑 blocker      | `<div onclick>` acting as a button, invisible as an action in the a11y tree |
+| `honeyguide-ambiguous-control-name`      | 🟠 serious      | "click here" / bare arrows: a name exists but says nothing                  |
+| `honeyguide-disclosure-missing-expanded` | 🟡 needs review | popup/menu triggers with no `aria-expanded`                                 |
+| `honeyguide-input-missing-autocomplete`  | 🟠 serious      | checkout/identity fields agents can't fill (no `autocomplete` token)        |
+| `honeyguide-canvas-no-fallback`          | 🟡 needs review | meaningful `<canvas>` with no DOM/ARIA fallback                             |
+| `honeyguide-pointer-only-interaction`    | 🟡 needs review | actions reachable only by hover or drag                                     |
+| `honeyguide-agent-blocking-captcha`      | 🟠 serious      | a CAPTCHA/bot-challenge widget on the task path                             |
+| `honeyguide-client-rendered-shell`       | 🟠 needs review | empty SPA shell, invisible to non-JS agents                                 |
+
+Full generated reference: [docs/rules/](./docs/rules/README.md). The rules don't duplicate
+WCAG tooling; they cover the agent-specific failure modes existing accessibility tools
+don't, and findings carry an `agentImpact` severity (blocker / serious / moderate /
+advisory) on that axis. Already running axe-core? A one-line adapter (`honeyguide/axe`)
+registers the rules on your existing setup. axe-core is an optional peer dependency and is
+never bundled.
+
+## Validated against real agents
+
+Every DOM rule had to survive a corpus of real browser-agent runs on 100+ live e-commerce
+sites (324 captured DOM snapshots across full purchase journeys). The corpus killed one
+rule outright: it fired 1,000+ times per page on stores agents completed fine. It
+downgraded two more to needs-review and confirmed the rest. The methodology is in
+[docs/validation.md](./docs/validation.md), and it's the bar for new rules: bring evidence
+of real agent behavior.
+
+For how the audit relates to Lighthouse's new Agentic Browsing category and what we
+deliberately don't test, see [docs/BENCHMARK.md](./docs/BENCHMARK.md).
+
+## Design choices you might ask about
+
+- **Zero runtime dependencies.** You can audit the whole engine in an afternoon, and it's
+  safe to run in any CI.
+- **A hand-written HTML tokenizer** rather than regexes or a parser dependency. Regexes
+  get `<a title="a>b">`, `if (a < b)` in prose, and `</div>` inside a JavaScript string
+  wrong, and each mistake is a wrong number rather than an error. A parser dependency
+  would cost the point above. So `src/html` implements the tokenization states that decide
+  where a tag starts and ends, and nothing more.
+- **One outbound path.** Every request the readiness audit makes goes through a client
+  that validates the destination on every redirect hop, streams bodies against a byte cap,
+  and draws on a shared deadline and budget. A scanner that follows the target's redirects
+  blindly is a request-forgery primitive.
+- **Passive by default.** A tool strangers run from CI shouldn't POST to production
+  endpoints unasked. Active probes sit behind `--probe` and are documented above.
+- **Typed at the edges as well as inside.** TypeScript checks what compiles; it cannot
+  check what a JavaScript caller passes or what a server returns. Public entry points
+  validate their arguments and throw errors with stable codes, and remote data is narrowed
+  rather than trusted. An unknown option is an error, not a silent no-op.
+
+How the pieces fit together: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
+
+## Limitations
+
+The DOM rules are static analysis. They can't see `addEventListener` handlers, CSS
+`:hover` behavior, or runtime JS, which is exactly why several report needs-review
+instead of violation. The readiness audit is fetch-based: JSON-LD injected by JavaScript
+is invisible to it, and applicability detection (API surface, commerce) is heuristic; the
+evidence strings say what was and wasn't detected so you can audit the call. Honeyguide
+finds necessary conditions for agent operability, not sufficient ones. The definitive
+test is still driving a real agent through your funnel.
+
+## Contributing
+
+Rule proposals, false-positive reports (file with a URL, we reproduce every one), and new
+readiness checks are all welcome. See [CONTRIBUTING.md](./CONTRIBUTING.md); adding a check
+or rule is a single, well-scoped PR. Start with
+[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the layout and the reasoning behind it.
+Roadmap: [ROADMAP.md](./ROADMAP.md).
+
+```bash
+npm ci
+npm run check   # typecheck, lint, format, tests
+```
+
+## License
+
+MIT, see [LICENSE](./LICENSE). Built by
+[AccessibilityChecker.org](https://www.accessibilitychecker.org), with heavy AI assistance
+and human review; every rule is validated against the real-agent corpus before it ships.
+axe-core is an optional peer dependency used only by the `honeyguide/axe` adapter. It is
+not bundled, forked, or modified.
