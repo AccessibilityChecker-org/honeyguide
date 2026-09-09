@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>App</title>
+  </head>
+  <body>
+    <main>
+      <h1>Dashboard</h1>
+      <p>Tools are registered by the bundle at runtime.</p>
+    </main>
+    <script type="module">
+      document.modelContext.registerTool({
+        name: 'createInvoice',
+        description: 'Create a draft invoice for a customer.',
+        inputSchema: {
+          type: 'object',
+          properties: { customer: { type: 'string' } },
+          required: ['customer'],
+        },
+      });
+    </script>
+  </body>
+</html>
