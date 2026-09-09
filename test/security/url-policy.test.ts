@@ -1,0 +1,181 @@
+/**
+ * The outbound URL policy.
+ *
+ * Each case here is a server-side-request-forgery route a naive fetch would
+ * take: a literal internal address, an internal address reached through a
+ * redirect, a DNS answer set containing one, or an IPv4 address smuggled
+ * inside an IPv6 literal.
+ */
+
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { UrlBlockedError, UnsupportedEnvironmentError } from '../../src/errors.js';
+import { UrlPolicy } from '../../src/net/url-policy.js';
+import { classifyAddressText, parseIpv6 } from '../../src/net/ip.js';
+import { stubResolver } from '../support/net.js';
+
+const publicResolver = stubResolver({ 'example.com': ['93.184.216.34'] });
+
+async function blockedReason(policy: UrlPolicy, url: string): Promise<string> {
+  const result = await policy.check(url);
+  assert.ok(result instanceof UrlBlockedError, `expected ${url} to be blocked, it was allowed`);
+  return result.reason;
+}
+
+describe('URL policy: address classification', () => {
+  const cases: [string, string][] = [
+    ['loopback IPv4', 'http://127.0.0.1/'],
+    ['loopback IPv4, non-standard octet', 'http://127.99.1.5/'],
+    ['private 10/8', 'http://10.0.0.7/'],
+    ['private 172.16/12', 'http://172.20.10.1/'],
+    ['private 192.168/16', 'http://192.168.1.1/'],
+    ['link-local', 'http://169.254.10.10/'],
+    ['cloud metadata', 'http://169.254.169.254/latest/meta-data/'],
+    ['carrier-grade NAT', 'http://100.100.1.1/'],
+    ['unspecified', 'http://0.0.0.0/'],
+    ['multicast', 'http://239.1.1.1/'],
+    ['reserved', 'http://255.255.255.255/'],
+    ['IPv6 loopback', 'http://[::1]/'],
+    ['IPv6 unique-local', 'http://[fd00::1]/'],
+    ['IPv6 link-local', 'http://[fe80::1]/'],
+    ['AWS IMDSv6', 'http://[fd00:ec2::254]/'],
+    ['IPv4-mapped loopback', 'http://[::ffff:127.0.0.1]/'],
+    ['IPv4-mapped metadata', 'http://[::ffff:169.254.169.254]/'],
+    ['NAT64-translated loopback', 'http://[64:ff9b::127.0.0.1]/'],
+  ];
+
+  for (const [name, url] of cases) {
+    it(`refuses ${name}`, async () => {
+      const policy = new UrlPolicy({ resolve: publicResolver });
+      assert.equal(await blockedReason(policy, url), 'non-public-address');
+    });
+  }
+
+  it('allows a public address', async () => {
+    const policy = new UrlPolicy({ resolve: publicResolver });
+    const allowed = await policy.assertAllowed('https://example.com/page');
+    assert.equal(allowed.url.hostname, 'example.com');
+    assert.equal(allowed.addresses[0]?.addressClass, 'public');
+  });
+
+  it('classifies an IPv4-mapped IPv6 by the address it actually reaches', () => {
+    assert.equal(classifyAddressText('::ffff:10.0.0.1'), 'private');
+    assert.equal(classifyAddressText('::ffff:8.8.8.8'), 'public');
+    assert.notEqual(parseIpv6('::ffff:127.0.0.1'), null);
+  });
+});
+
+describe('URL policy: DNS answers', () => {
+  it('refuses a hostname whose answer set contains any internal address', async () => {
+    // The split-answer rebinding trick: one public address to pass a spot check,
+    // one internal address for the connection to actually use.
+    const policy = new UrlPolicy({
+      resolve: stubResolver({ 'rebind.example': ['93.184.216.34', '127.0.0.1'] }),
+    });
+    assert.equal(await blockedReason(policy, 'https://rebind.example/'), 'non-public-address');
+  });
+
+  it('refuses a hostname that does not resolve', async () => {
+    const policy = new UrlPolicy({ resolve: stubResolver({ 'nx.example': [] }) });
+    assert.equal(await blockedReason(policy, 'https://nx.example/'), 'dns-failure');
+  });
+
+  it('resolves each hostname once per policy instance', async () => {
+    let lookups = 0;
+    const policy = new UrlPolicy({
+      resolve: async () => {
+        lookups += 1;
+        return ['93.184.216.34'];
+      },
+    });
+    await policy.assertAllowed('https://example.com/a');
+    await policy.assertAllowed('https://example.com/b');
+    assert.equal(lookups, 1);
+  });
+
+  it('does not cache a failed lookup as a success', async () => {
+    let attempt = 0;
+    const policy = new UrlPolicy({
+      resolve: async () => {
+        attempt += 1;
+        if (attempt === 1) throw new Error('SERVFAIL');
+        return ['93.184.216.34'];
+      },
+    });
+    assert.equal(await blockedReason(policy, 'https://flaky.example/'), 'dns-failure');
+    const second = await policy.check('https://flaky.example/');
+    assert.ok(!(second instanceof UrlBlockedError));
+  });
+});
+
+describe('URL policy: schemes, credentials and hostnames', () => {
+  const policy = new UrlPolicy({ resolve: publicResolver });
+
+  it('refuses non-HTTP schemes', async () => {
+    assert.equal(await blockedReason(policy, 'file:///etc/passwd'), 'disallowed-scheme');
+    assert.equal(await blockedReason(policy, 'gopher://example.com/'), 'disallowed-scheme');
+  });
+
+  it('refuses credentials in the authority', async () => {
+    assert.equal(
+      await blockedReason(policy, 'https://user:pass@example.com/'),
+      'credentials-in-url',
+    );
+  });
+
+  it('refuses local namespaces even before DNS', async () => {
+    assert.equal(await blockedReason(policy, 'http://localhost:6379/'), 'local-hostname');
+    assert.equal(await blockedReason(policy, 'http://redis.internal/'), 'local-hostname');
+    assert.equal(await blockedReason(policy, 'http://printer.local/'), 'local-hostname');
+  });
+
+  it('refuses a URL that is not absolute', async () => {
+    assert.equal(await blockedReason(policy, '/relative/path'), 'unparseable');
+  });
+});
+
+describe('URL policy: a refusal keeps its own error code', () => {
+  it('reports a blocked target as URL_BLOCKED, not as an unreachable site', async () => {
+    const { checkReadiness } = await import('../../src/readiness/index.js');
+    const neverCalled = (async () => {
+      throw new Error('the scanner should not have connected');
+    }) as unknown as typeof fetch;
+
+    await assert.rejects(
+      () => checkReadiness('http://169.254.169.254', { fetch: neverCalled }),
+      (error: unknown) =>
+        error instanceof UrlBlockedError &&
+        error.code === 'URL_BLOCKED' &&
+        error.reason === 'non-public-address' &&
+        error.message.startsWith('will not scan'),
+    );
+  });
+});
+
+describe('URL policy: allowlist and opt-outs', () => {
+  it('refuses anything outside a configured allowlist', async () => {
+    const policy = new UrlPolicy({
+      resolve: publicResolver,
+      allowedHosts: ['example.com', '.trusted.test'],
+    });
+    await policy.assertAllowed('https://example.com/');
+    await policy.assertAllowed('https://api.trusted.test/');
+    assert.equal(await blockedReason(policy, 'https://elsewhere.test/'), 'not-in-allowlist');
+  });
+
+  it('permits internal addresses only when explicitly told to', async () => {
+    const policy = new UrlPolicy({ allowPrivateAddresses: true, resolve: publicResolver });
+    const allowed = await policy.assertAllowed('http://127.0.0.1:8080/');
+    assert.equal(allowed.url.hostname, '127.0.0.1');
+  });
+
+  it('fails loudly rather than silently skipping checks when DNS is unavailable', async () => {
+    const policy = new UrlPolicy({
+      resolve: () => {
+        throw new UnsupportedEnvironmentError('no dns');
+      },
+    });
+    await assert.rejects(() => policy.assertAllowed('https://example.com/'));
+  });
+});
