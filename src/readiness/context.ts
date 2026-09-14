@@ -13,10 +13,12 @@
 
 import { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
+import { wasNeverSent } from '../net/http-client.js';
 import {
   RESOURCE_PATHS,
   type InteriorPage,
   type ResourceKey,
+  type ResourceAccess,
   type ResourceMap,
   type ResolvedReadinessOptions,
   type ScanContext,
@@ -100,6 +102,183 @@ const NON_CONTENT_EXTENSION =
   /\.(?:png|jpe?g|gif|svg|webp|avif|css|js|mjs|ico|woff2?|ttf|pdf|zip|gz|mp4|mp3|xml|json)(?:\?|#|$)/i;
 const NON_HTTP_SCHEME = /^(?:mailto:|tel:|javascript:|sms:|data:)/i;
 
+/**
+ * The context for a target that never answered.
+ *
+ * Shaped like any other context so the caller's reachability check reads one
+ * field rather than special-casing a second return type, but built without
+ * issuing a single extra request.
+ */
+interface UnreachableInput {
+  readonly http: HttpClient;
+  readonly origin: string;
+  readonly options: ResolvedReadinessOptions;
+  readonly home: HttpResponse;
+  readonly warnings: string[];
+}
+
+function unreachableContext(input: UnreachableInput): ScanContext {
+  const { http, origin, options, home, warnings } = input;
+  const empty = HtmlDocument.parse('');
+  const resources = Object.fromEntries(
+    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, home]),
+  ) as ResourceMap;
+
+  return {
+    origin,
+    finalOrigin: origin,
+    http,
+    budget: http.budget,
+    options,
+    home,
+    robots: home,
+    notFound: home,
+    markdown: home,
+    sitemapHead: home,
+    about: home,
+    contact: home,
+    privacy: home,
+    resources,
+    uaProbes: null,
+    interiorPages: [],
+    access: createResourceAccess(),
+    document: empty,
+    html: '',
+    text: '',
+    headings: [],
+    jsonLd: {
+      blocks: 0,
+      types: new Set<string>(),
+      invalid: 0,
+      organization: null,
+      hasDateModified: false,
+    },
+    openapi: null,
+    mcpReport: null,
+    pageProbe: null,
+    warnings,
+  };
+}
+
+/**
+ * Turning the user-agent probes off removes a measurement, not a problem.
+ *
+ * `agent-ua-reachability` carries weight 7 and drops out of the core
+ * denominator when it is `na`, so the score with the flag is not comparable to
+ * the score without it. Say so in the report rather than leaving the caller to
+ * infer it from `coverage.unmeasured`.
+ */
+export function noteDisabledProbes(context: ScanContext): void {
+  if (context.uaProbes !== null) return;
+  context.warnings.push(
+    'user-agent probes were disabled, so whether AI crawlers are blocked was not measured: ' +
+      'the score is not comparable to a scan with them on',
+  );
+}
+
+/** A fresh recorder. Behaviour rather than a flag, so a reader cannot narrow it away. */
+export function createResourceAccess(): ResourceAccess {
+  let touchedUnfetched = false;
+  return {
+    reset(): void {
+      touchedUnfetched = false;
+    },
+    note(): void {
+      touchedUnfetched = true;
+    },
+    touched(): boolean {
+      return touchedUnfetched;
+    },
+  };
+}
+
+/**
+ * Did this response come back because nothing was sent to the target?
+ *
+ * Delegated to `wasNeverSent`, which reads the single exported list of failure
+ * kinds. This function used to name the kinds itself and, like the refusal
+ * counter in the HTTP client, it forgot `circuit-open`: once the breaker
+ * abandoned an origin, every remaining resource was graded as a measured
+ * absence instead of being marked unmeasured.
+ */
+function wasNeverFetched(response: HttpResponse): boolean {
+  return wasNeverSent(response.failure);
+}
+
+/**
+ * Put a recording getter on the refused responses, and only on those.
+ *
+ * The getters go on the object a check will actually read. Copying a wrapped
+ * object — spreading it into the context, say — fires every getter once at
+ * build time and hands the checks plain values, which records nothing.
+ */
+function recordReadsOn<T extends Readonly<Record<keyof T, HttpResponse>>>(
+  target: T,
+  responses: T,
+  access: ResourceAccess,
+): void {
+  for (const key of Object.keys(responses) as (keyof T)[]) {
+    const response = responses[key];
+    if (!wasNeverFetched(response)) continue;
+    Object.defineProperty(target, key, {
+      enumerable: true,
+      configurable: true,
+      get: (): HttpResponse => {
+        access.note();
+        return response;
+      },
+    });
+  }
+}
+
+interface FanOutGroups {
+  readonly sampled: readonly InteriorPage[];
+  readonly readable: readonly InteriorPage[];
+  readonly uaProbes: readonly UaProbe[] | null;
+}
+
+/**
+ * Record reads of the two fan-out groups that are not plain response records.
+ *
+ * `recordReadsOn` handles `resources` and the fixed pages, which are objects
+ * of responses. Interior pages are an array and the user-agent probes are an
+ * array of `{ name, response }`, so each needs its own getter — and the probes
+ * were the group nobody remembered. A refused probe has `ok: false`, which
+ * `agent-ua-reachability` counts as "blocked", so a spent request budget
+ * produced "all AI agent user-agents blocked" on the heaviest core check,
+ * weight 7, with a remediation blaming the operator's WAF.
+ */
+function recordGroupReads(
+  context: ScanContext,
+  access: ResourceAccess,
+  groups: FanOutGroups,
+): void {
+  const { sampled, readable, uaProbes } = groups;
+
+  if (readable.length < sampled.length) {
+    Object.defineProperty(context, 'interiorPages', {
+      enumerable: true,
+      configurable: true,
+      get: (): readonly InteriorPage[] => {
+        access.note();
+        return readable;
+      },
+    });
+  }
+
+  const starvedProbe = uaProbes?.some((probe) => wasNeverSent(probe.response.failure)) ?? false;
+  if (starvedProbe) {
+    Object.defineProperty(context, 'uaProbes', {
+      enumerable: true,
+      configurable: true,
+      get: (): readonly UaProbe[] | null => {
+        access.note();
+        return uaProbes;
+      },
+    });
+  }
+}
+
 export async function buildContext(
   http: HttpClient,
   origin: string,
@@ -108,13 +287,23 @@ export async function buildContext(
   const warnings: string[] = [];
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
+
+  // Stop here when the front door did not answer at all. Everything below is a
+  // fan-out of some thirty requests whose results a caller will never see,
+  // because the scan is about to be rejected as unreachable.
+  if (home.status === 0) {
+    return unreachableContext({ http, origin, options, home, warnings });
+  }
   const finalOrigin = originOf(home.url) ?? origin;
 
-  const [resources, fixedPages, uaProbes] = await Promise.all([
+  const access = createResourceAccess();
+  const [fetchedResources, fetchedPages, uaProbes] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
     fetchFixedPages(http, origin, caps),
     options.uaProbes ? fetchUaProbes(http, origin, caps.html) : Promise.resolve(null),
   ]);
+  const resources = fetchedResources;
+  recordReadsOn(resources, resources, access);
 
   const html = home.ok ? home.body : '';
   const document = HtmlDocument.parse(html);
@@ -122,31 +311,33 @@ export async function buildContext(
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
 
-  const interiorPages = await sampleInteriorPages(http, {
+  const sampled = await sampleInteriorPages(http, {
     document,
     origin,
     finalOrigin,
     limit: options.interiorPageLimit,
     maxBytes: caps.html,
   });
+  const readable = sampled.filter((page) => !wasNeverFetched(page.response));
 
-  return {
+  const context: ScanContext = {
     origin,
     finalOrigin,
     http,
     budget: http.budget,
     options,
     home,
-    robots: fixedPages.robots,
-    notFound: fixedPages.notFound,
-    markdown: fixedPages.markdown,
-    sitemapHead: fixedPages.sitemapHead,
-    about: fixedPages.about,
-    contact: fixedPages.contact,
-    privacy: fixedPages.privacy,
+    robots: fetchedPages.robots,
+    notFound: fetchedPages.notFound,
+    markdown: fetchedPages.markdown,
+    sitemapHead: fetchedPages.sitemapHead,
+    about: fetchedPages.about,
+    contact: fetchedPages.contact,
+    privacy: fetchedPages.privacy,
     resources,
     uaProbes,
-    interiorPages,
+    interiorPages: readable,
+    access,
     document,
     html,
     text: document.text,
@@ -157,6 +348,19 @@ export async function buildContext(
     pageProbe: null,
     warnings,
   };
+
+  // On the context itself, because a check reads `context.robots`, not the
+  // object it was copied from.
+  recordReadsOn(context, fetchedPages, access);
+
+  // A page the budget refused carries no evidence about the site, so it must
+  // not be graded. Dropping it silently was worse than grading it: the check
+  // then reported "no same-origin interior links found on the homepage", a
+  // positive claim about a site whose links the scan simply stopped following.
+  // Recording the read instead makes it `na` and `unmeasured`, like every
+  // other check starved of a request.
+  recordGroupReads(context, access, { sampled, readable, uaProbes });
+  return context;
 }
 
 async function fetchWellKnownResources(
@@ -186,6 +390,24 @@ interface FixedPages {
   readonly privacy: HttpResponse;
 }
 
+/**
+ * Is `/sitemap.xml` there? HEAD first, because a sitemap can be large.
+ *
+ * Plenty of frameworks generate the sitemap from a route handler and answer
+ * HEAD with 405 or 404 while serving GET perfectly well, so a HEAD-only probe
+ * reported a working sitemap as unreachable. The GET is capped and its body is
+ * never read for content — only its status matters.
+ */
+async function probeSitemap(
+  http: HttpClient,
+  origin: string,
+  maxBytes: number,
+): Promise<HttpResponse> {
+  const head = await http.head(`${origin}/sitemap.xml`);
+  if (head.ok || head.failure !== null) return head;
+  return http.get(`${origin}/sitemap.xml`, { maxBytes });
+}
+
 async function fetchFixedPages(
   http: HttpClient,
   origin: string,
@@ -207,7 +429,7 @@ async function fetchFixedPages(
     http.get(`${origin}/robots.txt`, { maxBytes: caps.text }),
     http.get(`${origin}${probePath}`, { maxBytes: caps.html }),
     http.get(origin, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
-    http.head(`${origin}/sitemap.xml`),
+    probeSitemap(http, origin, caps.text),
     http.get(`${origin}/about`, { maxBytes: caps.html }),
     http.get(`${origin}/about-us`, { maxBytes: caps.html }),
     http.get(`${origin}/contact`, { maxBytes: caps.html }),
@@ -321,7 +543,12 @@ function internalPath(
   if (url.origin !== origin && url.origin !== finalOrigin) return null;
   const path = url.pathname.replace(/\/+$/, '');
   if (path === '') return null;
-  return { url: url.origin + path, path };
+  // De-duplicate on the path so the sample is not four variants of one page,
+  // but FETCH what the site linked to. Dropping the query turned
+  // `/product?sku=A1` into `/product`, which on a query-addressed CMS is a URL
+  // the site never published: the resulting 404 was then reported as the
+  // site's failure to render interior pages.
+  return { url: url.origin + path + url.search, path };
 }
 
 function originOf(url: string): string | null {

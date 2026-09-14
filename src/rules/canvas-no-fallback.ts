@@ -19,6 +19,34 @@ function pixelAttribute(node: Element, name: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/** The HTML default canvas size, which is already above `MEANINGFUL_AREA`. */
+const DEFAULT_CANVAS_WIDTH = 300;
+const DEFAULT_CANVAS_HEIGHT = 150;
+
+/**
+ * A canvas's size, from its attributes, then its inline style, then the spec
+ * default.
+ *
+ * Reading the attributes alone treated an absent dimension as 0, so the rule
+ * reported `inapplicable` for the dominant real pattern: Chart.js, D3 and
+ * anything sized by CSS or script ship no `width`/`height` in the server HTML
+ * this scanner reads. The spec default is 300x150 = 45,000, above the rule's
+ * own threshold, so "no attributes" means "big enough to matter", not "empty".
+ */
+function canvasSize(node: Element): { width: number; height: number } {
+  const style = attribute(node, 'style');
+  const fromStyle = (property: string): number => {
+    const match = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*(\\d+(?:\\.\\d+)?)\\s*px`, 'i').exec(
+      style,
+    );
+    return match === null ? 0 : Math.round(Number(match[1]));
+  };
+  return {
+    width: pixelAttribute(node, 'width') || fromStyle('width') || DEFAULT_CANVAS_WIDTH,
+    height: pixelAttribute(node, 'height') || fromStyle('height') || DEFAULT_CANVAS_HEIGHT,
+  };
+}
+
 export default defineRule({
   id: 'canvas-no-fallback',
   name: 'Canvas without agent fallback',
@@ -30,8 +58,7 @@ export default defineRule({
     if (attribute(node, 'aria-hidden') === 'true') return false;
     const role = explicitRole(node);
     if (role === 'presentation' || role === 'none') return false;
-    const width = pixelAttribute(node, 'width');
-    const height = pixelAttribute(node, 'height');
+    const { width, height } = canvasSize(node);
     return width * height >= MEANINGFUL_AREA || (width >= 200 && height >= 100);
   },
   evaluate(node: Element) {

@@ -1,18 +1,39 @@
 /**
  * Agent protocol and API checks: the machine-to-machine surfaces a site
- * publishes so agents can integrate rather than scrape. Most apply only when an
- * API surface is detected, and report `na` otherwise so they never penalise a
- * site that has no API.
+ * publishes so agents can integrate rather than scrape.
+ *
+ * Two groups, deliberately graded differently. The API checks — `openapi-spec`,
+ * `openapi-quality`, `oauth-discovery`, `scoped-permissions`,
+ * `json-error-responses` — apply only when an API surface is detected, and
+ * report `na` otherwise: a site with no API is not worse for having no OpenAPI
+ * document. The agent-surface checks — `mcp-discovery`, `a2a-agent-card`,
+ * `agents-json` — apply to every site and fail when the surface is absent,
+ * because publishing one is the thing being measured. The two groups are not
+ * interchangeable; a site with no API can still publish an MCP server.
  */
 
 import { parseJsonObject } from '../../validate.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import {
+  describeStatus,
   hasApiSurface,
-  isJsonResponse,
+  isUsefulJsonDocument,
   looksLikeOpenApi,
   scopesFromDiscovery,
 } from '../support.js';
+
+/**
+ * The fields that make each well-known document usable.
+ *
+ * A generic route answering `200 {}` everywhere would otherwise earn every
+ * discovery finding at once, so each document must carry at least one of the
+ * fields a client would actually read.
+ */
+const OAUTH_FIELDS = ['issuer', 'authorization_endpoint', 'token_endpoint', 'resource'];
+const OIDC_FIELDS = ['issuer', 'authorization_endpoint', 'jwks_uri'];
+const MCP_FIELDS = ['servers', 'remotes', 'url', 'endpoint', 'name'];
+const A2A_FIELDS = ['name', 'url', 'endpoint', 'capabilities', 'skills'];
+const AGENTS_JSON_FIELDS = ['flows', 'actions', 'openapi', 'sources', 'name'];
 
 const OPERATION_ID_TARGET = 90;
 const DESCRIPTION_TARGET = 80;
@@ -53,17 +74,25 @@ function openapiQuality(context: ScanContext): CheckResult {
   if (spec.operationIdPercent < OPERATION_ID_TARGET) {
     problems.push(`operationId on only ${spec.operationIdPercent}% of operations`);
   }
+  if (spec.duplicateOperationIds.length > 0) {
+    // operationId must be unique across the whole document; a duplicate makes
+    // generated clients collide, so full marks for coverage would be wrong.
+    const listed = spec.duplicateOperationIds.slice(0, 3).join(', ');
+    problems.push(`operationId reused: ${listed}`);
+  }
   if (spec.describedPercent < DESCRIPTION_TARGET) {
     problems.push(`descriptions on only ${spec.describedPercent}% of operations`);
   }
   if (spec.typedErrorPercent < TYPED_ERROR_TARGET) {
-    problems.push(`documented 4xx/5xx responses on only ${spec.typedErrorPercent}% of operations`);
+    problems.push(
+      `4xx/5xx responses with a body schema on only ${spec.typedErrorPercent}% of operations`,
+    );
   }
 
   if (problems.length === 0) {
     return {
       status: 'pass',
-      evidence: `${spec.operationCount} operations: ${spec.operationIdPercent}% operationId, ${spec.describedPercent}% described, ${spec.typedErrorPercent}% with typed errors`,
+      evidence: `${spec.operationCount} operations: ${spec.operationIdPercent}% operationId (unique), ${spec.describedPercent}% described, ${spec.typedErrorPercent}% with schema-typed errors`,
     };
   }
   return {
@@ -79,9 +108,11 @@ function oauthDiscovery(context: ScanContext): CheckResult {
   const { oauthAuthorizationServer, openidConfiguration, oauthProtectedResource } =
     context.resources;
   const found = [
-    isJsonResponse(oauthAuthorizationServer) ? 'oauth-authorization-server' : null,
-    isJsonResponse(openidConfiguration) ? 'openid-configuration' : null,
-    isJsonResponse(oauthProtectedResource) ? 'oauth-protected-resource' : null,
+    isUsefulJsonDocument(oauthAuthorizationServer, OAUTH_FIELDS)
+      ? 'oauth-authorization-server'
+      : null,
+    isUsefulJsonDocument(openidConfiguration, OIDC_FIELDS) ? 'openid-configuration' : null,
+    isUsefulJsonDocument(oauthProtectedResource, OAUTH_FIELDS) ? 'oauth-protected-resource' : null,
   ].filter((name): name is string => name !== null);
 
   if (found.length > 0) {
@@ -150,10 +181,10 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
 
 async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   const { mcpJson, mcpCard, llms } = context.resources;
-  if (isJsonResponse(mcpJson)) {
+  if (isUsefulJsonDocument(mcpJson, MCP_FIELDS)) {
     return { status: 'pass', evidence: '/.well-known/mcp.json present' };
   }
-  if (isJsonResponse(mcpCard)) {
+  if (isUsefulJsonDocument(mcpCard, MCP_FIELDS)) {
     return { status: 'pass', evidence: 'MCP server card present' };
   }
   if (llms.ok && /mcp/i.test(llms.body)) {
@@ -187,18 +218,24 @@ async function answersJsonRpc(context: ScanContext): Promise<boolean> {
 
 function a2aAgentCard(context: ScanContext): CheckResult {
   const { a2aCard } = context.resources;
-  if (isJsonResponse(a2aCard)) {
+  if (isUsefulJsonDocument(a2aCard, A2A_FIELDS)) {
     return { status: 'pass', evidence: 'agent-card.json present' };
   }
-  return { status: 'fail', evidence: `HTTP ${a2aCard.status}` };
+  if (a2aCard.ok) {
+    return { status: 'fail', evidence: 'agent-card.json present but names no agent or endpoint' };
+  }
+  return { status: 'fail', evidence: `no agent-card.json (${describeStatus(a2aCard)})` };
 }
 
 function agentsJson(context: ScanContext): CheckResult {
   const { agentsJson: response } = context.resources;
-  if (isJsonResponse(response)) {
+  if (isUsefulJsonDocument(response, AGENTS_JSON_FIELDS)) {
     return { status: 'pass', evidence: 'agents.json present' };
   }
-  return { status: 'fail', evidence: `HTTP ${response.status}` };
+  if (response.ok) {
+    return { status: 'fail', evidence: 'agents.json present but declares no flows or actions' };
+  }
+  return { status: 'fail', evidence: `no agents.json (${describeStatus(response)})` };
 }
 
 export const protocolChecks: readonly CheckDefinition[] = [

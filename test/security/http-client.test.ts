@@ -162,13 +162,81 @@ describe('HTTP client: response size limits', () => {
       defaultMaxBytes: 1000,
       maxTotalBytes: 1000,
     });
+    const first = await client.get('https://example.com/one');
+    const second = await client.get('https://example.com/two');
+    assert.equal(first.byteLength, 400);
+    assert.equal(second.byteLength, 400);
+
+    // 200 bytes are left and the document is 400. Handing back half of it as a
+    // successful response is worse than refusing: a check reading it states
+    // something false about the site, and nothing downstream can tell that the
+    // body was cut short by the scanner's own budget.
+    const third = await client.get('https://example.com/three');
+    assert.equal(third.failure?.kind, 'budget');
+    assert.equal(third.ok, false);
+    assert.match(third.failure?.message ?? '', /read only \d+ of up to 1000 bytes/);
+
+    assert.equal(budget.bytesRemaining, 0);
+    const fourth = await client.get('https://example.com/four');
+    assert.equal(fourth.failure?.kind, 'budget');
+  });
+
+  it('reads a full body from a fetch stand-in that has no stream', async () => {
+    // Byte claims are taken in 64 KiB slices and grown as the body arrives.
+    // The streaming path grows them; this one -- node-fetch@2, a replay cache,
+    // any wrapper implementing only `text()` -- did not, so every page over
+    // 64 KiB came back as a budget failure with the budget almost untouched.
+    const body = 'x'.repeat(300 * 1024);
+    const textOnly = (async () => ({
+      status: 200,
+      url: 'https://example.com/',
+      headers: new Headers({ 'content-type': 'text/html' }),
+      body: null,
+      text: async () => body,
+    })) as unknown as typeof fetch;
+
+    const budget = new ScanBudget({
+      deadlineMs: 60_000,
+      maxTotalBytes: 32 * 1024 * 1024,
+      maxRequests: 10,
+    });
+    const client = new HttpClient({
+      fetchImpl: textOnly,
+      policy: new UrlPolicy({ resolve: stubResolver({}) }),
+      budget,
+      userAgent: 'honeyguide-test',
+      defaultMaxBytes: 2 * 1024 * 1024,
+      maxRetries: 0,
+      random: () => 0,
+      sleep: async () => undefined,
+    });
+
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure, null);
+    assert.equal(response.ok, true);
+    assert.equal(response.byteLength, body.length);
+    assert.equal(response.truncated, false);
+    assert.equal(response.body.length, body.length);
+
+    // And the caller's own cap is still the ceiling on that path.
+    const capped = await client.get('https://example.com/', { maxBytes: 1024 });
+    assert.equal(capped.truncated, true);
+    assert.equal(capped.byteLength, 1024);
+  });
+
+  it('keeps a response that fits in what the budget has left', async () => {
+    // The rule is about a body cut SHORT by the budget, not about a small
+    // grant: a document that fits is complete and must be kept.
+    const { client } = harness(() => ({ chunks: ['y'.repeat(150)] }), {
+      defaultMaxBytes: 1000,
+      maxTotalBytes: 1000,
+    });
     await client.get('https://example.com/one');
     await client.get('https://example.com/two');
     const third = await client.get('https://example.com/three');
-    assert.equal(budget.bytesRemaining, 0);
-    assert.equal(third.byteLength, 200, 'the last request is capped by what the budget has left');
-    const fourth = await client.get('https://example.com/four');
-    assert.equal(fourth.failure?.kind, 'budget');
+    assert.equal(third.failure, null);
+    assert.equal(third.byteLength, 150);
+    assert.equal(third.truncated, false);
   });
 
   it('reads no body for a HEAD request', async () => {

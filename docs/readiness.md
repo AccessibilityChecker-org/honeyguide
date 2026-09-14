@@ -41,9 +41,14 @@ and the options that change them are below; what the scanner refuses to do is in
 | `probePage`         | none    | A hook for a caller that already runs a browser.                   |
 
 A check that could not be run reports `status: 'na'` with `unmeasured: true` and an
-evidence string explaining why, and the reason is repeated in `report.warnings`. It never
-counts for or against the score: a spent deadline is a fact about the scan, not a finding
-about the site.
+evidence string explaining why, and the reason is repeated in `report.warnings`. It is
+never a `fail`: a spent deadline is a fact about the scan, not a finding about the site.
+It does earn nothing, and its weight stays in the denominator, so a partial scan's score
+is a **lower bound** on the complete one. Excluding unmeasured checks instead would let a
+scan that measured less report a higher score, which is the wrong direction to be wrong
+in. Each bucket reports how many checks were `unmeasured` and how many were
+`notApplicable`, and a scan that measured less than two thirds of the applicable weight
+throws instead of returning a number.
 
 ## Scoring model
 
@@ -51,11 +56,11 @@ One score from three parts. All weights and thresholds below are Honeyguide's ow
 calibration: scoring is editorial in every tool of this kind, so ours is published,
 arguable, and versioned. Open an issue against any weight; that's what they're for.
 
-| Part     | Points   | Meaning                                                                                                          |
-| -------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
-| Core     | 75       | What every public site needs for agents to reach and read it. Weights sum to 75 (enforced by a test).            |
-| Extended | 25       | Agent-specific surfaces. Inapplicable checks are `na` and excluded from the denominator, so they never penalize. |
-| Emerging | up to +5 | Adoption of standards too new to require. Never required.                                                        |
+| Part     | Points   | Meaning                                                                                                                                              |
+| -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core     | 75       | What every public site needs for agents to reach and read it. Weights sum to 75 (enforced by a test).                                                |
+| Extended | 25       | Agent-specific surfaces. Inapplicable checks are `na` and excluded from the denominator, so they never penalize. Unmeasured checks are not excluded. |
+| Emerging | up to +5 | Adoption of standards too new to require. Never required.                                                                                            |
 
 Each check returns `pass` (full weight), `partial` (half), `fail` (0), or `na`
 (excluded), always with human-readable `evidence`, and a copy-pastable `remediation` when

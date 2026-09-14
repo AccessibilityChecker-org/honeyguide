@@ -9,7 +9,8 @@
  * remote input and must not throw.
  */
 
-import type { HtmlDocument, HtmlElement } from '../html/document.js';
+import { HtmlDocument } from '../html/document.js';
+import type { HtmlElement } from '../html/document.js';
 import type { HttpResponse } from '../net/http-client.js';
 import {
   asRecord,
@@ -76,7 +77,10 @@ export function parseRobots(body: string): RobotsGroup[] {
         current = { agents: [], rules: [] };
         groups.push(current);
       }
-      current.agents.push(value.toLowerCase());
+      // A bare `User-agent:` names no product token. Recording it as `''`
+      // would make every `name.includes(agent)` test true, so one malformed
+      // line would silently take over from the `*` group for every bot.
+      if (value !== '') current.agents.push(value.toLowerCase());
     } else if (current !== null) {
       current.rules.push({ type: directive === 'allow' ? 'allow' : 'disallow', path: value });
     }
@@ -84,20 +88,59 @@ export function parseRobots(body: string): RobotsGroup[] {
   return groups;
 }
 
-/** Is `bot` disallowed from the site root, per its most specific matching group? */
+/**
+ * Does this rule path exclude the site root?
+ *
+ * `/` and `/*` both match every path, and a trailing `$` anchors the match, so
+ * `/$` excludes the root exactly. Anything more specific does not.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc9309.html#name-the-allow-and-disallow-line
+ */
+function matchesRoot(rulePath: string): boolean {
+  const path = rulePath.trim();
+  if (path === '/' || path === '/*' || path === '/$') return true;
+  // A wildcard immediately after the root slash still matches everything.
+  return /^\/\*+\$?$/.test(path);
+}
+
+/**
+ * Does a robots.txt user-agent line name this crawler?
+ *
+ * RFC 9309 matches on the PRODUCT TOKEN, case-insensitively, and the major
+ * crawlers extend that to a prefix so `User-agent: Google` covers
+ * `Googlebot-Image`. Substring matching is not the same thing and is far too
+ * broad: `User-agent: bot` would capture GPTBot, ClaudeBot, CCBot and six
+ * others, and `User-agent: ai` would capture anthropic-ai.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc9309.html#name-the-user-agent-line
+ */
+function namesBot(agent: string, botName: string): boolean {
+  return agent !== '' && botName.startsWith(agent);
+}
+
+/**
+ * Is `bot` disallowed from the site root?
+ *
+ * RFC 9309 says a crawler obeys the union of every group whose user-agent line
+ * names it, and falls back to the `*` groups only when no group names it.
+ * Taking the first matching group instead lets a later group's restriction hide
+ * behind an earlier permissive one.
+ */
 export function isRootDisallowed(groups: readonly RobotsGroup[], bot: string): boolean {
   const name = bot.toLowerCase();
-  const specific = groups.find((group) =>
-    group.agents.some((agent) => agent !== '*' && name.includes(agent)),
+  const named = groups.filter((group) =>
+    group.agents.some((agent) => agent !== '*' && namesBot(agent, name)),
   );
-  const group = specific ?? groups.find((candidate) => candidate.agents.includes('*'));
-  if (group === undefined) return false;
+  const applicable =
+    named.length > 0 ? named : groups.filter((group) => group.agents.includes('*'));
+  if (applicable.length === 0) return false;
 
-  const disallowAll = group.rules.some((rule) => rule.type === 'disallow' && rule.path === '/');
-  const allowAll = group.rules.some(
-    (rule) => rule.type === 'allow' && (rule.path === '/' || rule.path === ''),
+  const rules = applicable.flatMap((group) => group.rules);
+  const disallowsRoot = rules.some((rule) => rule.type === 'disallow' && matchesRoot(rule.path));
+  const allowsRoot = rules.some(
+    (rule) => rule.type === 'allow' && (rule.path === '' || matchesRoot(rule.path)),
   );
-  return disallowAll && !allowAll;
+  return disallowsRoot && !allowsRoot;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,9 +153,45 @@ export function isJsonResponse(response: HttpResponse | undefined): boolean {
   return parseJsonBody(response) !== undefined;
 }
 
+/**
+ * A successful JSON response that actually says something.
+ *
+ * A catch-all route answering `200 {}` to every well-known path would otherwise
+ * earn positive OAuth, MCP, A2A, agents.json and commerce findings at once. A
+ * document has to carry at least one of the fields that make it useful before
+ * it counts as discovery.
+ *
+ * @param requiredFields any one of these present and non-empty is enough.
+ */
+export function isUsefulJsonDocument(
+  response: HttpResponse | undefined,
+  requiredFields: readonly string[],
+): boolean {
+  const parsed = parseJsonBody(response);
+  if (!isRecord(parsed)) return false;
+  if (Object.keys(parsed).length === 0) return false;
+  if (requiredFields.length === 0) return true;
+  return requiredFields.some((field) => hasMeaningfulValue(parsed[field]));
+}
+
+/** Present, and not an empty string, array or object. */
+export function hasMeaningfulValue(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'string') return value.trim() !== '';
+  if (Array.isArray(value)) return value.length > 0;
+  if (isRecord(value)) return Object.keys(value).length > 0;
+  return true;
+}
+
 /** A response's body parsed as JSON, or `undefined`. Never throws. */
 export function parseJsonBody(response: HttpResponse | undefined): unknown {
-  if (response === undefined || response.body === '') return undefined;
+  // A 404 with a JSON body is not a published document. `isJsonResponse` and
+  // `looksLikeOpenApi` both tested `.ok`; this did not, and every well-known
+  // JSON check routes through here — so a framework answering unknown paths
+  // with `{"name":"NotFoundError",...}` earned `pass` verdicts asserting that
+  // its MCP manifest, agent card and agents.json all exist. The `name` field
+  // is in three of the required-field lists.
+  if (response === undefined || !response.ok || response.body === '') return undefined;
   if (!/^\s*[[{]/.test(response.body)) return undefined;
   try {
     return JSON.parse(response.body);
@@ -121,12 +200,49 @@ export function parseJsonBody(response: HttpResponse | undefined): unknown {
   }
 }
 
+/** How many leading comments to skip before deciding a body is not HTML. */
+const MAX_LEADING_COMMENTS = 8;
+
+/**
+ * Does this body open as an HTML document?
+ *
+ * Skips a BOM and any leading comments and whitespace first. Matching the raw
+ * prefix with `/^\s*(?:<!doctype html|<html)/i` was defeated by a nineteen-
+ * character build-stamp comment above the doctype — routine output from build
+ * tooling — and by `<!doctype  html>` or a newline inside the doctype, each of
+ * which let a single-page app's catch-all shell be credited as a published
+ * llms.txt, AGENTS.md or llms-full.txt.
+ */
+function opensAsHtml(body: string): boolean {
+  let at = body.charCodeAt(0) === 0xfeff ? 1 : 0;
+  for (let skipped = 0; skipped <= MAX_LEADING_COMMENTS; skipped += 1) {
+    while (at < body.length && WHITESPACE_CHAR.test(body.charAt(at))) at += 1;
+    if (!body.startsWith('<!--', at)) break;
+    const close = body.indexOf('-->', at + 4);
+    // An unterminated comment at the top of a document is not text either.
+    if (close === -1) return true;
+    at = close + 3;
+  }
+  const head = body.slice(at, at + 16).toLowerCase();
+  return /^<!doctype\s/.test(head) || /^<html[\s>]/.test(head) || head === '<html';
+}
+
+const WHITESPACE_CHAR = /\s/;
+
 /**
  * A text document rather than an app shell. Single-page apps answer every path
  * with their HTML, so `/llms.txt` returning 200 proves nothing on its own.
  */
 export function looksLikeText(response: HttpResponse): boolean {
-  return response.body.length > 0 && !/^\s*(?:<!doctype html|<html)/i.test(response.body);
+  if (response.body.length === 0) return false;
+  if (opensAsHtml(response.body)) return false;
+
+  // The declared type, which was sitting unused in the response. Only decisive
+  // when the body opens with markup: a server that mislabels real markdown as
+  // text/html should not cost the site the document.
+  const declared = response.headers.text('content-type').toLowerCase();
+  const isMarkup = response.body.trimStart().startsWith('<');
+  return !(isMarkup && (declared.includes('html') || declared.includes('xml')));
 }
 
 const CHALLENGE_SIGNATURES = [
@@ -135,12 +251,42 @@ const CHALLENGE_SIGNATURES = [
   /Just a moment\.\.\./i,
   /Checking your browser/i,
   /px-captcha/i,
-  /Access denied \| .* used Cloudflare/i,
+  // The gap holds a hostname. `.*` here was catastrophic: behind a prefix as
+  // cheap to repeat as "Access denied | ", the engine rescanned the rest of the
+  // line from every match position, so a crafted 1 MiB body took 37 seconds of
+  // blocked event loop — long enough that no deadline or abort signal could fire.
+  /Access denied \| [^|<>\n]{0,255} used Cloudflare/i,
 ];
+
+/**
+ * How much of a body is worth searching for a challenge signature.
+ *
+ * An interstitial is a few kilobytes and says so at the top; a body is capped
+ * at `maxResponseBytes`, two megabytes by default. Scanning the rest buys
+ * nothing and hands an attacker the difference.
+ */
+const CHALLENGE_SCAN_CHARS = 64 * 1024;
 
 /** A bot-challenge interstitial served instead of the real page. */
 export function isChallengePage(html: string): boolean {
-  return CHALLENGE_SIGNATURES.some((signature) => signature.test(html));
+  const head = html.length > CHALLENGE_SCAN_CHARS ? html.slice(0, CHALLENGE_SCAN_CHARS) : html;
+  return CHALLENGE_SIGNATURES.some((signature) => signature.test(head));
+}
+
+/**
+ * How a response's outcome should be written in evidence.
+ *
+ * `HttpResponse.status` is 0 when no HTTP response was ever received — a
+ * timeout, a refused destination, an abandoned origin — and five checks
+ * interpolated it raw, so a transport failure read as `no llms.txt (HTTP 0)`:
+ * a sentence that looks like a server reply and names a status that does not
+ * exist. One helper, so the sentinel cannot leak again from a sixth site.
+ */
+export function describeStatus(response: HttpResponse): string {
+  if (response.status !== 0) return `HTTP ${response.status}`;
+  const failure = response.failure;
+  if (failure === null) return 'no response';
+  return failure.kind === 'timeout' ? 'no response: timed out' : `no response: ${failure.kind}`;
 }
 
 /** The first response that succeeded, else the first one given. */
@@ -158,44 +304,77 @@ export function firstOk(...responses: readonly HttpResponse[]): HttpResponse {
 
 const ORGANIZATION_TYPE = /^(?:Organization|OnlineStore|Corporation|LocalBusiness)$/i;
 
-export function collectTypes(node: unknown, into: Set<string>): void {
-  if (Array.isArray(node)) {
-    for (const entry of node) collectTypes(entry, into);
-    return;
-  }
-  if (!isRecord(node)) return;
+/**
+ * How deep a JSON-LD graph is walked, and how many nodes are visited.
+ *
+ * This is a document a stranger's server returned. A recursive walk of a deeply
+ * nested one exhausts the call stack, and an enormous one wastes the scan's
+ * whole time budget, so the traversals below are iterative and bounded. Real
+ * structured data is a handful of levels deep; anything past the cap is not
+ * markup an agent would read either.
+ */
+export const MAX_JSON_LD_DEPTH = 64;
+export const MAX_JSON_LD_NODES = 20_000;
 
-  const declared = node['@type'];
-  for (const type of Array.isArray(declared) ? declared : [declared]) {
-    if (typeof type === 'string') into.add(type);
-  }
-  for (const value of Object.values(node)) {
-    if (value !== null && typeof value === 'object') collectTypes(value, into);
+interface JsonWalkFrame {
+  readonly value: unknown;
+  readonly depth: number;
+}
+
+/**
+ * Depth-first walk over a parsed JSON value, bounded in depth and node count.
+ * Yields every object encountered, arrays transparently flattened.
+ */
+function* walkJson(root: unknown): Generator<Readonly<Record<string, unknown>>> {
+  const stack: JsonWalkFrame[] = [{ value: root, depth: 0 }];
+  let visited = 0;
+
+  while (stack.length > 0) {
+    const frame = stack.pop();
+    if (frame === undefined) break;
+    if (frame.depth > MAX_JSON_LD_DEPTH) continue;
+    visited += 1;
+    if (visited > MAX_JSON_LD_NODES) return;
+
+    const { value, depth } = frame;
+    if (Array.isArray(value)) {
+      for (let index = value.length - 1; index >= 0; index -= 1) {
+        stack.push({ value: value[index], depth: depth + 1 });
+      }
+      continue;
+    }
+    if (!isRecord(value)) continue;
+
+    yield value;
+    const entries = Object.values(value);
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      const child = entries[index];
+      if (child !== null && typeof child === 'object') {
+        stack.push({ value: child, depth: depth + 1 });
+      }
+    }
   }
 }
 
+/** Every `@type` named anywhere in the graph. */
+export function collectTypes(node: unknown, into: Set<string>): void {
+  for (const record of walkJson(node)) {
+    const declared = record['@type'];
+    for (const type of Array.isArray(declared) ? declared : [declared]) {
+      if (typeof type === 'string') into.add(type);
+    }
+  }
+}
+
+/** The first node in the graph whose `@type` matches. */
 export function findNodeOfType(
   node: unknown,
   pattern: RegExp,
 ): Readonly<Record<string, unknown>> | null {
-  if (Array.isArray(node)) {
-    for (const entry of node) {
-      const hit = findNodeOfType(entry, pattern);
-      if (hit !== null) return hit;
-    }
-    return null;
-  }
-  if (!isRecord(node)) return null;
-
-  const declared = node['@type'];
-  const types = Array.isArray(declared) ? declared : [declared];
-  if (types.some((type) => typeof type === 'string' && pattern.test(type))) return node;
-
-  for (const value of Object.values(node)) {
-    if (value !== null && typeof value === 'object') {
-      const hit = findNodeOfType(value, pattern);
-      if (hit !== null) return hit;
-    }
+  for (const record of walkJson(node)) {
+    const declared = record['@type'];
+    const types = Array.isArray(declared) ? declared : [declared];
+    if (types.some((type) => typeof type === 'string' && pattern.test(type))) return record;
   }
   return null;
 }
@@ -224,10 +403,10 @@ export function summarizeJsonLd(document: HtmlDocument): JsonLdSummary {
 }
 
 function hasKeyDeep(node: unknown, key: string): boolean {
-  if (Array.isArray(node)) return node.some((entry) => hasKeyDeep(entry, key));
-  if (!isRecord(node)) return false;
-  if (Object.prototype.hasOwnProperty.call(node, key)) return true;
-  return Object.values(node).some((value) => hasKeyDeep(value, key));
+  for (const record of walkJson(node)) {
+    if (Object.prototype.hasOwnProperty.call(record, key)) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -266,24 +445,64 @@ export function parseOpenApi(response: HttpResponse | undefined): OpenApiSummary
   const percent = (count: number): number =>
     operations.length === 0 ? 0 : Math.round((count / operations.length) * 100);
 
-  const withOperationId = operations.filter(
-    (operation) => (asString(operation['operationId']) ?? '') !== '',
-  ).length;
+  const operationIds = operations
+    .map((operation) => asString(operation['operationId']) ?? '')
+    .filter((id) => id !== '');
+  const duplicateIds = findDuplicates(operationIds);
+
   const described = operations.filter((operation) => {
     const text = asString(operation['description']) ?? asString(operation['summary']) ?? '';
     return text.length >= 10;
   }).length;
-  const withTypedErrors = operations.filter((operation) =>
-    recordKeys(operation['responses']).some((code) => /^[45]/.test(code)),
-  ).length;
+  const withTypedErrors = operations.filter(hasTypedErrorResponse).length;
 
   return {
     operationCount: operations.length,
-    operationIdPercent: percent(withOperationId),
+    operationIdPercent: percent(operationIds.length),
+    duplicateOperationIds: duplicateIds,
     describedPercent: percent(described),
     typedErrorPercent: percent(withTypedErrors),
     scopes: collectOAuthScopes(spec),
   };
+}
+
+/** Ids that appear more than once, in first-seen order. */
+function findDuplicates(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const duplicated = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) duplicated.add(value);
+    else seen.add(value);
+  }
+  return [...duplicated];
+}
+
+/**
+ * Does this operation document the SHAPE of its errors?
+ *
+ * A `400` key with nothing but a description tells a caller an error exists,
+ * not what it will contain. Calling that a typed error contract is the
+ * overstatement; a content schema (or a `$ref` to one) is the thing that lets a
+ * client handle the failure.
+ */
+function hasTypedErrorResponse(operation: Readonly<Record<string, unknown>>): boolean {
+  const responses = asRecord(operation['responses']);
+  if (responses === undefined) return false;
+
+  for (const [code, value] of Object.entries(responses)) {
+    if (!/^[45]/.test(code)) continue;
+    const response = asRecord(value);
+    if (response === undefined) continue;
+    if (asString(response['$ref']) !== undefined) return true;
+    const content = asRecord(response['content']);
+    if (content === undefined) continue;
+    for (const media of Object.values(content)) {
+      const mediaType = asRecord(media);
+      if (mediaType === undefined) continue;
+      if (mediaType['schema'] !== undefined) return true;
+    }
+  }
+  return false;
 }
 
 function collectOAuthScopes(spec: Readonly<Record<string, unknown>>): string[] {
@@ -303,12 +522,100 @@ export function scopesFromDiscovery(response: HttpResponse | undefined): string[
   return isRecord(parsed) ? stringsOf(parsed['scopes_supported']) : [];
 }
 
+/**
+ * Normalised page text, for telling one page from another.
+ *
+ * A site that answers every URL with its homepage would otherwise "have" every
+ * page anyone asks about. Two thousand characters is enough to distinguish
+ * real pages and cheap to compare.
+ */
+export function normalisedText(response: HttpResponse): string {
+  return HtmlDocument.parse(response.body).text.slice(0, 2000);
+}
+
+/**
+ * Is this 200 actually the site's catch-all rather than the page asked for?
+ *
+ * Whatever the site returns for a path that certainly does not exist is its
+ * fallback, and a page matching it is that fallback. Without this, a catch-all
+ * site was credited with "/pricing page with real content" and "/cart renders
+ * server-side" in the same report that flagged its soft 404 and refused to
+ * credit its about page — three answers to one question.
+ */
+export function isCatchAllPage(context: ScanContext, response: HttpResponse): boolean {
+  if (!response.ok) return false;
+  const body = normalisedText(response);
+  if (context.notFound.ok && body === normalisedText(context.notFound)) return true;
+  return body === normalisedText(context.home);
+}
+
 // ---------------------------------------------------------------------------
 // Surface detection
 // ---------------------------------------------------------------------------
 
 const API_PROSE = /\b(?:api reference|api docs|developer docs|rest api|graphql)\b/i;
 const API_LINK_PATH = /(?:\/docs\/api|\/api\/docs)/i;
+
+/**
+ * An llms.txt line that points at an API, rather than one that mentions the word.
+ *
+ * `\bapi\b` matched "No public api yet." and turned four protocol checks from
+ * `na` into `fail`, which then told a bakery to publish an OpenAPI document.
+ * These require the shape of a reference: a heading, a link, or a named
+ * artefact — not the noun on its own.
+ */
+const LLMS_API_HEADING = /^[ \t]*#{1,6}[ \t].*\bapi\b/i;
+const LLMS_API_TERM = /\b(?:openapi|graphql|rest api|api reference|api docs|api endpoint)\b/i;
+const API_WORD = /\bapi\b/i;
+
+/**
+ * Does a markdown link target on this line point at an API?
+ *
+ * The link target is sliced out and tested on its own rather than matched with
+ * `/\]\([^)\n]{0,2048}\bapi\b/`. A bounded negated class followed by a literal
+ * the class can also match is the backtracking shape this codebase keeps
+ * reinventing: `](` repeated cost 320ms over 150 KB, and the regex sweep
+ * caught it where five reviews had not.
+ */
+function linkTargetMentionsApi(line: string): boolean {
+  let at = 0;
+  for (;;) {
+    at = line.indexOf('](', at);
+    if (at === -1) return false;
+    const close = line.indexOf(')', at + 2);
+    // Bounded whether or not the target is closed, and the cursor advances
+    // PAST it rather than by two. An unbounded slice per `](` was quadratic in
+    // both time and allocation: on 150 KB of `](` the scan took 1149ms where
+    // the regex it replaced took 382ms, so the fix for a ReDoS was three times
+    // slower than the ReDoS. Applying the bound only to the unclosed case left
+    // it inert on every real link, and the comment claiming otherwise stood
+    // for a pass.
+    const limit = at + 2 + MAX_LINK_TARGET;
+    const end = Math.min(close === -1 ? line.length : close, limit);
+    if (API_WORD.test(line.slice(at + 2, end))) return true;
+    at = Math.max(at + 2, close === -1 ? end : close + 1);
+  }
+}
+
+/** The longest link target worth reading. Real ones are a fraction of this. */
+const MAX_LINK_TARGET = 2048;
+
+/**
+ * Deliberately line-by-line rather than one multi-line pattern.
+ *
+ * `(?:^|\n)\s*#{1,6}` looks harmless and is quadratic: `\s` matches `\n`, so
+ * from every newline the engine runs to the end of the whitespace run and then
+ * backtracks one character at a time. 64 KiB of blank lines in a
+ * site-controlled `llms.txt` cost seconds of blocked event loop. Anchoring each
+ * line with `^[ \t]*` keeps the whitespace run out of the pattern entirely.
+ */
+function mentionsApiSurface(body: string): boolean {
+  if (LLMS_API_TERM.test(body)) return true;
+  for (const line of body.split('\n')) {
+    if (LLMS_API_HEADING.test(line) || linkTargetMentionsApi(line)) return true;
+  }
+  return false;
+}
 
 /** Does this site expose an API at all? Drives which protocol checks apply. */
 export function hasApiSurface(context: ScanContext): boolean {
@@ -325,7 +632,11 @@ export function hasApiSurface(context: ScanContext): boolean {
     return true;
   }
   if (API_PROSE.test(context.text)) return true;
-  if (resources.llms.ok && /\bapi\b/i.test(resources.llms.body)) return true;
+  // `looksLikeText` because a single-page app answers /llms.txt with its own
+  // HTML shell, and an `href="https://api.example.com"` in that shell is not a
+  // claim the site makes about having an API.
+  const { llms } = resources;
+  if (llms.ok && looksLikeText(llms) && mentionsApiSurface(llms.body)) return true;
   return context.document
     .links()
     .some((link) => API_LINK_PATH.test(link.href) || /^https?:\/\/developers?\./i.test(link.href));

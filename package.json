@@ -50,7 +50,16 @@
       "types": "./dist/html/document.d.ts",
       "default": "./dist/html/document.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
+    "./browser-bundle": "./dist/browser/honeyguide.js",
+    "./net": {
+      "types": "./dist/net/pinned-fetch.d.ts",
+      "default": "./dist/net/pinned-fetch.js"
+    }
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -59,6 +68,7 @@
   },
   "files": [
     "dist",
+    "src",
     "bin",
     "SPEC.md",
     "README.md",
@@ -66,21 +76,26 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-browser.mjs",
     "clean": "rm -rf dist build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "pretest": "tsc -p tsconfig.test.json && node scripts/prepare-tests.mjs",
+    "pretest": "tsc -p tsconfig.test.json && node scripts/build-browser.mjs && node scripts/prepare-tests.mjs",
     "test": "node scripts/run-tests.mjs",
+    "presweeps": "npm run pretest",
+    "sweeps": "node scripts/run-tests.mjs sweeps",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "docs": "npm run build && node scripts/generate-docs.js",
     "prepack": "npm run build",
     "example": "node examples/scan-url.js",
     "example:readiness": "node examples/check-readiness.js",
-    "test:watch": "node scripts/run-tests.mjs --watch"
+    "test:watch": "node scripts/watch-tests.mjs",
+    "build:browser": "node scripts/build-browser.mjs",
+    "validate": "npm run build && node scripts/validate-against-agent.js",
+    "scan:corpus": "npm run build && node scripts/scan-corpus.js"
   },
   "comment": "The published package has ZERO runtime dependencies. axe-core is only needed if you use the optional honeyguide/axe adapter; jsdom is only needed for the CLI's --dom flag.",
   "peerDependencies": {
@@ -96,6 +111,7 @@
     "@types/jsdom": "^21.1.7",
     "@types/node": "^22.10.2",
     "axe-core": "^4.10.0",
+    "esbuild": "^0.24.2",
     "eslint": "^9.17.0",
     "jsdom": "^25.0.0",
     "prettier": "^3.4.0",

@@ -8,8 +8,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { HtmlDocument } from '../../src/html/document.js';
+import { HtmlDocument, MAX_TREE_DEPTH } from '../../src/html/document.js';
 import { decodeEntities, tokenize } from '../../src/html/tokenizer.js';
+
+/** A short, printable label for an input in an assertion message. */
+function preview(input: string): string {
+  return JSON.stringify(input.length > 24 ? `${input.slice(0, 24)}…` : input);
+}
 
 describe('tokenizer: markup that breaks regular expressions', () => {
   it('does not end a tag at a > inside an attribute value', () => {
@@ -94,7 +99,7 @@ describe('tokenizer: markup that breaks regular expressions', () => {
     assert.equal(doc.text, 'after');
   });
 
-  it('never throws and always terminates on hostile input', () => {
+  it('survives hostile input through parsing AND every downstream read', () => {
     const hostile = [
       '<',
       '<<<<<<',
@@ -105,16 +110,68 @@ describe('tokenizer: markup that breaks regular expressions', () => {
       '</',
       '<script>',
       '<a href="x" '.repeat(500),
+      // `<p>` auto-closes, so repeating it makes a wide tree, not a deep one.
+      // The genuinely deep case is below.
       '<p>'.repeat(5000),
       ' <div> </div>',
     ];
     for (const input of hostile) {
-      assert.doesNotThrow(
-        () => HtmlDocument.parse(input),
-        `threw on ${JSON.stringify(input.slice(0, 20))}`,
-      );
-      assert.doesNotThrow(() => tokenize(input));
+      assert.doesNotThrow(() => tokenize(input), `tokenize threw on ${preview(input)}`);
+      const doc = HtmlDocument.parse(input);
+      // Parsing returning is not the claim. Everything the checks actually call
+      // has to survive too, which is where a recursive traversal would blow up.
+      assert.doesNotThrow(() => doc.text, `.text threw on ${preview(input)}`);
+      assert.doesNotThrow(() => doc.headings(), `.headings() threw on ${preview(input)}`);
+      assert.doesNotThrow(() => doc.links(), `.links() threw on ${preview(input)}`);
+      assert.doesNotThrow(() => [...doc.allElements()], `allElements threw on ${preview(input)}`);
     }
+  });
+
+  it('reads deeply nested markup without exhausting the stack', () => {
+    // 10,000 levels of real nesting, about 110 KB: below every network limit
+    // and fatal to any recursive walk.
+    const depth = 10_000;
+    const deep = `${'<div>'.repeat(depth)}x${'</div>'.repeat(depth)}`;
+    const doc = HtmlDocument.parse(deep);
+
+    assert.equal(doc.text, 'x');
+    assert.equal(doc.elements('div').length, depth, 'every element should still be findable');
+    assert.equal([...doc.allElements()].length, depth);
+  });
+
+  it('caps how deep the reconstructed tree goes', () => {
+    const deep = `${'<div>'.repeat(MAX_TREE_DEPTH + 50)}x`;
+    const doc = HtmlDocument.parse(deep);
+    let deepest = 0;
+    for (const element of doc.allElements()) {
+      let depth = 0;
+      let ancestor = element.parent;
+      while (ancestor !== null) {
+        depth += 1;
+        ancestor = ancestor.parent;
+      }
+      deepest = Math.max(deepest, depth);
+    }
+    assert.ok(deepest <= MAX_TREE_DEPTH + 1, `tree reached depth ${deepest}`);
+  });
+
+  it('keeps script contents verbatim, so JSON-LD stays parseable', () => {
+    // Decoding entities inside a script rewrites its source: this JSON-LD
+    // becomes `""hi""` and stops being JSON at all.
+    const source = '{"@type":"Product","name":"&quot;hi&quot;"}';
+    const doc = HtmlDocument.parse(`<script type="application/ld+json">${source}</script>`);
+
+    assert.equal(doc.jsonLdBlocks()[0], source, 'script contents were altered');
+    // Decoding would leave three consecutive quote marks, which is not JSON.
+    assert.doesNotThrow(() => JSON.parse(doc.jsonLdBlocks()[0] ?? ''));
+    // HTML does not resolve character references inside a script, so the value
+    // is the literal text the author wrote.
+    const parsed = JSON.parse(doc.jsonLdBlocks()[0] ?? '') as { name: string };
+    assert.equal(parsed.name, '&quot;hi&quot;');
+  });
+
+  it('still decodes entities in ordinary text', () => {
+    assert.equal(HtmlDocument.parse('<p>caf&eacute; &amp; bar</p>').text, 'café & bar');
   });
 
   it('accepts a non-string without throwing', () => {
@@ -218,7 +275,176 @@ describe('character references', () => {
     assert.equal(decodeEntities('&notarealentity;'), '&notarealentity;');
   });
 
-  it('leaves an out-of-range code point alone', () => {
-    assert.equal(decodeEntities('&#999999999;'), '&#999999999;');
+  it('resolves numeric references the standard calls errors to U+FFFD', () => {
+    // A NAMED reference that is not in the table may not be a reference at all,
+    // so it stays verbatim. A NUMERIC one is unambiguously a reference, and the
+    // standard says an out-of-range value, null, or a lone surrogate is
+    // U+FFFD. Emitting the surrogate would put an unpaired code unit into
+    // strings that are later serialised as JSON.
+    assert.equal(decodeEntities('&#999999999;'), '\uFFFD');
+    assert.equal(decodeEntities('&#0;'), '\uFFFD');
+    assert.equal(decodeEntities('&#xD800;'), '\uFFFD');
+    assert.equal(decodeEntities('&notarealentity;'), '&notarealentity;');
+  });
+
+  it('remaps the windows-1252 references legacy tools emitted', () => {
+    // 0x80-0x9F are C1 controls and no author ever meant one. `&#147;` is a
+    // left double quote in every real document; passing it through put an
+    // invisible control character into titles and evidence strings.
+    assert.equal(decodeEntities('&#147;quoted&#148;'), '\u201cquoted\u201d');
+    assert.equal(decodeEntities('&#151;dash'), '\u2014dash');
+    assert.equal(decodeEntities('&#128;'), '€');
+    // The correctly-spelled references for the same characters are untouched.
+    assert.equal(decodeEntities('&#8220;ok&#8221;'), '\u201cok\u201d');
+  });
+
+  it('treats named references as case-sensitive, because HTML does', () => {
+    // `&Uuml;` is U+00DC and `&uuml;` is U+00FC. Case-folding the lookup
+    // decoded German and French headings to the wrong case.
+    assert.equal(decodeEntities('&Uuml;ber uns'), 'Über uns');
+    assert.equal(decodeEntities('&Eacute;cole'), 'École');
+    assert.equal(decodeEntities('&Auml;pfel &auml;pfel'), 'Äpfel äpfel');
+    // The all-caps ASCII aliases HTML really does define still decode.
+    assert.equal(decodeEntities('&AMP;&LT;&GT;&COPY;'), '&<>©');
+    // A spelling HTML does not define is left alone rather than guessed at.
+    assert.equal(decodeEntities('&Amp;'), '&Amp;');
+  });
+});
+
+describe('tokenizer: raw-text end tags', () => {
+  it('finds the end tag when a character above ASCII changes length in lower case', () => {
+    // U+0130 (Turkish dotted capital I) lowercases to TWO code units, so an
+    // index into a lowercased copy of the document no longer addresses the same
+    // character in the original. Searching a lowered copy shifted every offset
+    // after it by one: the JSON-LD block came back with a trailing `</`.
+    const json = '{"@type":"Organization","name":"X"}';
+    const doc = HtmlDocument.parse(
+      `<html><head><title>İstanbul Otelleri</title>` +
+        `<script type="application/ld+json">${json}</script></head>` +
+        `<body><h1>İstanbul</h1></body></html>`,
+    );
+
+    assert.equal(doc.title, 'İstanbul Otelleri');
+    assert.equal(doc.jsonLdBlocks()[0], json);
+    assert.doesNotThrow(() => JSON.parse(doc.jsonLdBlocks()[0] ?? ''));
+  });
+
+  it('closes a raw-text element whatever case its end tag is written in', () => {
+    const doc = HtmlDocument.parse('<SCRIPT>var a = 1;</ScRiPt><p>after</p>');
+    assert.equal(doc.text, 'after');
+    assert.match(doc.first('script')?.rawContents ?? '', /var a = 1/);
+  });
+});
+
+describe('document model: text that renders for nobody', () => {
+  it('excludes text behind the hidden attribute or an inline display:none', () => {
+    // `server-rendered-content` is the heaviest check in the table and one
+    // clause of the readable floor, and it counted this: an empty app shell
+    // with a `<div hidden>` was reported as server-rendered and promoted to
+    // `operable` over a note saying agents could use it today.
+    const hidden = [
+      '<div hidden>copy</div>',
+      '<div hidden="">copy</div>',
+      '<div style="display:none">copy</div>',
+      '<div style="color:red; display: none;">copy</div>',
+      '<div style="display:none!important">copy</div>',
+      '<div style="visibility:hidden">copy</div>',
+      '<div hidden><p>nested copy</p></div>',
+    ];
+    for (const markup of hidden) {
+      assert.equal(HtmlDocument.parse(`<p>shown</p>${markup}`).text, 'shown', markup);
+    }
+  });
+
+  it('does not treat a hidden <body> or <html> as hiding the page', () => {
+    // `<body style="display:none">` is the anti-flicker pattern a site's own
+    // JavaScript removes on load. Treating it as hidden zeroed the whole
+    // page's text and read a server-rendered page as blank -- and
+    // `visibleTextLength`, which clones <body> and queries inside the clone,
+    // can never match its own root, so the two disagreed about one page.
+    const page = (root: string): string =>
+      `<!doctype html><html${root === 'html' ? ' style="display:none"' : ''}>` +
+      `<head><title>T</title></head><body${root === 'body' ? ' hidden' : ''}>` +
+      `<p>Hello world here</p></body></html>`;
+
+    for (const root of ['none', 'body', 'html']) {
+      assert.equal(HtmlDocument.parse(page(root)).text, 'Hello world here', root);
+    }
+  });
+
+  it('does not count the title as page copy', () => {
+    // A client-rendered shell was reported as having "4 chars of visible
+    // text"; the four characters were its <title>. `document.title` reads the
+    // element directly, so it still sees it.
+    const doc = HtmlDocument.parse(
+      '<!doctype html><html><head><title>Shop</title></head><body><div id="root"></div></body></html>',
+    );
+    assert.equal(doc.text, '');
+    assert.equal(doc.title, 'Shop');
+  });
+
+  it('costs no more for a long style attribute than a short one', () => {
+    // The hidden test was re-run once per child and once per text run, so the
+    // inline-style regex turned `.text` into children x style length.
+    const children = '<span>x</span>'.repeat(20_000);
+    const page = `<div style="${';'.repeat(100_000)}">${children}</div>`;
+    const started = Date.now();
+    const text = HtmlDocument.parse(page).text;
+    const elapsed = Date.now() - started;
+
+    assert.equal(text.split(' ').length, 20_000);
+    assert.ok(elapsed < 1_500, `a 254 KB page with a 100 KB style attribute took ${elapsed}ms`);
+  });
+
+  it('keeps text whose inline style does not hide it', () => {
+    const shown = [
+      '<div style="display:block">copy</div>',
+      '<div style="display:inline-block">copy</div>',
+      '<div style="visibility:visible">copy</div>',
+      // `aria-hidden` hides from assistive technology; the text still renders.
+      '<div aria-hidden="true">copy</div>',
+    ];
+    for (const markup of shown) {
+      assert.match(HtmlDocument.parse(markup).text, /copy/, markup);
+    }
+  });
+});
+
+describe('tokenizer: CDATA', () => {
+  it('does not let an unterminated CDATA swallow the document', () => {
+    // `<![CDATA[` was consumed to `]]>` or, failing that, to end of input. In
+    // HTML content a browser treats it as a bogus comment ending at the first
+    // `>`, so a page it renders in full stopped at the CDATA open for us.
+    const doc = HtmlDocument.parse(
+      '<!doctype html><html lang="en"><head><title>T</title></head><body><main>' +
+        '<h1>Real heading</h1><![CDATA[ oops ' +
+        '<p>Everything after this must still be visible.</p></main></body></html>',
+    );
+    assert.deepEqual(
+      doc.headings().map((heading) => heading.text),
+      ['Real heading'],
+    );
+    assert.match(doc.text, /Everything after this must still be visible/);
+  });
+
+  it('still consumes a well-formed CDATA section whole', () => {
+    const doc = HtmlDocument.parse('<p>before</p><![CDATA[ <h1>not a heading</h1> ]]><p>after</p>');
+    assert.equal(doc.headings().length, 0);
+    assert.equal(doc.text, 'before after');
+  });
+});
+
+describe('tokenizer: cost', () => {
+  it('parses a document full of raw-text elements in linear time', () => {
+    // Lowercasing the whole document once per <script> made this quadratic:
+    // 2 MiB of script tags took 20 seconds, blocking the event loop so that no
+    // deadline or abort signal could fire.
+    const scripts = '<script></script>'.repeat(120_000);
+    const started = Date.now();
+    const doc = HtmlDocument.parse(`<p>hello</p>${scripts}`);
+    const elapsed = Date.now() - started;
+
+    assert.equal(doc.text, 'hello');
+    assert.ok(elapsed < 4_000, `parsing 2 MiB of script tags took ${elapsed}ms`);
   });
 });

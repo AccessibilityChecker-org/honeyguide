@@ -167,8 +167,13 @@ const IPV6_RANGES: readonly AddressRange[] = [
   { prefix: [...new Array<number>(15).fill(0), 1], bits: 128, addressClass: 'loopback' },
   { prefix: [0x01, 0x00, 0, 0, 0, 0, 0, 0], bits: 64, addressClass: 'reserved' },
   { prefix: [0x20, 0x01, 0x0d, 0xb8], bits: 32, addressClass: 'documentation' },
+  // 6to4: the second and third 16-bit groups are an embedded IPv4 address.
+  // Classified below, by what it actually reaches, not matched here.
   { prefix: [0xfc, 0x00], bits: 7, addressClass: 'private' },
   { prefix: [0xfe, 0x80], bits: 10, addressClass: 'link-local' },
+  // Site-local, deprecated by RFC 3879 but still deployed. Not globally
+  // routable, which is the only question this classifier answers.
+  { prefix: [0xfe, 0xc0], bits: 10, addressClass: 'private' },
   { prefix: [0xff, 0x00], bits: 8, addressClass: 'multicast' },
 ];
 
@@ -194,7 +199,15 @@ function embeddedIpv4(bytes: readonly number[]): readonly number[] {
   return bytes.slice(12, 16);
 }
 
-/** ::ffff:0:0/96 (IPv4-mapped) and 64:ff9b::/96 (NAT64) carry a v4 address. */
+/**
+ * The three IPv6 forms that carry an IPv4 address inside them.
+ *
+ * `::ffff:0:0/96` is IPv4-mapped, `64:ff9b::/96` is NAT64, and `::/96` is the
+ * deprecated IPv4-compatible form. All three are written with the v4 address
+ * visible — `[::127.0.0.1]` — and the WHATWG URL parser rewrites that to
+ * `[::7f00:1]`, so only the byte pattern is left to recognise. Leaving the
+ * compatible form out classified `::127.0.0.1` as public.
+ */
 const IPV4_MAPPED: AddressRange = {
   prefix: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff],
   bits: 96,
@@ -205,11 +218,50 @@ const IPV4_TRANSLATED: AddressRange = {
   bits: 96,
   addressClass: 'public',
 };
+const IPV4_COMPATIBLE: AddressRange = {
+  prefix: new Array<number>(12).fill(0),
+  bits: 96,
+  addressClass: 'public',
+};
+
+/** 2002::/16 (6to4) carries its IPv4 address in bytes 2-5, not bytes 12-15. */
+const SIX_TO_FOUR: AddressRange = {
+  prefix: [0x20, 0x02],
+  bits: 16,
+  addressClass: 'public',
+};
+
+const V4_IN_V6 = [IPV4_MAPPED, IPV4_TRANSLATED, IPV4_COMPATIBLE];
+
+/**
+ * `::` and `::1` in full, which are addresses in their own right.
+ *
+ * The exception has to be stated on the WHOLE address, not on the four
+ * trailing bytes. Testing the embedded bytes for `0.0.0.0`/`0.0.0.1` also
+ * excused `::ffff:0.0.0.0` and `64:ff9b::0.0.0.1` from v4 classification —
+ * they then matched no v6 range and fell through to `public`, so the standard
+ * `0.0.0.0` loopback bypass worked through its mapped form while the bare form
+ * was correctly refused.
+ */
+const UNSPECIFIED_OR_LOOPBACK: readonly (readonly number[])[] = [
+  new Array<number>(16).fill(0),
+  [...new Array<number>(15).fill(0), 1],
+];
+
+function isWholeAddress(bytes: readonly number[], candidate: readonly number[]): boolean {
+  return bytes.length === candidate.length && bytes.every((byte, at) => byte === candidate[at]);
+}
 
 function classifyIpv6(bytes: readonly number[]): AddressClass {
+  if (UNSPECIFIED_OR_LOOPBACK.some((special) => isWholeAddress(bytes, special))) {
+    const match = IPV6_RANGES.find((range) => matchesPrefix(bytes, range));
+    return match?.addressClass ?? 'public';
+  }
+
   // An address that reaches an IPv4 destination is classified by that
   // destination, not by the v6 wrapper around it.
-  if (matchesPrefix(bytes, IPV4_MAPPED) || matchesPrefix(bytes, IPV4_TRANSLATED)) {
+  if (matchesPrefix(bytes, SIX_TO_FOUR)) return classifyIpv4(bytes.slice(2, 6));
+  if (V4_IN_V6.some((range) => matchesPrefix(bytes, range))) {
     return classifyIpv4(embeddedIpv4(bytes));
   }
   const match = IPV6_RANGES.find((range) => matchesPrefix(bytes, range));

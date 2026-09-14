@@ -69,10 +69,18 @@ of stores with ≥1 finding), homepages only:
 | `honeyguide-agent-blocking-captcha`                                     | 1%          | 1                           |
 | `honeyguide-canvas-no-fallback` / `honeyguide-pointer-only-interaction` | 0%          | .                           |
 
-Two takeaways: (1) precision is healthy: this is the audit that would have caught the
-cut rule. (2) `canvas`, `pointer-only`, and `captcha` barely fire on **homepages**: they
-live on **product/checkout** pages, so the next corpus pass should render and scan deeper
-pages (a browser pass), not just homepages.
+Two takeaways, and one thing this table does **not** show.
+
+1. No rule fires at runaway volume. That is what caught the rule we cut, which fired
+   1,000+ times per page.
+2. `canvas`, `pointer-only` and `captcha` barely fire on **homepages**: they live on
+   **product and checkout** pages, so the next pass had to render and scan deeper.
+
+**What prevalence is not.** These are firing rates, not precision. Precision is
+TP / (TP + FP), and computing it needs every finding labelled correct or incorrect
+against observed agent behaviour. That labelling has not been done across this corpus, so
+nothing here establishes an accuracy figure. Low prevalence is evidence against a rule
+being _noisy_; it is not evidence that the findings are _right_.
 
 ## Deep corpus (108 stores, home → payment)
 
@@ -81,8 +89,14 @@ stage** (324 snapshots: home, product, cart, checkout, payment) with real behavi
 outcomes (10 reached payment; 65 stalled at add-to-cart; 3 explicitly blocked by an
 accessibility barrier). Validating Honeyguide against this deep corpus:
 
-- **Coverage:** Honeyguide caught an agent-specific barrier in **7/7** runs that recorded one. **zero gaps.** The deeper rules finally exercise: `agent-blocking-captcha` fires on ~10%
-  of stores (home/product/cart), `client-rendered-shell` on ~12%.
+- **Coverage, stated precisely:** of the runs where the agent harness recorded an
+  agent-specific barrier code, there were **7**, and Honeyguide flagged a matching rule in
+  all 7. That is 7/7 of a subset, not coverage across the 108-site corpus: the other runs
+  recorded no agent-specific code, and we did not independently label whether a barrier
+  was present and missed in them. So this says Honeyguide agreed with the harness wherever
+  the harness spoke; it does not bound what either of them missed. The deeper pass also
+  finally exercises rules the homepage pass could not: `agent-blocking-captcha` fires on
+  ~10% of stores (home, product, cart) and `client-rendered-shell` on ~12%.
 - **A precision refinement, from data:** `input-missing-autocomplete` was firing ~40× on
   _homepages_ (newsletter/search email fields) but ~never on real _payment_ forms (which
   mostly have autocomplete). It now only **hard-fails inside a real multi-field checkout/

@@ -51,6 +51,14 @@ const IMPACT_COLOUR: Readonly<Record<Impact, string>> = { high: RED, medium: YEL
 const MAX_LISTED_FIXES = 5;
 const DOM_HTML_CAP = 2 * 1024 * 1024;
 
+// The library's own defaults, restated so the banner, the audit and `--dom`
+// cannot disagree about what the user was promised.
+const DEFAULT_DEADLINE_MS = 60_000;
+const DEFAULT_TIMEOUT_MS = 12_000;
+
+/** Below this there is no point starting a request, so `--dom` is skipped. */
+const MIN_DOM_DEADLINE_MS = 500;
+
 interface OutputStream {
   log(message: string): void;
   error(message: string): void;
@@ -106,7 +114,7 @@ function scanOptionsFrom(args: ParsedArgs): ReadinessOptions {
 async function runScan(args: ParsedArgs, renderer: Renderer): Promise<number> {
   const { output, paint } = renderer;
   if (!args.json) {
-    const seconds = Math.round((args.deadlineMs ?? 60_000) / 1000);
+    const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
     output.error(
       paint(
         DIM,
@@ -116,7 +124,7 @@ async function runScan(args: ParsedArgs, renderer: Renderer): Promise<number> {
   }
 
   const report = await checkReadiness(args.target, scanOptionsFrom(args));
-  const dom = args.dom ? await runDomScan(report.site, args.allowPrivateAddresses) : null;
+  const dom = args.dom ? await domPhase(args, report) : null;
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
@@ -328,12 +336,45 @@ function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): v
 }
 
 /**
+ * Run the DOM phase inside what is LEFT of the deadline.
+ *
+ * The banner promises one wall clock for the whole command. Giving this phase
+ * a fresh budget of the same size made the worst case twice what was printed,
+ * so a spent deadline skips it and says so rather than quietly doubling.
+ */
+async function domPhase(args: ParsedArgs, report: ReadinessReport): Promise<DomSummary> {
+  const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
+  const remaining = total - report.coverage.elapsedMs;
+  if (remaining < MIN_DOM_DEADLINE_MS) {
+    return { error: `DOM scan skipped: the audit used the whole ${total}ms deadline` };
+  }
+  return runDomScan({
+    site: report.site,
+    allowPrivateAddresses: args.allowPrivateAddresses,
+    deadlineMs: remaining,
+    timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  });
+}
+
+/**
  * Fetch the homepage and run the DOM rules over it.
  *
- * The fetch goes through the same URL policy and byte cap as the readiness
- * audit, so `--dom` is not a side door around either of them.
+ * The fetch goes through the same URL policy, byte cap, deadline and
+ * per-request timeout as the readiness audit, so `--dom` is not a side door
+ * around any of them. It had its own hardcoded 30-second budget and never saw
+ * `--deadline` or `--timeout`, so `--deadline=2000` was honoured for the audit
+ * and ignored for the phase that then took ten seconds.
  */
-async function runDomScan(site: string, allowPrivateAddresses: boolean): Promise<DomSummary> {
+interface DomScanOptions {
+  readonly site: string;
+  readonly allowPrivateAddresses: boolean;
+  /** The same wall-clock limit the banner promised, not a second hidden one. */
+  readonly deadlineMs: number;
+  readonly timeoutMs: number;
+}
+
+async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
+  const { site, allowPrivateAddresses } = options;
   let JSDOM: typeof JsdomConstructor;
   try {
     ({ JSDOM } = await import('jsdom'));
@@ -343,7 +384,7 @@ async function runDomScan(site: string, allowPrivateAddresses: boolean): Promise
 
   try {
     const budget = new ScanBudget({
-      deadlineMs: 30_000,
+      deadlineMs: options.deadlineMs,
       maxTotalBytes: DOM_HTML_CAP,
       maxRequests: 4,
     });
@@ -353,6 +394,7 @@ async function runDomScan(site: string, allowPrivateAddresses: boolean): Promise
       budget,
       userAgent: 'Honeyguide-DOM/1.0',
       defaultMaxBytes: DOM_HTML_CAP,
+      requestTimeoutMs: options.timeoutMs,
     });
     const response = await client.get(site, { headers: { accept: 'text/html' } });
     if (!response.ok) {

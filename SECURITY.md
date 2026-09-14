@@ -33,20 +33,30 @@ primitive. The controls below exist because of that, and each one has tests unde
 | Active probes           | Nothing is POSTed unless you pass `probe: true` / `--probe`.                                                                                                                                                                                   |
 | Probe endpoints         | Under `--probe`, MCP endpoints that the **target's own documents** name are contacted only when same-origin. Cross-origin endpoints require you to name their hosts explicitly.                                                                |
 | Destructive probes      | Grading a server's error contract means calling a nonexistent tool, so it is behind a second opt-in (`--probe-error-contract`).                                                                                                                |
+| Probe redirects         | An active probe is confined to the endpoint's own origin, so a 307 cannot carry its method, body and session id to another origin.                                                                                                             |
+| Address pinning         | With `pinResolvedAddress`, the connection is made to the address the policy approved rather than resolved a second time.                                                                                                                       |
 
 ## What it does not close
 
-**DNS rebinding between validation and connection.** Honeyguide resolves and classifies a
-hostname immediately before connecting, but the runtime's own resolver performs a second
-lookup when the connection is actually made. An answer that changes in between is not
-caught by any application-level check. Closing it requires pinning the validated address
-at connect time, which no portable `fetch` API exposes.
+**DNS rebinding between validation and connection**, unless you turn on pinning. By
+default Honeyguide resolves and classifies a hostname and then calls the platform `fetch`,
+which resolves again; an answer that changes in between is not caught by any
+application-level check.
 
-Two supported ways to close it:
+On Node this is closable, and the library does it:
 
-- run the scanner behind an egress firewall that denies internal ranges, which is the
-  right control regardless, or
-- pass your own `fetch` with a dispatcher that pins the resolved address.
+```js
+await checkReadiness(site, { pinResolvedAddress: true });
+```
+
+That replaces the transport with one that connects to the address the policy approved, via
+a `lookup` that can return nothing else. TLS still verifies the certificate against the
+hostname, so nothing about certificate checking is weakened. It is opt-in because it is
+slower than the platform fetch and Node-only; turn it on whenever the scanner accepts a URL
+from someone other than its operator.
+
+An egress firewall that denies internal ranges remains the right control regardless, and
+is the only answer on a runtime without `node:http`.
 
 **Content you scan is not sanitised.** Evidence strings quote what a site returned.
 Anything that renders a report should treat those strings as untrusted text.

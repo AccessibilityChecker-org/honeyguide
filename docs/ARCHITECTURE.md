@@ -38,6 +38,9 @@ src/
   cli/
     args.ts          Argument parsing and the CI gate. No I/O, fully unit-testable.
     main.ts          The command. Returns an exit code; it never calls process.exit.
+
+  browser.ts         The browser entry point, bundled to dist/browser/honeyguide.js.
+  net/pinned-fetch.ts  Optional Node transport that connects to the validated address.
 ```
 
 `bin/honeyguide.js` is a shim that calls `main()` and sets `process.exitCode`. Everything
@@ -69,6 +72,25 @@ pattern matching gets wrong, plus a hostile-input set that asserts no throw and 
 
 The DOM rules do not use any of this. They run against a real document (browser, jsdom,
 Playwright) where real DOM semantics are available.
+
+## Why there is a browser bundle
+
+Running the rules inside a page needs the rules to BE in the page. The tempting shortcut
+is to serialise them with `toString()` and rebuild them with `new Function` on the other
+side, and it does not work: a rebuilt function has none of the module's imports and none
+of its lexical bindings, so a rule that calls a shared helper throws `ReferenceError` the
+moment it runs. It is also dynamic code compilation, in someone else's page, for no gain.
+
+So `src/browser.ts` is bundled into one self-contained script. Loading it is
+`page.addScriptTag`, and calling it is `window.Honeyguide.scanSerializable(document)`.
+A service embedding this writes the same two lines rather than wiring each rule across the
+boundary.
+
+The build refuses to emit a bundle containing `require(`, `node:` specifiers, `process.`
+or the readiness audit, because that script runs in pages Honeyguide does not own.
+`test/integration/browser-bundle.test.ts` loads the built file into a jsdom page as a real
+script tag and asserts every rule produces a result, which is what a rebuilt-from-string
+rule cannot do.
 
 ## Why the network layer is its own module
 

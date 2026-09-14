@@ -35,12 +35,24 @@ export const OPENAPI_GOOD = JSON.stringify({
       get: {
         operationId: 'listProducts',
         description: 'List products in the catalog with paging.',
-        responses: { 200: {}, 400: { description: 'bad request' } },
+        responses: {
+          200: {},
+          400: {
+            description: 'bad request',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+          },
+        },
       },
       post: {
         operationId: 'createOrder',
         description: 'Create an order from a cart payload.',
-        responses: { 201: {}, 422: { description: 'validation error' } },
+        responses: {
+          201: {},
+          422: {
+            description: 'validation error',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
+          },
+        },
       },
     },
   },
@@ -118,8 +130,18 @@ export const GOOD_ROUTES: Routes = {
   },
   '/llms-full.txt': { chunks: ['# Everything about Example Store, at length.'] },
   '/AGENTS.md': { chunks: ['# For agents\nUse the API for orders; be gentle with rate limits.'] },
-  '/docs': { chunks: ['API documentation with endpoints and auth examples.'] },
-  '/shipping': { chunks: ['We ship worldwide within 3 days.'] },
+  // The llms.txt links point here, and the check requires them to lead to
+  // readable content, so these carry real copy rather than one line.
+  '/docs': {
+    headers: { 'content-type': 'text/markdown' },
+    chunks: [
+      `# Product API\n\n${'Endpoints, authentication and paging, described for agents. '.repeat(8)}`,
+    ],
+  },
+  '/shipping': {
+    headers: { 'content-type': 'text/markdown' },
+    chunks: [`# Shipping\n\n${'We ship worldwide within three working days, tracked. '.repeat(8)}`],
+  },
   '/openapi.json': { chunks: [OPENAPI_GOOD] },
   '/api/*': {
     status: 404,

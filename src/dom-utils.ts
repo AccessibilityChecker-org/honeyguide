@@ -93,11 +93,14 @@ export function withinControl(node: Element): boolean {
  * here", which is what the naming rules judge.
  */
 export function approximateName(node: Element): string {
-  const ariaLabel = attribute(node, 'aria-label').trim();
-  if (ariaLabel !== '') return ariaLabel;
-
+  // aria-labelledby wins over aria-label. Reversing the two picks the wrong
+  // source whenever both are present, which is exactly when it matters.
+  // https://www.w3.org/TR/wai-aria/#aria-labelledby
   const labelledBy = nameFromLabelledBy(node);
   if (labelledBy !== '') return labelledBy;
+
+  const ariaLabel = attribute(node, 'aria-label').trim();
+  if (ariaLabel !== '') return ariaLabel;
 
   const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
   if (text !== '') return text;
@@ -144,13 +147,25 @@ export function looksClickableByCursor(node: Element): boolean | undefined {
   }
 }
 
-/** Length of the document's rendered text, ignoring script, style and templates. */
+/**
+ * Length of the document's rendered text.
+ *
+ * Script, style, noscript and template contents are markup, not copy. So is
+ * anything behind the `hidden` attribute or an inline `display: none` /
+ * `visibility: hidden`: it renders for nobody, and counting it let an empty
+ * app shell with a `<div hidden>` be reported as server-rendered. Class-based
+ * hiding needs a style engine and is out of scope here.
+ */
 export function visibleTextLength(doc: Document): number {
   const body = doc.body;
   if (body == null) return 0;
   const clone = body.cloneNode(true) as Element;
-  for (const stripped of clone.querySelectorAll('script, style, noscript, template')) {
-    stripped.remove();
+  const unrendered = 'script, style, noscript, template, [hidden]';
+  for (const stripped of clone.querySelectorAll(unrendered)) stripped.remove();
+  for (const styled of clone.querySelectorAll('[style]')) {
+    if (INLINE_HIDDEN.test(styled.getAttribute('style') ?? '')) styled.remove();
   }
   return (clone.textContent ?? '').replace(/\s+/g, ' ').trim().length;
 }
+
+const INLINE_HIDDEN = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:;|!|$)/i;
