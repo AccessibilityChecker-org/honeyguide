@@ -4,8 +4,15 @@
  * Core-bucket weights across all check files sum to 75, which a test enforces.
  */
 
+import { wasNeverSent } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import { AI_BOTS, isChallengePage, isRootDisallowed, parseRobots } from '../support.js';
+import {
+  AI_BOTS,
+  describeStatus,
+  isChallengePage,
+  isRootDisallowed,
+  parseRobots,
+} from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
@@ -14,25 +21,128 @@ function httpAccessibility(context: ScanContext): CheckResult {
   const { home } = context;
   if (!home.ok) {
     const detail = home.failure === null ? '' : ` (${home.failure.message})`;
-    return { status: 'fail', evidence: `homepage returned HTTP ${home.status}${detail}` };
+    return { status: 'fail', evidence: `homepage returned ${describeStatus(home)}${detail}` };
   }
   const contentType = home.headers.text('content-type');
+  // `home.ok` is any 2xx, so the status has to be read rather than assumed: a
+  // 203 or 206 homepage was reported as "HTTP 200 but ...".
   if (!contentType.includes('html')) {
-    return { status: 'partial', evidence: `HTTP 200 but Content-Type is "${contentType}"` };
+    return {
+      status: 'partial',
+      evidence: `HTTP ${home.status} but Content-Type is "${contentType}"`,
+    };
   }
   if (isChallengePage(context.html)) {
-    return { status: 'fail', evidence: 'HTTP 200 but the body is a bot-challenge page' };
+    return {
+      status: 'fail',
+      evidence: `HTTP ${home.status} but the body is a bot-challenge page`,
+    };
   }
   return { status: 'pass', evidence: `HTTP ${home.status}, ${contentType}` };
+}
+
+/** Every directive name the robots meta tag and `X-Robots-Tag` define. */
+const ROBOTS_DIRECTIVES: ReadonlySet<string> = new Set([
+  'all',
+  'noindex',
+  'nofollow',
+  'none',
+  'noarchive',
+  'nositelinkssearchbox',
+  'nosnippet',
+  'indexifembedded',
+  'max-snippet',
+  'max-image-preview',
+  'max-video-preview',
+  'notranslate',
+  'noimageindex',
+  'unavailable_after',
+]);
+
+/** A directive, and the crawler it was scoped to. `null` means every crawler. */
+interface ScopedDirective {
+  readonly agent: string | null;
+  readonly name: string;
+}
+
+/**
+ * Split a robots value into scoped directives.
+ *
+ * Two things have to be told apart, and both use a colon. `max-image-preview:none`
+ * is a directive with an argument — matching the raw string reported `noindex`
+ * on a page saying `index, follow, max-image-preview:none`. `googlebot: noindex`
+ * is a rule scoped to one crawler, which `X-Robots-Tag` allows: dropping
+ * everything before the colon read `googlebot` as the directive name and lost
+ * the `noindex`, while still counting a following `nofollow` as site-wide — so
+ * the same policy written in two orders produced two different verdicts.
+ *
+ * A token that is a known directive name is the first case; anything else is a
+ * user-agent scope.
+ *
+ * A scope is honoured only for the directive it is written against, not for
+ * the ones after it — even though `X-Robots-Tag: googlebot: noindex, nofollow`
+ * does scope both. Duplicate headers arrive joined as `"value, value"`, so the
+ * header boundary is already gone by the time this runs, and carrying the
+ * scope forward let a CDN's `googlebot: notranslate` swallow the application's
+ * own site-wide `noindex` and report the page as indexable. Stopping at the
+ * token errs the other way: a later directive in a genuinely scoped header is
+ * read as site-wide, which costs the site half a check rather than hiding a
+ * real barrier.
+ *
+ * @see https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag
+ */
+function parseRobotsDirectives(raw: string): ScopedDirective[] {
+  const parsed: ScopedDirective[] = [];
+
+  for (const part of raw.split(',')) {
+    const text = part.trim();
+    if (text === '') continue;
+    const colon = text.indexOf(':');
+    const head = (colon === -1 ? text : text.slice(0, colon)).trim().toLowerCase();
+
+    if (colon === -1 || ROBOTS_DIRECTIVES.has(head)) {
+      parsed.push({ agent: null, name: head });
+      continue;
+    }
+    const scoped =
+      text
+        .slice(colon + 1)
+        .trim()
+        .toLowerCase()
+        .split(':')[0] ?? '';
+    if (scoped !== '') parsed.push({ agent: head, name: scoped });
+  }
+  return parsed;
+}
+
+const AI_BOT_NAMES: ReadonlySet<string> = new Set(AI_BOTS.map((bot) => bot.toLowerCase()));
+
+/**
+ * Does a scoped rule bear on agent readiness?
+ *
+ * An unscoped rule applies to everyone. A rule scoped to one crawler only
+ * matters here if that crawler is one of the AI agents being measured: a
+ * `googlebot: noindex` is a search-engine policy, not an agent barrier.
+ */
+function bearsOnAgents(directive: ScopedDirective): boolean {
+  const { agent } = directive;
+  return agent === null || agent === '*' || AI_BOT_NAMES.has(agent);
 }
 
 function metaRobotsIndexable(context: ScanContext): CheckResult {
   const metaRobots = context.document.metaByName('robots') ?? '';
   const headerRobots = context.home.headers.text('x-robots-tag');
-  const directives = `${metaRobots},${headerRobots}`.toLowerCase();
+  // The meta tag's own scope is its `name` attribute, and only `name="robots"`
+  // is read, so its directives are never crawler-scoped.
+  const directives = [
+    ...parseRobotsDirectives(metaRobots).map((entry) => ({ ...entry, agent: null })),
+    ...parseRobotsDirectives(headerRobots),
+  ]
+    .filter(bearsOnAgents)
+    .map((entry) => entry.name);
   const declared = metaRobots || headerRobots;
 
-  if (/noindex|none\b/.test(directives)) {
+  if (directives.includes('noindex') || directives.includes('none')) {
     return { status: 'fail', evidence: `noindex directive found (${declared})` };
   }
   if (directives.includes('nofollow')) {
@@ -57,6 +167,34 @@ function agentUaReachability(context: ScanContext): CheckResult {
     };
   }
 
+  // A probe that was never sent says nothing about the site. The recording
+  // getters that guard the other fan-out groups were never applied to
+  // `uaProbes`, and the refusals happen during `buildContext`, before
+  // `runOneCheck` can compare its counter — so a spent request budget or an
+  // abandoned origin produced "all AI agent user-agents blocked", weight 7,
+  // with a remediation blaming the operator's WAF.
+  const unsent = probes.filter((probe) => wasNeverSent(probe.response.failure));
+  if (unsent.length > 0) {
+    const names = unsent.map((probe) => probe.name).join(', ');
+    return { status: 'na', evidence: `not measured: no request was sent as ${names}` };
+  }
+
+  // A probe that never received an HTTP response cannot support a claim about
+  // what the server did with it. The check used to fold these into `blocked`,
+  // so a transport failure produced "all AI agent user-agents blocked" with a
+  // remediation telling the operator to fix their bot manager — asserting one
+  // cause from an observation that cannot distinguish it from another. A WAF
+  // that resets connections looks the same, so this is `partial` and says what
+  // was actually seen.
+  const noAnswer = probes.filter((probe) => probe.response.status === 0);
+  if (noAnswer.length === probes.length) {
+    const names = noAnswer.map((probe) => probe.name).join(', ');
+    return {
+      status: 'partial',
+      evidence: `no response for any AI agent user-agent (${names}): connection failed, which may be a block or a transient fault`,
+    };
+  }
+
   const blocked = probes.filter(
     (probe) => !probe.response.ok || isChallengePage(probe.response.body),
   );
@@ -68,7 +206,7 @@ function agentUaReachability(context: ScanContext): CheckResult {
     };
   }
   const describe = (): string =>
-    blocked.map((probe) => `${probe.name} (HTTP ${probe.response.status || 'error'})`).join(', ');
+    blocked.map((probe) => `${probe.name} (${describeStatus(probe.response)})`).join(', ');
   if (blocked.length < probes.length) {
     return { status: 'partial', evidence: `blocked for: ${describe()}` };
   }
@@ -80,7 +218,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   if (!robots.ok) {
     return {
       status: 'partial',
-      evidence: `no robots.txt (HTTP ${robots.status}): default-allow, but policy is undeclared`,
+      evidence: `no robots.txt (${describeStatus(robots)}): default-allow, but policy is undeclared`,
     };
   }
   const groups = parseRobots(robots.body);

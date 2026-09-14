@@ -6,7 +6,28 @@
 import { HtmlDocument } from '../../html/document.js';
 import type { HttpResponse } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import { looksLikeText } from '../support.js';
+import { describeStatus, hasMeaningfulValue, isCatchAllPage, looksLikeText } from '../support.js';
+
+/** UTF-8 size, since evidence describes these numbers as bytes. */
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
+
+/** Does this attribute hold something that could be a date? */
+function isDateLike(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  const trimmed = value.trim();
+  if (trimmed === '') return false;
+  // A year is the shortest valid HTML datetime value.
+  return /\d{4}/.test(trimmed) && !Number.isNaN(Date.parse(normaliseDate(trimmed)));
+}
+
+/** HTML allows bare years and year-months, which Date.parse rejects on its own. */
+function normaliseDate(value: string): string {
+  if (/^\d{4}$/.test(value)) return `${value}-01-01`;
+  if (/^\d{4}-\d{2}$/.test(value)) return `${value}-01`;
+  return value;
+}
 
 const HIGH_VALUE_TYPES =
   /^(?:Product|Offer|AggregateOffer|FAQPage|Article|NewsArticle|BlogPosting|BreadcrumbList|HowTo|Event|Recipe|SoftwareApplication|Service)$/i;
@@ -34,12 +55,20 @@ function llmsTxt(context: ScanContext): CheckResult {
         evidence: `llms.txt present but only ${trimmed.length} chars: a placeholder earns no trust`,
       };
     }
-    return { status: 'pass', evidence: `llms.txt present (${llms.body.length} bytes)` };
+    return { status: 'pass', evidence: `llms.txt present (${byteLength(llms.body)} bytes)` };
   }
   if (llmsFull.ok && looksLikeText(llmsFull)) {
     return { status: 'partial', evidence: 'llms-full.txt present but no llms.txt index' };
   }
-  return { status: 'fail', evidence: `HTTP ${llms.status}` };
+  // "HTTP 200" would describe the opposite of the finding: the common failure
+  // here is a single-page app answering /llms.txt with its own HTML shell.
+  if (llms.ok) {
+    return {
+      status: 'fail',
+      evidence: 'llms.txt returned HTML, not text: no llms.txt is published',
+    };
+  }
+  return { status: 'fail', evidence: `no llms.txt (${describeStatus(llms)})` };
 }
 
 async function llmsQuality(context: ScanContext): Promise<CheckResult> {
@@ -51,22 +80,97 @@ async function llmsQuality(context: ScanContext): Promise<CheckResult> {
   const links = markdownLinks(llms.body);
   const problems = formatProblems(llms.body, links);
   const sameOrigin = links
-    .filter((href) => href.startsWith(context.origin))
+    .filter((href) => isSameOrigin(href, context.origin))
     .slice(0, LLMS_LINKS_PROBED);
-  const dead = await countDeadLinks(context, sameOrigin);
-  if (dead > 0) problems.push(`${dead}/${sameOrigin.length} probed links do not resolve`);
+  const unreadable = await probeLinks(context, sameOrigin);
+  if (unreadable.length > 0) {
+    problems.push(
+      `${unreadable.length}/${sameOrigin.length} probed links do not lead to readable content`,
+    );
+  }
 
   if (problems.length === 0) {
     const probed = sameOrigin.length === 0 ? '' : `, ${sameOrigin.length} probed links resolve`;
     return { status: 'pass', evidence: `well-formatted index: ${links.length} links${probed}` };
   }
-  return { status: problems.length <= 1 ? 'partial' : 'fail', evidence: problems.join('; ') };
+  // The generic heading is about a bloated file. When the only fault is a
+  // broken link, saying so beats sending someone to trim a short document.
+  const heading = llmsProblem(problems, unreadable.length > 0);
+  return {
+    status: problems.length <= 1 ? 'partial' : 'fail',
+    evidence: problems.join('; '),
+    ...(heading === undefined ? {} : { problem: heading }),
+  };
 }
 
+/** A heading that matches the fault actually found. */
+function llmsProblem(problems: readonly string[], hasDeadLinks: boolean): string | undefined {
+  if (hasDeadLinks && problems.length === 1) {
+    return 'Links in llms.txt do not lead to readable content';
+  }
+  if (problems.length === 1 && problems[0]?.startsWith('does not start with')) {
+    return 'llms.txt does not open with a heading, so it does not read as an index';
+  }
+  if (problems.length === 1 && problems[0]?.includes('unbalanced code fences')) {
+    return 'An unclosed code fence in llms.txt hides everything after it';
+  }
+  return undefined;
+}
+
+/**
+ * Same ORIGIN, not the same prefix.
+ *
+ * `https://example.com.evil.test/a` starts with `https://example.com`, so a
+ * prefix test would pull a lookalike host into the set of links this scan
+ * fetches on the site's behalf.
+ */
+function isSameOrigin(href: string, origin: string): boolean {
+  try {
+    return new URL(href).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The absolute URLs in markdown links, `[text](https://…)`.
+ *
+ * Sliced out rather than matched with `/\]\((https?:\/\/[^)\s]+)\)/g`. That
+ * pattern's `[^)\s]+` is greedy and unbounded, so at every `](http://` the
+ * engine ran to the end of the input, failed to find `)`, and backtracked one
+ * character at a time: a megabyte of `](http://` — a site-controlled llms.txt,
+ * within its own cap — took ninety seconds of blocked event loop, which no
+ * deadline or abort signal can interrupt.
+ */
 function markdownLinks(body: string): string[] {
-  return [...body.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g)]
-    .map((match) => match[1])
-    .filter((href): href is string => href !== undefined);
+  const links: string[] = [];
+  let at = 0;
+  for (;;) {
+    at = body.indexOf('](', at);
+    if (at === -1) return links;
+    const close = body.indexOf(')', at + 2);
+    if (close === -1) return links;
+    const target = body.slice(at + 2, close);
+    if (/^https?:\/\//i.test(target) && !/[\s)]/.test(target)) links.push(target);
+    at = close + 1;
+  }
+}
+
+/**
+ * How many lines open or close a fenced code block.
+ *
+ * Counted line by line rather than with `/^\s*(?:```|~~~)/gm`, because `\s`
+ * matches a newline: from every line start the engine ran to the end of the
+ * whitespace run and backtracked, which is quadratic in a site-controlled
+ * document. Leading whitespace before a fence is spaces or tabs, never a
+ * newline, so nothing is lost.
+ */
+function countCodeFences(body: string): number {
+  let fences = 0;
+  for (const line of body.split('\n')) {
+    if (/^[ \t]*(?:```|~~~)/.test(line)) fences += 1;
+  }
+  return fences;
 }
 
 /** Everything wrong with the document's shape, before any link is fetched. */
@@ -77,43 +181,92 @@ function formatProblems(body: string, links: readonly string[]): string[] {
   if (body.length > LLMS_MAX_CHARS) {
     problems.push(`${body.length} chars (>30K: move detail to llms-full.txt)`);
   }
-  const fences = body.match(/^\s*(?:```|~~~)/gm) ?? [];
-  if (fences.length % 2 !== 0) {
+  if (countCodeFences(body) % 2 !== 0) {
     problems.push('unbalanced code fences: parsers lose everything after the open fence');
   }
   return problems;
 }
 
-async function countDeadLinks(context: ScanContext, links: readonly string[]): Promise<number> {
-  let dead = 0;
-  for (const href of links) {
-    const probe = await context.http.get(href, { maxBytes: probeCap(context) });
-    if (!probe.ok || probe.body === '') dead += 1;
-  }
-  return dead;
+/** Enough rendered text that a non-rendering agent gets something from the page. */
+const LINKED_PAGE_MIN_CHARS = 200;
+
+/**
+ * Probe the linked documents and report the ones an agent could not read.
+ *
+ * Two things matter here. The probes run concurrently, because they are
+ * independent and the shared HTTP gate already bounds how many are in flight;
+ * awaiting them one at a time only spends the scan's deadline. And a 200 with a
+ * JavaScript shell in it is not the linked material: the claim is that the
+ * links lead to content, so the content has to be there.
+ */
+async function probeLinks(context: ScanContext, links: readonly string[]): Promise<string[]> {
+  const outcomes = await Promise.all(
+    links.map(async (href) => {
+      const probe = await context.http.get(href, { maxBytes: probeCap(context) });
+      if (!probe.ok || probe.body === '') return href;
+      const readable = HtmlDocument.parse(probe.body).text.length >= LINKED_PAGE_MIN_CHARS;
+      return readable ? null : href;
+    }),
+  );
+  return outcomes.filter((href): href is string => href !== null);
 }
 
 function agentsMd(context: ScanContext): CheckResult {
   const { agentsMd: response } = context.resources;
   if (response.ok && looksLikeText(response)) {
-    return { status: 'pass', evidence: `AGENTS.md present (${response.body.length} bytes)` };
+    return {
+      status: 'pass',
+      evidence: `AGENTS.md present (${byteLength(response.body)} bytes)`,
+    };
   }
-  return { status: 'fail', evidence: `HTTP ${response.status}` };
+  // "HTTP 200" would describe the opposite of the finding: a single-page app
+  // answers every unknown path with its own HTML shell.
+  if (response.ok) {
+    return {
+      status: 'fail',
+      evidence: 'AGENTS.md returned HTML, not text: no AGENTS.md is published',
+    };
+  }
+  return { status: 'fail', evidence: `no AGENTS.md (${describeStatus(response)})` };
+}
+
+/**
+ * Does `Vary` list the `Accept` field itself?
+ *
+ * Vary carries a comma-separated list of field NAMES, so a substring test also
+ * matches `Accept-Encoding`, which says nothing about content negotiation on
+ * `Accept`.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.5
+ */
+function variesOnAccept(varyHeader: string): boolean {
+  return varyHeader
+    .split(',')
+    .map((field) => field.trim().toLowerCase())
+    .some((field) => field === 'accept' || field === '*');
 }
 
 function markdownNegotiation(context: ScanContext): CheckResult {
-  const contentType = context.markdown.headers.text('content-type');
+  const response = context.markdown;
+  const contentType = response.headers.text('content-type');
+
+  // An error page is not a Markdown rendition, whatever its Content-Type says.
+  if (!response.ok) {
+    return {
+      status: 'fail',
+      evidence: `Accept: text/markdown returned ${describeStatus(response)}`,
+    };
+  }
   if (!/text\/(?:markdown|plain)/.test(contentType)) {
-    const observed = contentType === '' ? `HTTP ${context.markdown.status}` : contentType;
+    const observed = contentType === '' ? `HTTP ${response.status}` : contentType;
     return { status: 'fail', evidence: `Accept: text/markdown returned ${observed}` };
   }
-  const varyAccept = /accept/i.test(context.markdown.headers.text('vary'));
-  if (varyAccept) {
+  if (variesOnAccept(response.headers.text('vary'))) {
     return { status: 'pass', evidence: `serves ${contentType} with Vary: Accept` };
   }
   return {
     status: 'partial',
-    evidence: `serves ${contentType} but Vary header lacks Accept. CDNs may cache the wrong variant`,
+    evidence: `serves ${contentType} but Vary does not list Accept. CDNs may cache the wrong variant`,
   };
 }
 
@@ -154,9 +307,11 @@ function organizationSchema(context: ScanContext): CheckResult {
   if (organization === null) {
     return { status: 'fail', evidence: 'no Organization JSON-LD node found' };
   }
-  const has = (key: string): boolean => organization[key] != null;
-  const present = ['contactPoint', 'address', 'sameAs', 'logo', 'url'].filter(has);
-  const missing = ['contactPoint', 'address', 'sameAs'].filter((key) => !has(key));
+  // `contactPoint: {}`, `address: ''` and `sameAs: []` are present and useless.
+  // The claim is completeness, so the values have to contain something.
+  const has = (key: string): boolean => hasMeaningfulValue(organization[key]);
+  const present = ['name', 'contactPoint', 'address', 'sameAs', 'logo', 'url'].filter(has);
+  const missing = ['name', 'contactPoint', 'address', 'sameAs'].filter((key) => !has(key));
 
   if (missing.length === 0) {
     return { status: 'pass', evidence: `Organization schema complete (${present.join(', ')})` };
@@ -173,8 +328,12 @@ function trustPages(context: ScanContext): CheckResult {
     ['contact', context.contact],
     ['privacy', context.privacy],
   ];
+
   const good = pages
-    .filter(([, response]) => response.ok && textLengthOf(response) >= TRUST_PAGE_MIN_CHARS)
+    .filter(([, response]) => {
+      if (!response.ok || textLengthOf(response) < TRUST_PAGE_MIN_CHARS) return false;
+      return !isCatchAllPage(context, response);
+    })
     .map(([name]) => name);
   const missing = pages.map(([name]) => name).filter((name) => !good.includes(name));
 
@@ -187,7 +346,13 @@ function trustPages(context: ScanContext): CheckResult {
       evidence: `${good.join(', ')} verified: missing: ${missing.join(', ')}`,
     };
   }
-  return { status: 'fail', evidence: 'no about/contact/privacy pages with real content found' };
+  const fallbackNote = context.notFound.ok
+    ? ' (the site answers unknown paths with a generic page)'
+    : '';
+  return {
+    status: 'fail',
+    evidence: `no about/contact/privacy pages with distinct content found${fallbackNote}`,
+  };
 }
 
 function contentFreshness(context: ScanContext): CheckResult {
@@ -198,13 +363,26 @@ function contentFreshness(context: ScanContext): CheckResult {
     context.home.headers.has('last-modified') ? 'Last-Modified header' : null,
     modifiedMeta !== undefined ? 'modified-time meta' : null,
     context.jsonLd.hasDateModified ? 'dateModified in JSON-LD' : null,
-    document.elements('time').some((element) => element.hasAttr('datetime'))
+    // An empty datetime attribute carries no date, so it is not a signal.
+    document.elements('time').some((element) => isDateLike(element.attr('datetime')))
       ? '<time datetime>'
       : null,
   ].filter((signal): signal is string => signal !== null);
 
   if (signals.length > 0) return { status: 'pass', evidence: signals.join(', ') };
   return { status: 'fail', evidence: 'no machine-readable freshness signal on homepage' };
+}
+
+/**
+ * A page's size in tokens, at the usual four-characters-per-token estimate.
+ *
+ * Rounding straight to thousands reported "≈ 0K tokens" for every page under
+ * about 2,000 characters, which is most pages: the evidence line asserted the
+ * page contained approximately nothing.
+ */
+function approximateTokens(chars: number): string {
+  const tokens = Math.round(chars / 4);
+  return tokens < 1000 ? `${tokens}` : `${Math.round(tokens / 100) / 10}K`;
 }
 
 function contextBudget(context: ScanContext): CheckResult {
@@ -219,16 +397,16 @@ function contextBudget(context: ScanContext): CheckResult {
     return { status: 'na', evidence: 'no extractable text: see server-rendered-content' };
   }
   const largest = Math.max(...lengths);
-  const approximateTokens = Math.round(largest / 4 / 1000);
+  const size = approximateTokens(largest);
   if (largest <= CONTEXT_BUDGET_CHARS) {
     return {
       status: 'pass',
-      evidence: `${lengths.length} page(s) measured, all readable in one pass (largest ≈ ${approximateTokens}K tokens)`,
+      evidence: `${lengths.length} page(s) measured, all readable in one pass (largest ≈ ${size} tokens)`,
     };
   }
   return {
     status: 'partial',
-    evidence: `largest measured page ≈ ${approximateTokens}K tokens, past what fits in one model pass`,
+    evidence: `largest measured page ≈ ${size} tokens, past what fits in one model pass`,
   };
 }
 

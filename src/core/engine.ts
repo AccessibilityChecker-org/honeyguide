@@ -13,7 +13,7 @@ import type { Rule, RuleContext, RuleData, RuleVerdict } from '../define-rule.js
 import { HONEYGUIDE_TAG, formatMessage } from '../define-rule.js';
 import { rules as allRules } from '../registry.js';
 import type { AgentImpact, AxeImpact } from '../severity.js';
-import { assertStringArray, isRecord, optionsObject } from '../validate.js';
+import { assertKnownKeys, assertStringArray, isRecord, optionsObject } from '../validate.js';
 
 export type ResultKind = 'pass' | 'fail' | 'incomplete';
 
@@ -25,6 +25,32 @@ export interface NodeResult {
   readonly data: RuleData | null;
   /** The rule's message for this outcome, with `{{token}}` values filled in. */
   readonly message?: string;
+  /**
+   * Other elements the rule pointed at with `this.relatedNodes(...)`, as CSS
+   * paths. Empty when the rule named none. axe keeps these too, and a rule that
+   * runs on both engines should not lose them on one of them.
+   */
+  readonly relatedTargets: readonly string[];
+}
+
+/**
+ * A node as it appears in an enriched result: this engine's fields, plus the
+ * ones axe supplies when the findings came from there.
+ *
+ * `enrich` preserves everything an axe node carried, and these are what it
+ * carries. Declaring only the four fields above meant the data was present at
+ * runtime and invisible to a TypeScript consumer — the type saying it was not
+ * there, which is the defect this exists to avoid.
+ */
+export interface EnrichedNodeResult extends NodeResult {
+  /** axe's human-readable remediation for this node. */
+  readonly failureSummary?: string;
+  /** axe's per-node severity, which is `null` on a passing rule. */
+  readonly impact?: AxeImpact | null;
+  /** axe's per-check detail: the checks that passed, all matched, or none matched. */
+  readonly any?: readonly unknown[];
+  readonly all?: readonly unknown[];
+  readonly none?: readonly unknown[];
 }
 
 export interface HoneyguideFindingMeta {
@@ -140,21 +166,39 @@ function describeRoot(value: unknown): string {
 }
 
 /** Validate `options` and turn it into the set of rules to run. */
+/** Everything `scan` understands. A key outside this list is a caller mistake. */
+const KNOWN_SCAN_OPTIONS = ['rules'] as const;
+
 function selectRules(options: unknown): readonly Rule[] {
   const parsed = optionsObject(options, 'scan(options)');
+  // A misspelled option is silently the default scan otherwise, which is a
+  // different scan from the one that was asked for.
+  assertKnownKeys(parsed, KNOWN_SCAN_OPTIONS, 'scan(options)');
+
   const requested = parsed['rules'];
   if (requested === undefined) return allRules.filter((rule) => rule.enabled);
 
   assertStringArray(requested, 'scan(options).rules');
-  const wanted = new Set(
-    requested.map((id) => (id.startsWith(`${HONEYGUIDE_TAG}-`) ? id : `${HONEYGUIDE_TAG}-${id}`)),
+  const known = new Set(allRules.map((rule) => rule.id));
+  const wanted = requested.map((id) =>
+    id.startsWith(`${HONEYGUIDE_TAG}-`) ? id : `${HONEYGUIDE_TAG}-${id}`,
   );
-  const selected = allRules.filter((rule) => rule.enabled && wanted.has(rule.id));
-  if (selected.length === 0) {
+
+  // One good id and one typo used to run a partial scan without saying so.
+  const unknown = wanted.filter((id) => !known.has(id));
+  if (unknown.length > 0) {
     throw new InvalidArgumentError(
-      `scan(options).rules matched no known rule. Known ids: ${allRules.map((rule) => rule.id).join(', ')}`,
-      { details: { requested: [...wanted] } },
+      `scan(options).rules names unknown rule(s): ${unknown.join(', ')}. ` +
+        `Known ids: ${[...known].join(', ')}`,
+      { details: { unknown, known: [...known] } },
     );
+  }
+
+  const selected = allRules.filter((rule) => rule.enabled && wanted.includes(rule.id));
+  if (selected.length === 0) {
+    throw new InvalidArgumentError('scan(options).rules matched no enabled rule.', {
+      details: { requested: wanted },
+    });
   }
   return selected;
 }
@@ -167,15 +211,25 @@ function selectRules(options: unknown): readonly Rule[] {
  */
 export function scan(root?: unknown, options?: unknown): ScanResults {
   const scope = resolveScope(root);
-  const active = selectRules(options);
+  return runRules(scope.root, selectRules(options));
+}
 
+/**
+ * Run a specific set of rules against an already-resolved scope.
+ *
+ * Exported so the engine's own guarantees can be tested with rules built for
+ * the purpose: that a rule which throws is recorded as inconclusive rather than
+ * ending the scan, and that the rules after it still run. Not re-exported from
+ * the package root, because callers select rules by id through `scan`.
+ */
+export function runRules(root: ParentNode, active: readonly Rule[]): ScanResults {
   const violations: RuleResult[] = [];
   const incomplete: RuleResult[] = [];
   const passes: RuleResult[] = [];
   const inapplicable: RuleResult[] = [];
 
   for (const rule of active) {
-    const matched = gatherCandidates(scope.root, rule);
+    const matched = gatherCandidates(root, rule);
     if (matched.length === 0) {
       inapplicable.push(ruleResult(rule, [], null));
       continue;
@@ -185,7 +239,7 @@ export function scan(root?: unknown, options?: unknown): ScanResults {
     for (const node of matched) {
       const context = new CollectingRuleContext();
       const verdict = runEvaluate(rule, node, context);
-      buckets[kindOf(verdict)].push(serializeNode(node, context.attachedData));
+      buckets[kindOf(verdict)].push(serializeNode(context, node));
     }
     if (buckets.fail.length > 0) violations.push(ruleResult(rule, buckets.fail, 'fail'));
     if (buckets.incomplete.length > 0) {
@@ -262,11 +316,12 @@ class CollectingRuleContext implements RuleContext {
   }
 }
 
-function serializeNode(node: Element, data: RuleData | null): NodeResult {
+function serializeNode(context: CollectingRuleContext, node: Element): NodeResult {
   return {
     target: [cssPath(node)],
     html: (node.outerHTML || '').slice(0, MAX_NODE_HTML),
-    data,
+    data: context.attachedData,
+    relatedTargets: context.related.map((related) => cssPath(related)),
   };
 }
 
@@ -290,20 +345,85 @@ function ruleResult(rule: Rule, nodes: readonly NodeResult[], kind: ResultKind |
       target: node.target,
       html: node.html,
       data: node.data,
-      ...(kind === null ? {} : { message: formatMessage(rule.messages[kind], node.data ?? {}) }),
+      relatedTargets: node.relatedTargets,
+      ...(kind === null
+        ? {}
+        : { message: formatMessage(rule.messages[kind], node.data ?? {}, rule.help) }),
     })),
   };
 }
 
+/**
+ * Escape a string for use as a CSS identifier.
+ *
+ * Valid HTML ids and class names are not automatically valid CSS identifiers:
+ * React's `:r0:` ids and Tailwind's `w-1/2` classes both produce selectors that
+ * throw in `querySelector`. `CSS.escape` is the right tool and exists in every
+ * browser; the fallback covers jsdom builds that do not expose it.
+ *
+ * @see https://drafts.csswg.org/cssom/#the-css.escape()-method
+ */
+function escapeIdentifier(value: string): string {
+  const globalCss = (globalThis as { CSS?: { escape?: (value: string) => string } }).CSS;
+  if (typeof globalCss?.escape === 'function') return globalCss.escape(value);
+  return escapeIdentifierFallback(value);
+}
+
+/**
+ * `CSS.escape`, for runtimes that do not ship it.
+ *
+ * `globalThis.CSS` is undefined in Node, so this is the path every CLI `--dom`
+ * run and every jsdom consumer actually takes: it is the rule, not the
+ * exception. A leading digit needs a HEX escape, not a backslash — `#\2col`
+ * parses as U+002C followed by `ol` and finds nothing, so the reported target
+ * did not locate the element it named.
+ *
+ * @see https://drafts.csswg.org/cssom/#serialize-an-identifier
+ */
+function escapeIdentifierFallback(value: string): string {
+  if (value === '-') return '\\-';
+  // Array.from splits on code points, so an astral character stays one unit.
+  return Array.from(value, (character, index) => escapeCssChar(character, index, value)).join('');
+}
+
+function escapeCssChar(character: string, index: number, value: string): string {
+  const code = character.codePointAt(0) ?? 0;
+  // U+0000 is not representable in an identifier; CSSOM substitutes U+FFFD.
+  if (code === 0) return '\uFFFD';
+  // The trailing space terminates the hex escape, exactly as CSS.escape emits it.
+  if (needsHexEscape(code, index, value)) return `\\${code.toString(16)} `;
+  if (isCssNameChar(code)) return character;
+  return `\\${character}`;
+}
+
+function needsHexEscape(code: number, index: number, value: string): boolean {
+  if ((code >= 0x01 && code <= 0x1f) || code === 0x7f) return true;
+  const isDigit = code >= 0x30 && code <= 0x39;
+  if (index === 0 && isDigit) return true;
+  return index === 1 && isDigit && value.startsWith('-');
+}
+
+/** The characters an identifier may carry unescaped: `[-_0-9A-Za-z]` and non-ASCII. */
+function isCssNameChar(code: number): boolean {
+  return (
+    code >= 0x80 ||
+    code === 0x2d ||
+    code === 0x5f ||
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a)
+  );
+}
+
 /** A short, readable CSS path: `#id`, or `tag.class:nth-of-type(n)` chains. */
 function cssPath(node: Element): string {
-  if (node.id !== '') return `#${node.id}`;
+  if (node.id !== '') return `#${escapeIdentifier(node.id)}`;
   const parts: string[] = [];
   let current: Element | null = node;
   let depth = 0;
   while (current !== null && depth < MAX_CSS_PATH_DEPTH) {
     if (current.id !== '') {
-      parts.unshift(`#${current.id}`);
+      parts.unshift(`#${escapeIdentifier(current.id)}`);
       break;
     }
     parts.unshift(describeElement(current));
@@ -319,11 +439,38 @@ function describeElement(element: Element): string {
     .trim()
     .split(/\s+/)
     .find((name) => name !== '');
-  if (firstClass !== undefined) selector += `.${firstClass}`;
-  const parent = element.parentElement;
-  if (parent !== null) {
-    const siblings = [...parent.children].filter((child) => child.tagName === element.tagName);
-    if (siblings.length > 1) selector += `:nth-of-type(${siblings.indexOf(element) + 1})`;
-  }
+  if (firstClass !== undefined) selector += `.${escapeIdentifier(firstClass)}`;
+  const position = typePosition(element);
+  if (position !== null) selector += `:nth-of-type(${position})`;
   return selector;
+}
+
+/**
+ * This element's 1-based position among same-tag siblings, or null when it is
+ * the only one.
+ *
+ * One forward walk, not `[...parent.children].filter(...).indexOf(element)`.
+ * That spread copies a live collection and then searches it, so serializing a
+ * finding was quadratic in sibling count and `cssPath` does it again for every
+ * ancestor: a category page with a thousand sibling links took 15 seconds
+ * inside the synchronous `scan()`, which has no deadline and no abort signal.
+ * The same answer takes 15 milliseconds.
+ */
+function typePosition(element: Element): number | null {
+  const parent = element.parentElement;
+  if (parent === null) return null;
+
+  let position = 0;
+  let seen = 0;
+  for (let sibling = parent.firstElementChild; sibling !== null;) {
+    if (sibling.tagName === element.tagName) {
+      seen += 1;
+      if (sibling === element) position = seen;
+      // Two of this tag is all it takes for the index to matter, and the
+      // element's own position is already known by then.
+      if (seen > 1 && position !== 0) return position;
+    }
+    sibling = sibling.nextElementSibling;
+  }
+  return seen > 1 ? position : null;
 }

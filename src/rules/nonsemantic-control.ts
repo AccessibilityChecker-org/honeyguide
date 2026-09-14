@@ -32,6 +32,23 @@ function hasInlineHandler(node: Element): boolean {
   return INLINE_HANDLER_ATTRIBUTES.some((attribute) => node.hasAttribute(attribute));
 }
 
+/** A real control inside this element's subtree, reachable without it. */
+const NESTED_CONTROL = 'a[href], button, input, select, textarea, [role="button"], [role="link"]';
+
+/**
+ * Does this element already contain a control an agent can use?
+ *
+ * `withinControl` looks only at ANCESTORS, so the near-universal "clickable
+ * card" — a `<div onclick>` wrapping a real `<a href>` — was reported as a
+ * blocker whose message says an agent cannot identify the action, while the
+ * inner link gives the agent exactly that. The wrapper is still a second,
+ * unexposed control, so this is needs-review rather than inapplicable: worth
+ * mentioning, not worth blocking on.
+ */
+function containsControl(node: Element): boolean {
+  return node.querySelector(NESTED_CONTROL) !== null;
+}
+
 export default defineRule({
   id: 'nonsemantic-control',
   name: 'Non-semantic control',
@@ -56,17 +73,19 @@ export default defineRule({
   },
   evaluate(node: Element) {
     const inlineHandler = hasInlineHandler(node);
+    const wrapsControl = containsControl(node);
     this.data({
       name: approximateName(node).slice(0, 80),
       via: inlineHandler ? 'inline-handler' : 'cursor-pointer',
+      wrapsControl,
     });
-    if (inlineHandler) return false;
+    if (inlineHandler && !wrapsControl) return false;
     return undefined;
   },
   messages: {
     fail: 'This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable.',
     incomplete:
-      'This element looks clickable (cursor styling) but exposes no role: confirm whether it is an interactive control.',
+      'This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control.',
   },
   rationale:
     'Browser agents plan clicks from the accessibility tree. A non-semantic element with a click handler is not represented as an actionable node, so the agent cannot target it: the same failure that hides the control from screen-reader users. Static analysis can only prove this for INLINE handlers; framework apps attach handlers via addEventListener, so those surface as needs-review through the cursor signal rather than as violations.',

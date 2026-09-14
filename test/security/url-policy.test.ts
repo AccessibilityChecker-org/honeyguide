@@ -43,6 +43,14 @@ describe('URL policy: address classification', () => {
     ['IPv4-mapped loopback', 'http://[::ffff:127.0.0.1]/'],
     ['IPv4-mapped metadata', 'http://[::ffff:169.254.169.254]/'],
     ['NAT64-translated loopback', 'http://[64:ff9b::127.0.0.1]/'],
+    // The WHATWG parser rewrites `[::127.0.0.1]` to `[::7f00:1]`, so only the
+    // byte pattern is left to recognise. Missing this form classified the
+    // embedded loopback as a public address and let it through.
+    ['IPv4-compatible loopback', 'http://[::127.0.0.1]/'],
+    ['IPv4-compatible metadata', 'http://[::169.254.169.254]/'],
+    ['6to4 loopback', 'http://[2002:7f00:1::]/'],
+    ['6to4 metadata', 'http://[2002:a9fe:a9fe::]/'],
+    ['IPv6 site-local', 'http://[fec0::1]/'],
   ];
 
   for (const [name, url] of cases) {
@@ -59,9 +67,24 @@ describe('URL policy: address classification', () => {
     assert.equal(allowed.addresses[0]?.addressClass, 'public');
   });
 
+  it('keeps genuinely public IPv6 addresses reachable', () => {
+    // Widening the v6 table must not start refusing the real internet.
+    assert.equal(classifyAddressText('2001:4860:4860::8888'), 'public');
+    assert.equal(classifyAddressText('2606:4700:4700::1111'), 'public');
+    // 6to4 wrapping a public v4 address is still public.
+    assert.equal(classifyAddressText('2002:808:808::'), 'public');
+  });
+
   it('classifies an IPv4-mapped IPv6 by the address it actually reaches', () => {
     assert.equal(classifyAddressText('::ffff:10.0.0.1'), 'private');
     assert.equal(classifyAddressText('::ffff:8.8.8.8'), 'public');
+    // The other two forms that carry a v4 address, and site-local.
+    assert.equal(classifyAddressText('::10.0.0.1'), 'private');
+    assert.equal(classifyAddressText('2002:a00:1::'), 'private');
+    assert.equal(classifyAddressText('fec0::1'), 'private');
+    // `::` and `::1` are their own classes, not an embedded 0.0.0.0 or 0.0.0.1.
+    assert.equal(classifyAddressText('::'), 'unspecified');
+    assert.equal(classifyAddressText('::1'), 'loopback');
     assert.notEqual(parseIpv6('::ffff:127.0.0.1'), null);
   });
 });

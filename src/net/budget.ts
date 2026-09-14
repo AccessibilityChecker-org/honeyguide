@@ -48,6 +48,16 @@ export class ScanBudget {
 
   private requestsMade = 0;
   private bytesRead = 0;
+  /**
+   * Bytes promised to in-flight reads that have not finished.
+   *
+   * Without this, concurrent responses each read the remaining allowance and
+   * only charge it afterwards, so six parallel reads can each spend the same
+   * last 64 KB. Reservations are deducted up front and reconciled on
+   * completion, which makes the aggregate cap a real ceiling.
+   */
+  private bytesReserved = 0;
+  private requestsRefused = 0;
 
   constructor(options: ScanBudgetOptions) {
     this.deadlineMs = options.deadlineMs;
@@ -66,8 +76,14 @@ export class ScanBudget {
     return Math.max(0, this.deadlineMs - this.elapsedMs);
   }
 
+  /** What is still unspoken for: neither read nor promised to a read in flight. */
   get bytesRemaining(): number {
-    return Math.max(0, this.maxTotalBytes - this.bytesRead);
+    return Math.max(0, this.maxTotalBytes - this.bytesRead - this.bytesReserved);
+  }
+
+  /** Bytes actually read so far, excluding outstanding reservations. */
+  get bytesConsumed(): number {
+    return this.bytesRead;
   }
 
   get requestsRemaining(): number {
@@ -81,6 +97,23 @@ export class ScanBudget {
 
   get aborted(): boolean {
     return this.signal?.aborted === true;
+  }
+
+  /**
+   * How many requests this budget has turned away.
+   *
+   * A refusal returns a failed response rather than throwing, so a check that
+   * asked for one and got nothing would otherwise report the site as broken.
+   * Comparing this counter across a check says whether its evidence rests on a
+   * request that never happened.
+   */
+  get refusals(): number {
+    return this.requestsRefused;
+  }
+
+  /** Record that a request was turned away, by this budget or by the caller's abort. */
+  noteRefusal(): void {
+    this.requestsRefused += 1;
   }
 
   /** Why the budget stopped, for the evidence string on unmeasured checks. */
@@ -114,9 +147,39 @@ export class ScanBudget {
     return true;
   }
 
-  /** Record bytes read. Throws once the aggregate cap is passed. */
-  spendBytes(count: number): void {
-    this.bytesRead += count;
+  /**
+   * Claim an allowance for one response before reading it.
+   *
+   * @returns the granted allowance, which may be smaller than requested and may
+   *          be zero when the budget is spent. Pass it to `settleBytes` when
+   *          the read finishes, however it finishes.
+   */
+  reserveBytes(requestedMax: number): number {
+    const granted = Math.max(0, Math.min(requestedMax, this.bytesRemaining));
+    this.bytesReserved += granted;
+    return granted;
+  }
+
+  /**
+   * Grow a live reservation, up to `wanted` bytes in total.
+   *
+   * Reading a body in slices, growing the claim as it arrives, is as safe under
+   * concurrency as reserving the cap up front — bytes are still claimed before
+   * they are accepted — and it does not make six parallel requests each hold
+   * `maxResponseBytes` they will not use.
+   *
+   * @returns the reservation's new total, which may be unchanged.
+   */
+  extendReservation(current: number, wanted: number): number {
+    const extra = Math.max(0, Math.min(wanted - current, this.bytesRemaining));
+    this.bytesReserved += extra;
+    return current + extra;
+  }
+
+  /** Reconcile a reservation with what was actually read, releasing the rest. */
+  settleBytes(reserved: number, actuallyRead: number): void {
+    this.bytesReserved = Math.max(0, this.bytesReserved - reserved);
+    this.bytesRead += actuallyRead;
     if (this.bytesRead > this.maxTotalBytes) {
       throw new BudgetExceededError(
         `scan read ${this.bytesRead} bytes, over its ${this.maxTotalBytes}-byte budget`,
@@ -125,9 +188,37 @@ export class ScanBudget {
     }
   }
 
-  /** How many bytes a single response may still take, given the aggregate cap. */
-  capFor(requestedMax: number): number {
-    return Math.min(requestedMax, this.bytesRemaining);
+  /**
+   * Bound any awaited work by the scan deadline and the caller's signal.
+   *
+   * Work that is awaited outside a request, such as DNS resolution or a
+   * caller-supplied hook, is otherwise unbounded: the advertised deadline stops
+   * being an end-to-end limit the moment one of those hangs.
+   */
+  async race<T>(work: Promise<T>, label: string, limitMs = this.remainingMs): Promise<T> {
+    const budgetedMs = Math.max(1, Math.min(limitMs, this.remainingMs));
+    const { signal, dispose } = this.signalForRequest(budgetedMs);
+    try {
+      return await Promise.race([work, this.rejectWhenAborted(signal, label, budgetedMs)]);
+    } finally {
+      dispose();
+    }
+  }
+
+  private async rejectWhenAborted(
+    signal: AbortSignal,
+    label: string,
+    budgetedMs: number,
+  ): Promise<never> {
+    return new Promise<never>((_resolve, reject) => {
+      const fail = (): void => {
+        const reason: unknown = signal.reason;
+        if (reason instanceof AbortedError) reject(reason);
+        else reject(new DeadlineExceededError(`${label} exceeded ${budgetedMs}ms`));
+      };
+      if (signal.aborted) fail();
+      else signal.addEventListener('abort', fail, { once: true });
+    });
   }
 
   /** The per-request timeout, shortened when less scan time than that remains. */

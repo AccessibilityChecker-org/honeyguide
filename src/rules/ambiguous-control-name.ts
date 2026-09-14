@@ -26,6 +26,17 @@ const MEANINGLESS_NAMES: ReadonlySet<string> = new Set([
   '...',
 ]);
 
+/**
+ * Does this label contain a letter or a digit in ANY writing system?
+ *
+ * The Unicode property escapes are what make this script-independent: an
+ * ASCII-only test reports every short Cyrillic, CJK or Devanagari label as
+ * meaningless.
+ */
+function hasLetterOrDigit(name: string): boolean {
+  return /[\p{L}\p{N}]/u.test(name);
+}
+
 const CONTEXT_DEPENDENT_NAMES: ReadonlySet<string> = new Set([
   'read more',
   'more',
@@ -60,8 +71,9 @@ export default defineRule({
     this.data({ name });
     if (name === '') return true; // a missing name is conformance tooling's job, not ours
     if (MEANINGLESS_NAMES.has(name)) return false;
-    // Bare punctuation or arrow glyphs, with no letters or digits at all.
-    if (name.length <= 3 && !/[a-z0-9]/i.test(name)) return false;
+    // Bare punctuation or arrow glyphs. Tested for the ABSENCE of letters in
+    // any script, not the absence of ASCII: "Да", "保存" and "送信" are names.
+    if (name.length <= 3 && !hasLetterOrDigit(name)) return false;
     if (CONTEXT_DEPENDENT_NAMES.has(name)) return undefined;
     return true;
   },

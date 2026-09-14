@@ -13,10 +13,24 @@ import {
   AI_BOTS,
   elementsWithAttribute,
   escapeRegExp,
-  isJsonResponse,
+  isUsefulJsonDocument,
   looksLikeCommerce,
   looksLikeText,
 } from './support.js';
+
+/**
+ * A signal is adoption of a standard, not the presence of a JSON response. A
+ * catch-all route answering `{}` everywhere must not collect emerging points,
+ * so each signal names the fields that make its document real.
+ */
+const JWKS_FIELDS = ['keys'];
+const PRM_FIELDS = ['resource', 'authorization_servers', 'scopes_supported'];
+const CATALOG_FIELDS = ['linkset', 'apis', 'links'];
+const SKILLS_FIELDS = ['skills', 'items', 'entries'];
+const WEBMCP_FIELDS = ['tools', 'name', 'version', 'endpoint'];
+const X402_FIELDS = ['accepts', 'version', 'price', 'payTo', 'network'];
+const UCP_FIELDS = ['ucp', 'services', 'version', 'capabilities'];
+const A2A_FIELDS = ['name', 'url', 'endpoint', 'capabilities', 'skills'];
 
 export const EMERGING_CAP = 5;
 
@@ -36,12 +50,14 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
   {
     id: 'web-bot-auth',
     detect: (context: ScanContext): string | null =>
-      isJsonResponse(context.resources.botAuth) ? 'Web Bot Auth key directory (RFC 9421)' : null,
+      isUsefulJsonDocument(context.resources.botAuth, JWKS_FIELDS)
+        ? 'Web Bot Auth key directory (RFC 9421)'
+        : null,
   },
   {
     id: 'oauth-protected-resource',
     detect: (context: ScanContext): string | null =>
-      isJsonResponse(context.resources.oauthProtectedResource)
+      isUsefulJsonDocument(context.resources.oauthProtectedResource, PRM_FIELDS)
         ? 'RFC 9728 protected-resource metadata'
         : null,
   },
@@ -55,18 +71,20 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
   {
     id: 'api-catalog',
     detect: (context: ScanContext): string | null =>
-      isJsonResponse(context.resources.apiCatalog) ? 'RFC 9727 api-catalog' : null,
+      isUsefulJsonDocument(context.resources.apiCatalog, CATALOG_FIELDS)
+        ? 'RFC 9727 api-catalog'
+        : null,
   },
   {
     id: 'agent-skills',
     detect: (context: ScanContext): string | null =>
-      isJsonResponse(context.resources.skills) ? 'Agent Skills index' : null,
+      isUsefulJsonDocument(context.resources.skills, SKILLS_FIELDS) ? 'Agent Skills index' : null,
   },
   { id: 'webmcp', detect: detectWebMcp },
   {
     id: 'ucp',
     detect: (context: ScanContext): string | null =>
-      isJsonResponse(context.resources.ucp) && !looksLikeCommerce(context)
+      isUsefulJsonDocument(context.resources.ucp, UCP_FIELDS) && !looksLikeCommerce(context)
         ? 'UCP profile (beyond detected surfaces)'
         : null,
   },
@@ -83,7 +101,7 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
   {
     id: 'x402-payments',
     detect: (context: ScanContext): string | null => {
-      if (isJsonResponse(context.resources.x402)) {
+      if (isUsefulJsonDocument(context.resources.x402, X402_FIELDS)) {
         return 'x402 payment descriptor at /.well-known/x402';
       }
       if (context.home.headers.has('x-payment-info')) {
@@ -96,7 +114,7 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
     id: 'ap2-payments',
     detect: (context: ScanContext): string | null => {
       const card = context.resources.a2aCard;
-      if (!isJsonResponse(card) || !/payment/i.test(card.body)) return null;
+      if (!isUsefulJsonDocument(card, A2A_FIELDS) || !/payment/i.test(card.body)) return null;
       return 'A2A agent card advertises a payments capability (AP2)';
     },
   },
@@ -158,7 +176,7 @@ function detectWebMcp(context: ScanContext): string | null {
   }
 
   if (hasImperativeRegistration(context)) routes.push('in-page script registration');
-  if (isJsonResponse(context.resources.webmcp)) {
+  if (isUsefulJsonDocument(context.resources.webmcp, WEBMCP_FIELDS)) {
     routes.push('manifest at /.well-known/webmcp.json');
   }
 
@@ -185,42 +203,161 @@ function hasImperativeRegistration(context: ScanContext): boolean {
 }
 
 /**
- * Remove comments and string literals from JavaScript source.
+ * Remove comments, string literals and regular expressions from JavaScript.
  *
  * Not a JavaScript parser, and it does not need to be: the question is only
- * whether an API call survives once prose and quoted text are gone. Regular
- * expression literals are left alone, since a regex containing a
- * `document.modelContext.x(` call is not a case worth the ambiguity.
+ * whether an API call survives once prose and quoted text are gone.
+ *
+ * Regular expressions are skipped because otherwise they break the scan in the
+ * other direction: `/['"]/` is an ordinary character class, and treating its
+ * quote as a string opener swallowed everything to the next newline — which in
+ * a minified script is the rest of the file, hiding any registration after it.
+ * Whether a `/` opens a regex or divides is decided by what precedes it, the
+ * usual heuristic; a misread costs one detection, never a false one.
  */
 export function stripJsCommentsAndStrings(source: string): string {
   let output = '';
+  // The last few emitted characters, kept separately. `output.slice(-16)` per
+  // `/` looks cheap and is not: it flattens the accumulated rope every time,
+  // which made stripping quadratic in script length all over again.
+  let tail = '';
   let index = 0;
   const { length } = source;
 
+  const emit = (text: string): void => {
+    output += text;
+    tail =
+      tail.length + text.length > REGEX_CONTEXT_CHARS
+        ? (tail + text).slice(-REGEX_CONTEXT_CHARS)
+        : tail + text;
+  };
+
   while (index < length) {
     const char = source[index] ?? '';
-    const next = source[index + 1];
-
-    if (char === '/' && next === '/') {
-      const lineEnd = source.indexOf('\n', index);
-      index = lineEnd === -1 ? length : lineEnd;
+    const skipped = skipNonCode(source, index, tail);
+    if (skipped === null) {
+      emit(char);
+      index += 1;
       continue;
     }
-    if (char === '/' && next === '*') {
-      const commentEnd = source.indexOf('*/', index + 2);
-      index = commentEnd === -1 ? length : commentEnd + 2;
-      output += ' ';
-      continue;
-    }
-    if (char === '"' || char === "'" || char === '`') {
-      index = skipStringLiteral(source, index, char);
-      output += ' ';
-      continue;
-    }
-    output += char;
-    index += 1;
+    index = skipped.end;
+    if (skipped.spacer) emit(' ');
   }
   return output;
+}
+
+/**
+ * If a comment, string or regular expression starts here, where it ends.
+ *
+ * `spacer` says whether to leave a space in its place: a line comment already
+ * ends at a newline the caller will copy, everything else needs one so that
+ * `a"x"b` does not become `ab`.
+ */
+function skipNonCode(
+  source: string,
+  index: number,
+  emitted: string,
+): { end: number; spacer: boolean } | null {
+  const char = source[index] ?? '';
+  const next = source[index + 1];
+
+  if (char === '/') return skipSlashForm(source, index, next, emitted);
+  if (QUOTES.has(char)) return { end: skipStringLiteral(source, index, char), spacer: true };
+  return null;
+}
+
+const QUOTES: ReadonlySet<string> = new Set(['"', "'", '`']);
+
+/** A `/` opens a line comment, a block comment, a regular expression, or divides. */
+function skipSlashForm(
+  source: string,
+  index: number,
+  next: string | undefined,
+  emitted: string,
+): { end: number; spacer: boolean } | null {
+  if (next === '/') {
+    const lineEnd = source.indexOf('\n', index);
+    return { end: lineEnd === -1 ? source.length : lineEnd, spacer: false };
+  }
+  if (next === '*') {
+    const commentEnd = source.indexOf('*/', index + 2);
+    return { end: commentEnd === -1 ? source.length : commentEnd + 2, spacer: true };
+  }
+  if (opensRegex(emitted)) return { end: skipRegexLiteral(source, index), spacer: true };
+  return null;
+}
+
+/** Characters after which a `/` begins a regular expression rather than divides. */
+const BEFORE_REGEX: ReadonlySet<string> = new Set([
+  '(',
+  ',',
+  '=',
+  ':',
+  '[',
+  '!',
+  '&',
+  '|',
+  '?',
+  '{',
+  '}',
+  ';',
+  '+',
+  '-',
+  '*',
+  '%',
+  '<',
+  '>',
+  '~',
+  '^',
+]);
+
+/**
+ * How much of the emitted output to look at.
+ *
+ * Only the last non-space character and a possible keyword before it matter,
+ * and `delete` is the longest keyword in the list. Passing the WHOLE
+ * output-so-far made stripping quadratic in script length: every `/` in a
+ * minified bundle trimmed and re-scanned everything before it.
+ */
+const REGEX_CONTEXT_CHARS = 16;
+
+/** Keywords after which a `/` begins a regular expression. */
+const KEYWORDS_BEFORE_REGEX = /\b(?:return|typeof|case|in|of|delete|void|new|do|else)$/;
+
+function opensRegex(emitted: string): boolean {
+  const trimmed = emitted.trimEnd();
+  if (trimmed === '') return true;
+  const last = trimmed.charAt(trimmed.length - 1);
+  return BEFORE_REGEX.has(last) || KEYWORDS_BEFORE_REGEX.test(trimmed);
+}
+
+/**
+ * Consume a regular expression literal, character class included.
+ *
+ * A `/` inside `[...]` does not end the literal, and an unterminated literal
+ * means this `/` was division after all, so it stops at the newline rather
+ * than eating the rest of the file.
+ */
+function skipRegexLiteral(source: string, start: number): number {
+  let index = start + 1;
+  let inClass = false;
+  while (index < source.length) {
+    const char = source[index];
+    if (char === '\\') {
+      index += 2;
+      continue;
+    }
+    if (char === '\n') return index;
+    if (inClass) {
+      if (char === ']') inClass = false;
+    } else if (char === '[') {
+      inClass = true;
+    } else if (char === '/') {
+      return index + 1;
+    }
+    index += 1;
+  }
+  return source.length;
 }
 
 function skipStringLiteral(source: string, start: number, quote: string): number {

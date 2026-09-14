@@ -45,15 +45,30 @@ function findRuns(root) {
 }
 
 const runs = findRuns(AGENT_OUT);
+if (runs.length === 0) {
+  console.error(
+    `No runs with a report.json under ${AGENT_OUT}.\n` +
+      'This validation reads a corpus of captured agent runs that is not part of\n' +
+      'this repository. See docs/validation.md for what it expects.',
+  );
+  process.exit(1);
+}
+
 const perRun = [];
+const failures = [];
 process.stdout.write(`scanning ${runs.length} runs`);
 for (const runDir of runs) {
   let out;
   try {
     out = execFileSync(process.execPath, [path.join(here, 'scan-one-run.js'), runDir], {
       maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
     }).toString();
-  } catch {
+  } catch (error) {
+    // Record why, rather than swallowing it: a run that could not be scanned is
+    // missing evidence, and a validation that silently analyses nothing while
+    // reporting success is worse than one that fails.
+    failures.push({ runDir, reason: error.stderr?.toString().trim() || error.message });
     process.stdout.write('x');
     continue;
   }
@@ -128,6 +143,9 @@ const summary = {
     findingsByRule: fpWatch,
   },
 };
+summary.runsFailed = failures.length;
+summary.failures = failures.slice(0, 20);
+
 fs.writeFileSync(
   path.join(OUT_DIR, 'validation.json'),
   JSON.stringify({ summary, perRun }, null, 2),
@@ -193,4 +211,32 @@ Across **${s.falsePositiveWatch.completedRuns}** runs the agent COMPLETED (reach
 Honeyguide still flagged: \`${JSON.stringify(s.falsePositiveWatch.findingsByRule)}\`. These merit a
 look: findings on a flow the agent finished may be incidental (off the happy path) or false positives.
 `;
+}
+
+// A validation that analysed nothing, or that lost most of its corpus to
+// errors, has not validated anything. Automation must see that as a failure.
+if (perRun.length === 0) {
+  console.error(
+    `\nAnalysed 0 of ${runs.length} runs; ${failures.length} failed to scan.` +
+      (failures[0] ? `\n  first error: ${failures[0].reason}` : ''),
+  );
+  process.exit(1);
+}
+if (failures.length > runs.length / 2) {
+  console.error(
+    `\n${failures.length} of ${runs.length} runs failed to scan; the sample is not usable.` +
+      (failures[0] ? `\n  first error: ${failures[0].reason}` : ''),
+  );
+  process.exit(1);
+}
+const snapshotsScanned = perRun.reduce((total, run) => total + (run.snapshots ?? 0), 0);
+if (snapshotsScanned === 0) {
+  console.error(
+    `\nAnalysed ${perRun.length} run(s) but found 0 captured DOM snapshots in them.` +
+      '\nNothing was measured, so there is no validation result.',
+  );
+  process.exit(1);
+}
+if (failures.length > 0) {
+  console.error(`\nNote: ${failures.length} of ${runs.length} runs failed to scan.`);
 }

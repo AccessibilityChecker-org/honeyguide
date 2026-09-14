@@ -5,42 +5,221 @@
 
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 
+/**
+ * `max-age=0` is how a site REMOVES an HSTS policy, so crediting the header's
+ * presence would report the opposite of what it does.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc6797.html#section-6.1.1
+ */
+function hstsMaxAge(headerValue: string): number | null {
+  const match = /(?:^|;)\s*max-age\s*=\s*"?(\d+)"?/i.exec(headerValue);
+  if (match === null) return null;
+  const seconds = Number.parseInt(match[1] ?? '', 10);
+  return Number.isFinite(seconds) ? seconds : null;
+}
+
+/** Where the homepage actually ended up, which is what the browser applies policy to. */
+function finalUrl(context: ScanContext): string {
+  return context.home.url === '' ? context.origin : context.home.url;
+}
+
 function httpsTransport(context: ScanContext): CheckResult {
-  const isHttps = context.origin.startsWith('https:');
-  const hasHsts = context.home.headers.has('strict-transport-security');
-  if (isHttps && hasHsts) return { status: 'pass', evidence: 'HTTPS with HSTS' };
-  if (isHttps) {
+  // The submitted URL says nothing about where the request landed: an HTTPS URL
+  // that redirects to HTTP is not an HTTPS site.
+  const landed = finalUrl(context);
+  const servedOverHttps = landed.startsWith('https:');
+  if (!servedOverHttps) {
+    const downgraded = context.origin.startsWith('https:');
+    return {
+      status: 'fail',
+      evidence: downgraded
+        ? `requested over HTTPS but redirected to ${landed}`
+        : 'not served over HTTPS',
+    };
+  }
+
+  const header = context.home.headers.text('strict-transport-security');
+  if (header === '') {
     return { status: 'partial', evidence: 'HTTPS but no Strict-Transport-Security header' };
   }
-  return { status: 'fail', evidence: 'not served over HTTPS' };
+  const maxAge = hstsMaxAge(header);
+  if (maxAge === null) {
+    return {
+      status: 'partial',
+      evidence: `HTTPS, but the HSTS header has no valid max-age ("${header.slice(0, 60)}")`,
+    };
+  }
+  if (maxAge === 0) {
+    return {
+      status: 'partial',
+      evidence: 'HTTPS, but Strict-Transport-Security max-age=0 switches the policy off',
+    };
+  }
+  return { status: 'pass', evidence: `HTTPS with HSTS (max-age=${maxAge})` };
+}
+
+/**
+ * Header values that are present but meaningless.
+ *
+ * A header is only protection when its value is one the browser acts on, so
+ * each of these is validated rather than counted.
+ */
+/**
+ * Duplicate headers arrive joined as `"value, value"` — a CDN adding a header
+ * the application already sends is the ordinary deployment, and the CSP branch
+ * below handles exactly that. Anchoring these to a single value reported a site
+ * with DOUBLED protection as having none: Fetch's "determine nosniff" reads the
+ * first extracted value, and browsers honour an identical duplicated
+ * X-Frame-Options, so both are in effect.
+ */
+const VALID_XCTO = /^\s*nosniff\s*(?:,\s*nosniff\s*)*$/i;
+const VALID_REFERRER_POLICY =
+  /^\s*(?:no-referrer|no-referrer-when-downgrade|origin|origin-when-cross-origin|same-origin|strict-origin|strict-origin-when-cross-origin|unsafe-url)\s*(?:,\s*(?:no-referrer|no-referrer-when-downgrade|origin|origin-when-cross-origin|same-origin|strict-origin|strict-origin-when-cross-origin|unsafe-url)\s*)*$/i;
+const VALID_FRAME_OPTIONS = /^\s*(deny|sameorigin)\s*(?:,\s*\1\s*)*$/i;
+
+/**
+ * The CSP directives that restrict what a page may load or do.
+ *
+ * `report-uri`, `report-to` and `upgrade-insecure-requests` are not here: they
+ * restrict nothing. Testing `enforcedCsp !== ''` counted a policy made only of
+ * those, and `enforcedCsp.includes('frame-ancestors')` counted
+ * `frame-ancestors *` — which permits framing by every origin — as frame
+ * protection. The file's own rule is that a header only counts when its VALUE
+ * is one the browser acts on.
+ */
+const RESTRICTIVE_DIRECTIVES: ReadonlySet<string> = new Set([
+  'default-src',
+  'script-src',
+  'script-src-elem',
+  'style-src',
+  'object-src',
+  'base-uri',
+  'form-action',
+  'frame-ancestors',
+  'frame-src',
+  'connect-src',
+]);
+
+/** Directives that restrict by their presence, having no source list at all. */
+const STANDALONE_DIRECTIVES: ReadonlySet<string> = new Set([
+  'sandbox',
+  'require-trusted-types-for',
+]);
+
+/**
+ * A policy as directive name → source list, first occurrence winning.
+ *
+ * Splits on `,` as well as `;` because duplicate `Content-Security-Policy`
+ * headers arrive joined as `"policy-a, policy-b"` — a CDN adding a policy on
+ * top of the application's is the ordinary deployment. Splitting on `;` alone
+ * merged the last directive of one policy with the first of the next and
+ * swallowed everything after it as a source, so a site with a real
+ * `frame-ancestors` lost the credit for it. Merging the policies is an
+ * approximation: browsers enforce the INTERSECTION of every policy, which is
+ * at least as strict as what this reads.
+ */
+function parseCsp(value: string): Map<string, string[]> {
+  const directives = new Map<string, string[]>();
+  for (const part of value.split(/[;,]/)) {
+    const [name, ...sources] = part.trim().split(/\s+/).filter(Boolean);
+    if (name === undefined) continue;
+    const lower = name.toLowerCase();
+    if (!directives.has(lower)) directives.set(lower, sources);
+  }
+  return directives;
+}
+
+/**
+ * Source expressions that permit every origin, so a list containing one is not
+ * a restriction. `frame-ancestors https:` allows framing by any https origin,
+ * which is `*` in all but spelling.
+ */
+const PERMITS_EVERYTHING: ReadonlySet<string> = new Set(['*', 'http:', 'https:', '*:*']);
+
+/**
+ * `https://*` and `http://*` are the host-source spelling of `*`, and
+ * `https://*:*` adds every port to it. Matching the bare `*` alone credited
+ * all three as restrictions.
+ */
+const WILDCARD_HOST = /^(?:https?:\/\/)?\*(?::\*)?$/i;
+
+/** A source list that narrows something, rather than `*` or nothing at all. */
+function narrows(sources: readonly string[]): boolean {
+  if (sources.length === 0) return false;
+  return !sources.some((source) => permitsEveryOrigin(source));
+}
+
+function permitsEveryOrigin(source: string): boolean {
+  const lower = source.toLowerCase();
+  return PERMITS_EVERYTHING.has(lower) || WILDCARD_HOST.test(lower);
+}
+
+/** Does this policy restrict anything the browser will act on? */
+function enforcesSomething(csp: string): boolean {
+  for (const [name, sources] of parseCsp(csp)) {
+    if (STANDALONE_DIRECTIVES.has(name)) return true;
+    if (RESTRICTIVE_DIRECTIVES.has(name) && narrows(sources)) return true;
+  }
+  return false;
+}
+
+/** `frame-ancestors` with a source list that is not a wildcard. */
+function restrictsFraming(csp: string): boolean {
+  const sources = parseCsp(csp).get('frame-ancestors');
+  return sources !== undefined && narrows(sources);
+}
+
+interface HeaderTally {
+  readonly present: string[];
+  readonly weak: string[];
+}
+
+function tallySecurityHeaders(context: ScanContext): HeaderTally {
+  const headers = context.home.headers;
+  const enforcedCsp = headers.text('content-security-policy').trim();
+  const reportOnlyCsp = headers.text('content-security-policy-report-only').trim();
+  const frameOptions = headers.text('x-frame-options');
+
+  const present: string[] = [];
+  const weak: string[] = [];
+
+  // A report-only policy enforces nothing; it is a measurement, not a control.
+  if (enforcesSomething(enforcedCsp)) present.push('CSP');
+  else if (reportOnlyCsp !== '') weak.push('CSP is report-only');
+  else if (enforcedCsp !== '') weak.push('CSP restricts no resource type');
+
+  const xcto = headers.text('x-content-type-options');
+  if (VALID_XCTO.test(xcto)) present.push('XCTO');
+  else if (xcto !== '') weak.push(`X-Content-Type-Options is "${xcto.slice(0, 30)}"`);
+
+  if (VALID_FRAME_OPTIONS.test(frameOptions) || restrictsFraming(enforcedCsp)) {
+    present.push('frame');
+  } else if (frameOptions !== '') {
+    weak.push(`X-Frame-Options is "${frameOptions.slice(0, 30)}"`);
+  }
+
+  const referrerPolicy = headers.text('referrer-policy');
+  if (VALID_REFERRER_POLICY.test(referrerPolicy)) present.push('referrer');
+  else if (referrerPolicy !== '') weak.push(`Referrer-Policy is "${referrerPolicy.slice(0, 30)}"`);
+
+  return { present, weak };
 }
 
 function securityHeaders(context: ScanContext): CheckResult {
-  const headers = context.home.headers;
-  const contentSecurityPolicy = headers.text('content-security-policy');
-  const present = [
-    contentSecurityPolicy !== '' || headers.has('content-security-policy-report-only')
-      ? 'CSP'
-      : null,
-    headers.has('x-content-type-options') ? 'XCTO' : null,
-    headers.has('x-frame-options') || contentSecurityPolicy.includes('frame-ancestors')
-      ? 'frame'
-      : null,
-    headers.has('referrer-policy') ? 'referrer' : null,
-  ].filter((name): name is string => name !== null);
-
+  const { present, weak } = tallySecurityHeaders(context);
+  const note = weak.length === 0 ? '' : `; ignored: ${weak.join(', ')}`;
   if (present.length >= 3) {
-    return { status: 'pass', evidence: `present: ${present.join(', ')}` };
+    return { status: 'pass', evidence: `present: ${present.join(', ')}${note}` };
   }
   if (present.length >= 1) {
     return {
       status: 'partial',
-      evidence: `present: ${present.join(', ')} (${4 - present.length} missing)`,
+      evidence: `present: ${present.join(', ')} (${4 - present.length} missing)${note}`,
     };
   }
   return {
     status: 'fail',
-    evidence: 'none of CSP / X-Content-Type-Options / frame protection / Referrer-Policy present',
+    evidence: `none of CSP / X-Content-Type-Options / frame protection / Referrer-Policy in effect${note}`,
   };
 }
 

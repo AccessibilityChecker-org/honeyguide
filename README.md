@@ -94,7 +94,7 @@ Some checks you won't find in a crawler:
 A default scan makes about 45 GET requests, plus one more per redirect hop, capped at 6
 in flight and retried once on a transient network error: the homepage (plus one
 content-negotiation variant and three fetches with real AI agent user-agent strings;
-disable those with `--no-ua-probes`), robots.txt, sitemap (HEAD), one deliberately
+disable those with `--no-ua-probes`), robots.txt, sitemap (HEAD, then GET only if the server refuses HEAD), one deliberately
 nonexistent path (soft-404 probe), up to 4 interior pages, /about, /contact, /privacy,
 /pricing, /cart and variants, and 19 well-known documents (llms.txt, AGENTS.md, OpenAPI,
 MCP, OAuth, UCP, and friends).
@@ -108,8 +108,11 @@ contacted unless you name their hosts.
 A scan is bounded: a 60-second deadline, a 250-request budget and a 32 MB total response
 budget, all configurable, plus per-response size caps and a per-origin circuit breaker.
 A check that could not run is reported as `na` with `unmeasured: true` and an evidence
-string saying why, never as a failure, because a spent deadline is a fact about the scan
-and not a finding about the site.
+string saying why, never as a `fail`, because a spent deadline is a fact about the scan
+and not a finding about the site. Its weight still counts in the denominator, so the
+score of a partial scan is a lower bound: it can never read higher than a complete scan
+of the same site. A scan that measured less than two thirds of the applicable weight is
+refused rather than scored.
 
 Results reflect live network behavior. There's a retry, but a flaky CDN can still move a
 borderline check between runs. That's why the CI gate defaults to the `not-ready` tier
@@ -142,6 +145,21 @@ for (const v of results.violations) {
 | `honeyguide-pointer-only-interaction`    | 🟡 needs review | actions reachable only by hover or drag                                     |
 | `honeyguide-agent-blocking-captcha`      | 🟠 serious      | a CAPTCHA/bot-challenge widget on the task path                             |
 | `honeyguide-client-rendered-shell`       | 🟠 needs review | empty SPA shell, invisible to non-JS agents                                 |
+
+### Running the rules in a real browser
+
+The rules ship as a self-contained browser build, so driving them in a live page
+is two lines rather than a per-rule integration:
+
+```js
+await page.addScriptTag({ path: require.resolve('honeyguide/browser-bundle') });
+const results = await page.evaluate(() => window.Honeyguide.scanSerializable(document));
+```
+
+`scanSerializable` returns only values that survive the `page.evaluate`
+boundary. The bundle has no dependencies, never reaches for Node, and never
+includes the readiness audit, so nothing it loads can make a network request
+from inside someone's page. Working example: [examples/scan-url.js](./examples/scan-url.js).
 
 Full generated reference: [docs/rules/](./docs/rules/README.md). The rules don't duplicate
 WCAG tooling; they cover the agent-specific failure modes existing accessibility tools

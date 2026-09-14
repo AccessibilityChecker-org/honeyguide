@@ -8,8 +8,11 @@
  * registry. Both are silent without a check like this one.
  */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 
 const REQUIRED = [
+  'src/index.ts',
   'package.json',
   'README.md',
   'LICENSE',
@@ -35,12 +38,20 @@ const FORBIDDEN = [
   /^scripts\//,
   /^\.github\//,
   /\.test\.(?:js|ts)$/,
-  /^src\/.*\.ts$/,
   /^node_modules\//,
 ];
 
 const output = execFileSync('npm', ['pack', '--dry-run', '--json'], { encoding: 'utf8' });
-const [manifest] = JSON.parse(output);
+
+// `npm pack` runs the prepack lifecycle first, and anything those scripts print
+// lands on the same stream as the JSON. Take the JSON array, not the whole
+// stream.
+const start = output.indexOf('[');
+if (start === -1) {
+  console.error(`npm pack produced no JSON:\n${output}`);
+  process.exit(1);
+}
+const [manifest] = JSON.parse(output.slice(start));
 const files = manifest.files.map((entry) => entry.path);
 
 const missing = REQUIRED.filter((name) => !files.includes(name));
@@ -52,9 +63,31 @@ if (missing.length > 0) {
 if (forbidden.length > 0) {
   console.error(`Package contains files that must not be published:\n  ${forbidden.join('\n  ')}`);
 }
-if (missing.length > 0 || forbidden.length > 0) {
+// Every source map must resolve to something a consumer can actually open,
+// either a packaged file or content embedded in the map itself. A map that
+// points at a file nobody received breaks step-through debugging silently.
+const packaged = new Set(files);
+const danglingMaps = [];
+for (const name of files.filter((file) => file.endsWith('.map'))) {
+  const map = JSON.parse(readFileSync(name, 'utf8'));
+  const embedded = Array.isArray(map.sourcesContent) && map.sourcesContent.some(Boolean);
+  if (embedded) continue;
+  for (const [index, source] of (map.sources ?? []).entries()) {
+    const resolved = posix.normalize(posix.join(posix.dirname(name), source));
+    if (!packaged.has(resolved)) danglingMaps.push(`${name} -> ${source} (index ${index})`);
+  }
+}
+if (danglingMaps.length > 0) {
+  console.error(
+    `Source maps reference files the package does not contain:\n  ${danglingMaps.slice(0, 10).join('\n  ')}`,
+  );
+}
+
+if (missing.length > 0 || forbidden.length > 0 || danglingMaps.length > 0) {
   console.error(`\nActual contents (${files.length} files):\n  ${files.join('\n  ')}`);
   process.exitCode = 1;
 } else {
-  console.log(`Package contents OK: ${files.length} files, ${manifest.size} bytes packed.`);
+  console.log(
+    `Package contents OK: ${files.length} files, ${manifest.size} bytes packed, all source maps resolve.`,
+  );
 }

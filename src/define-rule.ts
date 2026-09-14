@@ -5,7 +5,9 @@
  * A rule's `evaluate` returns true (pass), false (violation) or undefined
  * (needs review). Inside it, `this.data()` attaches structured data to the
  * finding and `this.relatedNodes()` links other elements; both engines supply a
- * compatible `this`. Keep `matches` and `evaluate` dependent only on DOM APIs
+ * compatible `this` and both keep what it records — Honeyguide's core reports
+ * related elements as CSS paths in `node.relatedTargets`, axe keeps them as
+ * element references. Keep `matches` and `evaluate` dependent only on DOM APIs
  * present on the node, so they run unchanged in a browser and in jsdom.
  */
 
@@ -135,13 +137,25 @@ function resolveMessages(messages: Partial<RuleMessages> | undefined, help: stri
   };
 }
 
-/** Fill `{{token}}` placeholders in a message from a rule's structured data. */
-export function formatMessage(template: string, data: RuleData = {}): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => {
+/**
+ * Fill `{{token}}` placeholders in a message from a rule's structured data.
+ *
+ * A rule that failed before recording its data leaves placeholders with nothing
+ * to fill them, and template syntax must not reach a reader. When `fallback` is
+ * given (the rule's own help text, which is a complete sentence saying the same
+ * thing) an unresolved message is replaced by it rather than shipped raw.
+ */
+export function formatMessage(template: string, data: RuleData = {}, fallback = ''): string {
+  const filled = template.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => {
     const value = data[key];
     return value == null ? whole : String(value);
   });
+  if (fallback !== '' && UNFILLED_TOKEN.test(filled)) return fallback;
+  return filled;
 }
+
+/** Deliberately not global: a global regexp carries `lastIndex` between calls. */
+const UNFILLED_TOKEN = /\{\{\w+\}\}/;
 
 function titleize(id: string): string {
   return id.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());

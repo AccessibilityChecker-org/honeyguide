@@ -98,6 +98,11 @@ export function resetResolverCache(): void {
   cachedNodeResolver = undefined;
 }
 
+/** "an unspecified address", not "a unspecified address". */
+function article(word: string): string {
+  return /^[aeiou]/i.test(word) ? 'an' : 'a';
+}
+
 export class UrlPolicy {
   private readonly allowPrivateAddresses: boolean;
   private readonly allowedHosts: readonly string[] | null;
@@ -203,7 +208,8 @@ export class UrlPolicy {
     if (addressClass === 'public' || this.allowPrivateAddresses) return;
     throw new UrlBlockedError(
       'non-public-address',
-      `refusing to fetch ${url.hostname}: it resolves to ${address}, which is a ${addressClass} address`,
+      `refusing to fetch ${url.hostname}: it resolves to ${address}, ` +
+        `which is ${article(addressClass)} ${addressClass} address`,
       { details: { hostname: url.hostname, address, addressClass } },
     );
   }

@@ -8,12 +8,18 @@
 import { HtmlDocument } from '../../html/document.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import {
+  describeStatus,
   describeUcp,
   hasApiSurface,
+  isCatchAllPage,
   isChallengePage,
-  isJsonResponse,
+  isUsefulJsonDocument,
   looksLikeCommerce,
 } from '../support.js';
+
+/** A commerce profile has to describe a service before it counts as one. */
+const UCP_FIELDS = ['ucp', 'services', 'version', 'capabilities'];
+const ACP_FIELDS = ['acp', 'version', 'endpoints', 'capabilities', 'checkout'];
 
 const OFFER_TYPES = /^(?:Offer|AggregateOffer)$/i;
 const PRICING_PAGE_MIN_CHARS = 200;
@@ -25,7 +31,8 @@ function pricingDiscoverable(context: ScanContext): CheckResult {
   }
 
   const { pricing } = context.resources;
-  if (pricing.ok && HtmlDocument.parse(pricing.body).text.length >= PRICING_PAGE_MIN_CHARS) {
+  const pricingIsReal = pricing.ok && !isCatchAllPage(context, pricing);
+  if (pricingIsReal && HtmlDocument.parse(pricing.body).text.length >= PRICING_PAGE_MIN_CHARS) {
     return { status: 'pass', evidence: '/pricing page with real content' };
   }
   if ([...context.jsonLd.types].some((type) => OFFER_TYPES.test(type))) {
@@ -49,10 +56,16 @@ function cartReachable(context: ScanContext): CheckResult {
   }
   const { cartPage } = context.resources;
   if (!cartPage.ok) {
-    return { status: 'fail', evidence: `/cart returned HTTP ${cartPage.status}` };
+    return { status: 'fail', evidence: `/cart returned ${describeStatus(cartPage)}` };
   }
   if (isChallengePage(cartPage.body)) {
     return { status: 'fail', evidence: '/cart answers with a bot-challenge page' };
+  }
+  if (isCatchAllPage(context, cartPage)) {
+    return {
+      status: 'fail',
+      evidence: "/cart returns the site's generic catch-all page, not a cart",
+    };
   }
 
   const length = HtmlDocument.parse(cartPage.body).text.length;
@@ -70,8 +83,10 @@ function commerceProtocol(context: ScanContext): CheckResult {
     return { status: 'na', evidence: 'no commerce surface detected: check not applicable' };
   }
   const { ucp, acp } = context.resources;
-  if (isJsonResponse(ucp)) return { status: 'pass', evidence: describeUcp(ucp) };
-  if (isJsonResponse(acp)) return { status: 'pass', evidence: 'ACP profile present' };
+  if (isUsefulJsonDocument(ucp, UCP_FIELDS)) return { status: 'pass', evidence: describeUcp(ucp) };
+  if (isUsefulJsonDocument(acp, ACP_FIELDS)) {
+    return { status: 'pass', evidence: 'ACP profile present' };
+  }
   return { status: 'fail', evidence: 'commerce site with no UCP/ACP profile' };
 }
 

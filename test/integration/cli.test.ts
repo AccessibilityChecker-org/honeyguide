@@ -54,6 +54,49 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+describe('CLI: --dom is bounded by the flags the banner promised', () => {
+  it('applies --deadline to the DOM phase, not a hidden 30-second budget', async () => {
+    // `runDomScan` built its own budget from constants and never saw `args`,
+    // so `--deadline=2000` was honoured for the audit and ignored for the
+    // phase that followed it. The DOM fetch is the only one that stalls here.
+    // One slow audit request, so most of the deadline is already spent by the
+    // time the DOM phase starts. A DOM phase given a FRESH budget of the same
+    // size would then run for another full deadline.
+    const stalling: typeof fetch = (async (url: string, init: RequestInit) => {
+      const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
+      if (agent.startsWith('Honeyguide-DOM')) {
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            const error = new Error('aborted');
+            error.name = 'AbortError';
+            reject(error);
+          });
+        });
+      }
+      if (url.endsWith('/robots.txt')) {
+        await new Promise((resolve) => setTimeout(resolve, 1_800));
+      }
+      return routedFetch(ROUTES).fetch(url, init);
+    }) as unknown as typeof fetch;
+
+    globalThis.fetch = stalling;
+    const sink = collector();
+    const started = Date.now();
+    const code = await main(
+      [TARGET, '--dom', '--deadline=3000', '--allow-private-addresses', '--no-ua-probes'],
+      { output: sink.output, colour: false },
+    );
+    const elapsed = Date.now() - started;
+
+    assert.equal(code, 0, sink.out.join('\n'));
+    // Bounded by the wall clock the banner printed, not by a second budget of
+    // the same size: the audit spent ~1.9s of the 3s, so the DOM phase gets
+    // what is left, and the whole command stays inside roughly one deadline.
+    assert.ok(elapsed < 4_000, `the DOM phase got its own deadline: took ${elapsed}ms`);
+    assert.match(sink.err.join('\n'), /at most 3s/);
+  });
+});
+
 describe('CLI: end to end', () => {
   it('prints a report and exits 0 when the gate passes', async () => {
     const sink = collector();

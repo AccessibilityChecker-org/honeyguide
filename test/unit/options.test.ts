@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { HoneyguideError } from '../../src/errors.js';
 import { checkReadiness } from '../../src/readiness/index.js';
 import { stubResolver } from '../support/net.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
@@ -47,6 +48,65 @@ describe('options change what the scan does', () => {
     assert.equal(none.coverage.pagesSampled, 1);
   });
 
+  it('degrades gracefully instead of collapsing when the budget is small', async () => {
+    // A spent budget used to skip EVERY remaining check, including the ones
+    // that read only the already-fetched homepage. That made all 37 `na`, and
+    // a report in which nothing is measurable scored a healthy site 0 and
+    // called it "not agent-ready" — the exact verdict `na` exists to prevent.
+    const full = await scanRoutes('https://store.example', GOOD_ROUTES, { uaProbes: false });
+    const tight = await scanRoutes('https://store.example', GOOD_ROUTES, {
+      maxRequests: 25,
+      uaProbes: false,
+    });
+
+    assert.ok(tight.coverage.unmeasured > 0, 'a spent budget must leave some checks unmeasured');
+    assert.ok(
+      tight.coverage.unmeasured < tight.coverage.checks,
+      'checks that need no further request must still be measured',
+    );
+    assert.ok(
+      tight.score > full.score - 15,
+      `a tight budget must not invent failures: ${tight.score} vs ${full.score}`,
+    );
+    assert.notEqual(tight.tier, 'not-ready');
+  });
+
+  it('never turns a refused request into a site failure', async () => {
+    // A refusal comes back as a FAILED RESPONSE rather than an exception, so a
+    // check reading it cannot tell "this site publishes no llms.txt" from "we
+    // never asked" — and would report the site as broken for the scanner's own
+    // frugality.
+    //
+    // The budget is small enough to starve many checks and large enough that
+    // the scan is still scorable: below two thirds of the applicable weight,
+    // `checkReadiness` refuses to report a number at all, which the test below
+    // covers.
+    const report = await scanRoutes('https://store.example', GOOD_ROUTES, {
+      maxRequests: 12,
+      uaProbes: false,
+    });
+    assert.equal(report.coverage.requestsMade, 12);
+    assert.ok(report.coverage.unmeasured > 0, 'a 12-request budget should starve some checks');
+
+    const measured = report.checks.filter((check) => check.status !== 'na');
+    assert.ok(measured.length > 0, 'the homepage was fetched, so it must still be measurable');
+    for (const check of measured) {
+      assert.notEqual(check.unmeasured, true);
+    }
+
+    // The full-budget scan is the control: no check may go from pass to fail
+    // just because the scan stopped asking.
+    const full = await scanRoutes('https://store.example', GOOD_ROUTES, { uaProbes: false });
+    const fullById = new Map(full.checks.map((check) => [check.id, check.status]));
+    for (const check of measured) {
+      assert.equal(
+        check.status,
+        fullById.get(check.id),
+        `${check.id} changed verdict because requests were refused`,
+      );
+    }
+  });
+
   it('maxRequests stops the scan and marks the rest unmeasured', async () => {
     const report = await scanRoutes('https://store.example', GOOD_ROUTES, {
       maxRequests: 6,
@@ -70,12 +130,121 @@ describe('options change what the scan does', () => {
     );
   });
 
-  it('maxTotalBytes bounds what the scan reads', async () => {
-    const report = await scanRoutes('https://store.example', GOOD_ROUTES, {
-      maxTotalBytes: 70_000,
+  it('maxTotalBytes bounds what the scan reads, at a limit the scan reaches', async () => {
+    // A cap the workload never approaches proves nothing, so every page is big
+    // enough that the budget is genuinely spent part-way through the scan.
+    const limit = 65_536;
+    const page = (label: string): string =>
+      `<html lang="en"><head><title>${label}</title></head><body><main><h1>${label}</h1>` +
+      `<p>${'Real server-rendered copy. '.repeat(400)}</p></main></body></html>`;
+    const routes = {
+      ...GOOD_ROUTES,
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [page('Home')] },
+      '/about': { headers: { 'content-type': 'text/html' }, chunks: [page('About')] },
+      '/contact': { headers: { 'content-type': 'text/html' }, chunks: [page('Contact')] },
+    };
+    const report = await scanRoutes('https://store.example', routes, {
+      maxTotalBytes: limit,
       uaProbes: false,
     });
-    assert.ok(report.coverage.bytesRead <= 70_000, `read ${report.coverage.bytesRead}`);
+
+    assert.ok(report.coverage.bytesRead <= limit, `read ${report.coverage.bytesRead} of ${limit}`);
+    assert.ok(
+      report.coverage.bytesRead >= limit * 0.5,
+      `the scan never approached the cap (${report.coverage.bytesRead}), so this proves nothing`,
+    );
+    assert.ok(report.coverage.unmeasured > 0, 'a spent byte budget should leave checks unmeasured');
+  });
+
+  it('never grades a body the byte budget cut short', async () => {
+    // Reserving the per-response CAP is what makes the budget safe under
+    // concurrency, and it means a request can be granted less than it asked
+    // for. Such a read came back `ok: true` with a short or empty body and no
+    // failure, so checks graded a fragment as the site's content: a site whose
+    // robots.txt declares its sitemap was reported as not declaring it.
+    const page = (label: string): string =>
+      `<html lang="en"><head><title>${label}</title></head><body><main><h1>${label}</h1>` +
+      `<p>${'Real server-rendered copy. '.repeat(300)}</p></main></body></html>`;
+    const routes = {
+      ...GOOD_ROUTES,
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [page('Home')] },
+      '/about': { headers: { 'content-type': 'text/html' }, chunks: [page('About')] },
+      '/contact': { headers: { 'content-type': 'text/html' }, chunks: [page('Contact')] },
+      '/privacy': { headers: { 'content-type': 'text/html' }, chunks: [page('Privacy')] },
+    };
+    const full = await scanRoutes('https://store.example', routes, { uaProbes: false });
+    const starved = await scanRoutes('https://store.example', routes, {
+      maxTotalBytes: 131_072,
+      uaProbes: false,
+    });
+
+    const fullById = new Map(full.checks.map((check) => [check.id, check.status]));
+    for (const check of starved.checks) {
+      if (check.status === 'na') continue;
+      assert.equal(
+        check.status,
+        fullById.get(check.id),
+        `${check.id} changed verdict because its body was cut short: ${check.evidence}`,
+      );
+    }
+  });
+
+  it('leaves an explicitly-set per-response cap alone when the budget can cover it', async () => {
+    // Clamping to total/concurrent unconditionally truncated pages that fit
+    // comfortably: 4 MiB total with a 2 MiB cap became a 699 KiB cap, and a
+    // 1 MiB homepage that used to be read whole came back in part.
+    const big = `<html lang="en"><head><title>Big</title><meta name="description" content="x">
+      </head><body><main><h1>Big</h1><p>${'Real copy. '.repeat(98_000)}</p></main></body></html>`;
+    const routes = {
+      ...GOOD_ROUTES,
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [big] },
+    };
+    assert.ok(big.length > 1_000_000, `fixture is only ${big.length} bytes`);
+
+    const explicit = await scanRoutes('https://big.example', routes, {
+      maxTotalBytes: 4 * 1024 * 1024,
+      maxResponseBytes: 2 * 1024 * 1024,
+      uaProbes: false,
+    });
+    const defaults = await scanRoutes('https://big.example', routes, { uaProbes: false });
+
+    assert.equal(explicit.score, defaults.score);
+    assert.equal(explicit.coverage.unmeasured, 0);
+    assert.ok(
+      !explicit.warnings.some((warning) => warning.includes('read only in part')),
+      `the homepage fits in the cap the caller set: ${JSON.stringify(explicit.warnings)}`,
+    );
+  });
+
+  it('lowers the per-response cap to a share the total budget can honour', async () => {
+    // A response reserves its CAP before reading. With maxTotalBytes below
+    // maxConcurrent * maxResponseBytes the first request claimed everything
+    // and the rest were refused, so a small budget spent almost none of itself
+    // and measured almost nothing.
+    const fat = `<html lang="en"><head><title>Fat</title></head><body><main><h1>Fat</h1><p>${'x'.repeat(200_000)}</p></main></body></html>`;
+    const routes = {
+      ...GOOD_ROUTES,
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [fat] },
+    };
+    const limit = 65_536;
+    const report = await scanRoutes('https://store.example', routes, {
+      maxTotalBytes: limit,
+      uaProbes: false,
+    });
+
+    assert.ok(report.coverage.bytesRead <= limit, `read ${report.coverage.bytesRead} of ${limit}`);
+    // The point of the clamp: with a 2 MiB cap against a 64 KiB budget, the
+    // homepage claimed the lot and every later request was refused. Lowering
+    // the cap lets the whole scan run inside the same budget.
+    assert.ok(report.coverage.requestsMade > 20, `only ${report.coverage.requestsMade} requests`);
+    assert.ok(
+      report.coverage.unmeasured < report.coverage.checks / 4,
+      `${report.coverage.unmeasured} of ${report.coverage.checks} checks could not be measured`,
+    );
+    assert.ok(
+      report.warnings.some((warning) => warning.includes('read only in part')),
+      `a truncated homepage must say so: ${JSON.stringify(report.warnings)}`,
+    );
   });
 
   it('maxResponseBytes truncates a single response', async () => {
@@ -156,7 +325,7 @@ describe('options change what the scan does', () => {
     );
   });
 
-  it('signal cancels the scan', async () => {
+  it('signal cancels a scan that has not started yet', async () => {
     const controller = new AbortController();
     controller.abort();
     await assert.rejects(
@@ -169,6 +338,47 @@ describe('options change what the scan does', () => {
         }),
       /could not reach|cancelled|will not scan/,
     );
+  });
+
+  it('signal cancels a scan that is already under way', async () => {
+    // Aborting before the first request only proves the entry check. The
+    // interesting case is a signal that fires while requests are in flight.
+    const controller = new AbortController();
+    let requestsSeen = 0;
+    const { fetch: routed } = routedFetch(GOOD_ROUTES);
+    const slowFetch = (async (url: string, init: RequestInit) => {
+      requestsSeen += 1;
+      if (requestsSeen === 2) controller.abort();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return routed(url, init);
+    }) as unknown as typeof fetch;
+
+    const started = Date.now();
+    // Either outcome is honest: a rejection naming the abort, or a report that
+    // says work was cut short. A complete-looking report is not.
+    const outcome = await checkReadiness('https://store.example', {
+      fetch: slowFetch,
+      resolveDns: stubResolver({}),
+      signal: controller.signal,
+      uaProbes: false,
+    }).then(
+      (report) => ({ kind: 'report' as const, report }),
+      (error: unknown) => ({ kind: 'error' as const, error }),
+    );
+
+    if (outcome.kind === 'error') {
+      assert.ok(outcome.error instanceof HoneyguideError, 'a cancelled scan threw a foreign error');
+      assert.match(String(outcome.error), /abort|budget|measured nothing/i);
+    } else {
+      assert.ok(
+        outcome.report.coverage.unmeasured > 0 || outcome.report.warnings.length > 0,
+        'a cancelled scan reported no unmeasured checks and no warnings',
+      );
+    }
+
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 5_000, `a cancelled scan took ${elapsed}ms`);
+    assert.ok(requestsSeen >= 2, 'the abort should have happened mid-flight');
   });
 
   it('timeoutMs is applied per request', async () => {
@@ -192,6 +402,9 @@ describe('options change what the scan does', () => {
         }),
       /could not reach/,
     );
-    assert.ok(Date.now() - started < 5_000, 'a short timeout must actually cut the request short');
+    // A 5-second allowance on a 120ms timeout accepts a fortyfold regression.
+    // One retry plus scheduling slack is the honest budget here.
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 1_200, `a 120ms timeout took ${elapsed}ms`);
   });
 });

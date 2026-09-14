@@ -25,6 +25,7 @@
  */
 
 import {
+  BudgetExceededError,
   InvalidArgumentError,
   TargetUnreachableError,
   UrlBlockedError,
@@ -32,6 +33,7 @@ import {
 } from '../errors.js';
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
+import { createPinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
 import type { DnsResolver } from '../net/url-policy.js';
 import type { JsonRecord } from '../validate.js';
@@ -42,9 +44,10 @@ import {
   assertNonEmptyString,
   assertNumberInRange,
   assertStringArray,
+  isRecord,
   optionsObject,
 } from '../validate.js';
-import { DEFAULT_USER_AGENT, buildContext } from './context.js';
+import { DEFAULT_USER_AGENT, buildContext, noteDisabledProbes } from './context.js';
 import { commerceChecks } from './checks/commerce.js';
 import { contentChecks } from './checks/content.js';
 import { discoveryChecks } from './checks/discovery.js';
@@ -67,6 +70,7 @@ import type {
   GuidanceEntry,
   Impact,
   ProfileScore,
+  PageProbeResult,
   ReadinessCheck,
   ReadinessReport,
   ReportBuckets,
@@ -265,6 +269,15 @@ export interface ReadinessOptions {
   resolveDns?: (hostname: string) => Promise<readonly string[]>;
   /** Refuse to run without DNS-based address checks. Default true. */
   requireDns?: boolean;
+  /**
+   * Connect to the address the policy validated, closing the gap between the
+   * check and the connection.
+   *
+   * Node only, and slower than the platform fetch, so it is opt-in: turn it on
+   * when the scanner accepts URLs from someone other than its operator.
+   * Ignored when you supply your own `fetch`.
+   */
+  pinResolvedAddress?: boolean;
   /** User-Agent for the scanner's own requests. */
   userAgent?: string;
   /**
@@ -296,6 +309,7 @@ const KNOWN_OPTIONS = [
   'allowedHosts',
   'resolveDns',
   'requireDns',
+  'pinResolvedAddress',
   'userAgent',
   'probePage',
 ] as const;
@@ -311,12 +325,35 @@ const LIMITS = {
   interiorPageLimit: { fallback: 4, min: 0, max: 20 },
 } as const satisfies Record<string, NumberBounds>;
 
+/**
+ * The largest per-response cap the total budget can actually honour.
+ *
+ * A response reserves its CAP before reading, which is what makes the budget
+ * safe when several reads are in flight. It also means that with
+ * `maxTotalBytes` below `maxConcurrent * maxResponseBytes`, the first request
+ * claims everything and the rest are granted less than they asked for — which
+ * is a refusal rather than a silently short body, so a small total budget
+ * refused nearly every request while leaving most of itself unspent.
+ *
+ * Lowering the cap to a share the budget can honour spends it instead — but
+ * only when the total budget genuinely cannot cover one full response.
+ * Clamping to `total / concurrent` unconditionally truncated pages that fit
+ * comfortably: 4 MiB total with a 2 MiB cap became a 699 KiB cap, and a 1 MiB
+ * homepage that used to be read whole came back in part.
+ */
+function affordableResponseCap(requested: number, totalBytes: number, concurrent: number): number {
+  if (requested <= totalBytes) return requested;
+  const share = Math.floor(totalBytes / concurrent);
+  return Math.max(1, Math.min(requested, share));
+}
+
 interface ValidatedOptions {
   readonly resolved: ResolvedReadinessOptions;
   readonly fetchImpl: typeof fetch;
   readonly policy: UrlPolicy;
   readonly signal: AbortSignal | undefined;
   readonly userAgent: string;
+  readonly pinResolvedAddress: boolean;
 }
 
 function readBoolean(options: JsonRecord, key: string, fallback: boolean): boolean {
@@ -389,6 +426,12 @@ function validateOptions(input: unknown): ValidatedOptions {
     assertNonEmptyString(userAgent, 'checkReadiness(options).userAgent');
   }
 
+  // Read once each: the response cap is derived from these two, and reading
+  // them twice in the same expression is how a later change to one gets missed.
+  const totalBytes = readNumber(options, 'maxTotalBytes', LIMITS.maxTotalBytes);
+  const concurrent = readNumber(options, 'maxConcurrent', LIMITS.maxConcurrent);
+  const responseBytes = readNumber(options, 'maxResponseBytes', LIMITS.maxResponseBytes);
+
   const signal = options['signal'];
   if (signal !== undefined && !(signal instanceof AbortSignal)) {
     throw new InvalidArgumentError('checkReadiness(options).signal must be an AbortSignal');
@@ -399,6 +442,10 @@ function validateOptions(input: unknown): ValidatedOptions {
     policy: buildPolicy(options),
     signal,
     userAgent: userAgent ?? DEFAULT_USER_AGENT,
+    // A caller-supplied fetch is theirs to control; pinning replaces the
+    // transport, so the two options would contradict each other.
+    pinResolvedAddress:
+      options['fetch'] === undefined && readBoolean(options, 'pinResolvedAddress', false),
     resolved: {
       probe: readBoolean(options, 'probe', false),
       probeAllowCrossOrigin: readBoolean(options, 'probeAllowCrossOrigin', false),
@@ -407,10 +454,10 @@ function validateOptions(input: unknown): ValidatedOptions {
       uaProbes: readBoolean(options, 'uaProbes', true),
       timeoutMs: readNumber(options, 'timeoutMs', LIMITS.timeoutMs),
       deadlineMs: readNumber(options, 'deadlineMs', LIMITS.deadlineMs),
-      maxTotalBytes: readNumber(options, 'maxTotalBytes', LIMITS.maxTotalBytes),
+      maxTotalBytes: totalBytes,
       maxRequests: readNumber(options, 'maxRequests', LIMITS.maxRequests),
-      maxConcurrent: readNumber(options, 'maxConcurrent', LIMITS.maxConcurrent),
-      maxResponseBytes: readNumber(options, 'maxResponseBytes', LIMITS.maxResponseBytes),
+      maxConcurrent: concurrent,
+      maxResponseBytes: affordableResponseCap(responseBytes, totalBytes, concurrent),
       interiorPageLimit: readNumber(options, 'interiorPageLimit', LIMITS.interiorPageLimit),
       probePage: (probePage ?? null) as ResolvedReadinessOptions['probePage'],
     },
@@ -446,8 +493,10 @@ export async function checkReadiness(
   site: string,
   options?: ReadinessOptions,
 ): Promise<ReadinessReport> {
-  const { resolved, fetchImpl, policy, signal, userAgent } = validateOptions(options);
+  const { resolved, fetchImpl, policy, signal, userAgent, pinResolvedAddress } =
+    validateOptions(options);
   const origin = normalizeSite(site);
+  const transport = pinResolvedAddress ? await createPinnedFetch({ policy }) : fetchImpl;
 
   const budget = new ScanBudget({
     deadlineMs: resolved.deadlineMs,
@@ -456,7 +505,7 @@ export async function checkReadiness(
     ...(signal === undefined ? {} : { signal }),
   });
   const http = new HttpClient({
-    fetchImpl,
+    fetchImpl: transport,
     policy,
     budget,
     userAgent,
@@ -472,6 +521,10 @@ export async function checkReadiness(
   await runProbes(context);
 
   noteExhaustedBudget(context);
+  noteRefusedRequests(context);
+  noteDisabledProbes(context);
+  assertSomethingMeasured(context, checks);
+  assertEnoughMeasured(context, checks);
 
   const emerging = collectEmerging(context);
   const buckets = scoreBuckets(checks, emerging);
@@ -506,6 +559,84 @@ export async function checkReadiness(
 }
 
 /**
+ * A scan in which no check ran at all is not a scan result either.
+ *
+ * `summariseBucket` excludes `na` checks from its denominator, which is right
+ * until EVERY check is `na`: then nothing is available, nothing is earned, and
+ * the report says `score: 0, tier: 'not-ready'` — a confident verdict about a
+ * site that was never measured. That is exactly the failure the `na` status
+ * exists to prevent, so say what actually happened instead.
+ *
+ * A backstop, not a normal path: a homepage that never answered is rejected
+ * earlier by `assertReachable`, and one that did leaves the checks that read
+ * only it measurable however small the budget. This catches the case where
+ * some future change breaks that.
+ */
+function assertSomethingMeasured(context: ScanContext, checks: readonly ReadinessCheck[]): void {
+  if (checks.some((check) => check.status !== 'na')) return;
+  const reason = context.budget.exhaustionReason ?? 'no check could be completed';
+  throw new BudgetExceededError(
+    `scanned ${context.origin} but measured nothing: ${reason}. ` +
+      'Raise maxRequests/deadlineMs, or scan again.',
+    { details: { origin: context.origin, checks: checks.length } },
+  );
+}
+
+/**
+ * The share of the weight that has to be measured before a score means anything.
+ *
+ * Not a round number for its own sake: below this, the surviving checks are a
+ * small and arbitrary sample being rescaled to a full 100, and the arithmetic
+ * reliably produces a HIGHER score than a complete scan of the same site. A
+ * site that answered one request of forty-three reported `91.8, agent-ready`.
+ * Two thirds leaves room for the ordinary partial scan — a spent request
+ * budget costs a handful of checks and still scores honestly — while refusing
+ * to put a number on a scan that mostly did not happen.
+ */
+const MIN_MEASURED_WEIGHT = 2 / 3;
+
+/**
+ * A scan too partial to score is not a scan result.
+ *
+ * `assertSomethingMeasured` catches the all-or-nothing case. This catches the
+ * one that actually happened: enough checks ran to produce a number, and the
+ * number was better than the truth because everything that failed to run was
+ * quietly dropped from the denominator.
+ */
+function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCheck[]): void {
+  const applicable = checks.filter((check) => !isInapplicable(check));
+  const total = applicable.reduce((sum, check) => sum + check.weight, 0);
+  const measured = applicable
+    .filter((check) => check.unmeasured !== true)
+    .reduce((sum, check) => sum + check.weight, 0);
+  if (total === 0 || measured / total >= MIN_MEASURED_WEIGHT) return;
+
+  const percent = Math.round((measured / total) * 100);
+  const shortfall =
+    `scanned ${context.origin} but measured only ${percent}% of the applicable checks by weight` +
+    ': a score from what is left would not describe the site.';
+  const details = { origin: context.origin, measuredWeight: measured, applicableWeight: total };
+
+  // The class and the advice have to match what actually went wrong.
+  // Throwing `BudgetExceededError` with "raise maxRequests" for an origin that
+  // stopped answering sends a caller to enlarge a budget that was never spent,
+  // and a caller that retries on that error loops forever. `assertReachable`,
+  // twenty lines above, separates the same three causes carefully.
+  const spent = context.budget.exhaustionReason;
+  if (spent !== null) {
+    throw new BudgetExceededError(
+      `${shortfall} ${spent}. Raise maxRequests/deadlineMs/maxTotalBytes, or scan again.`,
+      { details },
+    );
+  }
+  throw new TargetUnreachableError(
+    `${shortfall} Too many requests to ${context.origin} went unanswered. ` +
+      'Check the domain, or scan again when it is responding.',
+    { details },
+  );
+}
+
+/**
  * A homepage that cannot be fetched at all is not a scan result. Auditing a
  * site we never reached would only produce noise that reads like findings.
  *
@@ -516,6 +647,19 @@ function assertReachable(context: ScanContext): void {
   if (context.home.status !== 0) return;
   const failure = context.home.failure;
   const reason = failure?.message ?? 'network error';
+
+  if (failure?.kind === 'budget') {
+    // Not the site's fault and not a network problem: the scan's own byte or
+    // request budget could not cover the homepage. Saying "check the domain"
+    // sends the caller to look in the wrong place. A backstop: the homepage is
+    // the first request, and `affordableResponseCap` keeps its cap inside what
+    // the budget can grant, so this should not be reachable.
+    throw new BudgetExceededError(
+      `could not read the homepage of ${context.origin} within the scan budget (${reason}). ` +
+        'Raise maxTotalBytes/maxResponseBytes, or scan again.',
+      { details: { origin: context.origin } },
+    );
+  }
 
   if (failure?.kind === 'blocked') {
     // A refusal is not a broken site, so it must not read like one.
@@ -557,15 +701,22 @@ async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
  * A check that cannot run is `na` AND `unmeasured`, never `fail`. A spent
  * deadline is a fact about the scan, not a finding about the site, and
  * reporting it as a failure was how an outage turned into a bad score.
+ *
+ * A spent budget does NOT mean nothing can be measured. The homepage is already
+ * fetched and parsed, and the checks that read only it — lang, title, headings,
+ * metadata, rendered text — cost nothing more. Skipping those too made every
+ * check `na`, and a report in which nothing is measurable scores 0 and reads
+ * "not agent-ready": the exact verdict `na` exists to avoid. So the check runs,
+ * and is marked unmeasured only if it actually asked for a request that the
+ * budget turned away. Refusals return a failed response rather than throwing,
+ * which is why this counts them instead of catching them.
  */
 async function runOneCheck(
   context: ScanContext,
   definition: CheckDefinition,
 ): Promise<ReadinessCheck> {
-  const exhausted = context.budget.exhaustionReason;
-  if (exhausted !== null) {
-    return buildCheck(definition, { status: 'na', evidence: `not measured: ${exhausted}` }, true);
-  }
+  const refusalsBefore = context.budget.refusals;
+  context.access.reset();
 
   let result: CheckResult;
   try {
@@ -575,8 +726,18 @@ async function runOneCheck(
     }
     result = raw;
   } catch (error) {
-    const reason = context.budget.exhaustionReason ?? errorMessage(error);
+    // One warning for a spent budget is enough: `noteExhaustedBudget` adds it.
+    const exhausted = context.budget.exhaustionReason;
+    if (exhausted !== null) {
+      return buildCheck(definition, { status: 'na', evidence: `not measured: ${exhausted}` }, true);
+    }
+    const reason = errorMessage(error);
     context.warnings.push(`${definition.id} could not be measured: ${reason}`);
+    return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
+  }
+
+  if (context.access.touched() || context.budget.refusals > refusalsBefore) {
+    const reason = context.budget.exhaustionReason ?? 'a request this check needed was not sent';
     return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
   }
   return buildCheck(definition, result, false);
@@ -601,7 +762,7 @@ function buildCheck(
     status: result.status,
     evidence: result.evidence,
     ...(unmeasured ? { unmeasured: true } : {}),
-    ...advice(definition, result.status, guidance),
+    ...advice(definition, result, guidance),
   };
 }
 
@@ -614,13 +775,15 @@ function buildCheck(
  */
 function advice(
   definition: CheckDefinition,
-  status: CheckStatus,
+  result: CheckResult,
   guidance: GuidanceEntry | undefined,
 ): Partial<Pick<ReadinessCheck, 'problem' | 'remediation' | 'guidance'>> {
+  const { status } = result;
   if (status === 'pass') return {};
   const openWork = status === 'fail' || status === 'partial';
+  const heading = openWork ? (result.problem ?? problemFor(status, guidance)) : undefined;
   return {
-    ...(openWork && guidance !== undefined ? { problem: problemFor(status, guidance) } : {}),
+    ...(heading === undefined ? {} : { problem: heading }),
     remediation: definition.remediation,
     ...(guidance === undefined ? {} : { guidance: fixSteps(guidance) }),
   };
@@ -631,7 +794,8 @@ function advice(
  * site with no robots.txt evidences "default-allow, but policy is undeclared"
  * and must not be headlined "robots.txt tells AI crawlers to stay out".
  */
-function problemFor(status: CheckStatus, guidance: GuidanceEntry): string {
+function problemFor(status: CheckStatus, guidance: GuidanceEntry | undefined): string | undefined {
+  if (guidance === undefined) return undefined;
   if (status === 'partial' && guidance.partialProblem !== undefined) {
     return guidance.partialProblem;
   }
@@ -662,13 +826,47 @@ async function runProbes(context: ScanContext): Promise<void> {
   const hook = context.options.probePage;
   if (hook === null) return;
   try {
-    context.pageProbe = (await hook(context.origin)) ?? null;
+    context.pageProbe = asPageProbe(await hook(context.origin), context.warnings);
   } catch (error) {
     // A caller's browser failing is not a scan failure: fall back to the
     // fetch-only view, which then says it cannot see runtime registrations.
     context.warnings.push(`the supplied probePage hook failed: ${errorMessage(error)}`);
     context.pageProbe = null;
   }
+}
+
+/**
+ * What a caller's browser hook returned, checked before it is trusted.
+ *
+ * The value was stored unexamined under a field typed `PageProbeResult | null`.
+ * Anything truthy then silenced the WebMCP blind-spot sentence — "tools
+ * registered by JavaScript at runtime are not visible to a fetch-based scan" —
+ * which is the one thing that stops a partial answer reading as a complete
+ * one. A wrong `tools` type threw inside the detector instead, and the whole
+ * WebMCP signal was dropped, including tools genuinely found in the markup.
+ *
+ * A malformed result is treated as no result, and said out loud.
+ */
+function asPageProbe(value: unknown, warnings: string[]): PageProbeResult | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) {
+    warnings.push('the supplied probePage hook did not return an object: ignoring it');
+    return null;
+  }
+  const tools = value['tools'];
+  if (tools === undefined) return { tools: [] };
+  if (!Array.isArray(tools)) {
+    warnings.push('the supplied probePage hook returned a non-array `tools`: ignoring it');
+    return null;
+  }
+  return { tools: tools.filter(isRecord).map(toProbedTool) };
+}
+
+function toProbedTool(tool: Record<string, unknown>): { name?: string; description?: string } {
+  return {
+    ...(typeof tool['name'] === 'string' ? { name: tool['name'] } : {}),
+    ...(typeof tool['description'] === 'string' ? { description: tool['description'] } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -687,28 +885,82 @@ function noteExhaustedBudget(context: ScanContext): void {
   );
 }
 
+/**
+ * A scan that declined to send requests has to say so, even when the budget is
+ * intact: an origin the circuit breaker abandoned, or a destination the URL
+ * policy refused, leaves checks unmeasured for reasons `noteExhaustedBudget`
+ * never mentions.
+ */
+function noteRefusedRequests(context: ScanContext): void {
+  if (context.budget.refusals === 0) return;
+  if (context.budget.exhaustionReason !== null) return;
+  context.warnings.push(
+    `${context.budget.refusals} request(s) were not sent (an unreachable origin, ` +
+      'or a destination the URL policy refused): the checks that needed them are unmeasured',
+  );
+}
+
 function creditFor(check: ReadinessCheck): number {
   if (check.status === 'pass') return check.weight;
   if (check.status === 'partial') return check.weight / 2;
   return 0;
 }
 
+/**
+ * A check that did not apply. NOT the same as one that was not measured.
+ *
+ * Both are reported `na`, and rescaling the bucket over "everything that is
+ * not `na`" treated them identically — so a scan that answered one request and
+ * then died rescaled four surviving checks to a perfect 25/25 extended bucket
+ * and reported `score: 91.8, tier: agent-ready`, where the same homepage fully
+ * measured scored 69.8. Coverage falling made the score go UP.
+ *
+ * Inapplicable checks are excluded, which is the documented intent: a site
+ * with no API is not worse for having no OpenAPI document. Unmeasured checks
+ * are counted separately and guarded by `assertEnoughMeasured`.
+ */
+function isInapplicable(check: ReadinessCheck): boolean {
+  return check.status === 'na' && check.unmeasured !== true;
+}
+
+/**
+ * Score one bucket. An unmeasured check counts as zero, and stays in the
+ * denominator.
+ *
+ * Excluding it instead — which is what "everything that is not `na`" did —
+ * rescaled the surviving checks to the full point total, so dropping a check
+ * the honest scan FAILS raised the score. That is not an edge case at the
+ * bottom of the budget range: one unmeasured core check out of fifteen took a
+ * site from 83.2 "Operable with friction" to 85.9 "Agent-ready", on 92% of the
+ * weight measured. Bounding it with a floor left the whole range above the
+ * floor still wrong.
+ *
+ * Keeping it at zero makes the score a LOWER BOUND: a partial scan can never
+ * read higher than the same site fully measured, and `coverage.unmeasured`
+ * plus the bucket's own `unmeasured` say how much room is unaccounted for.
+ * `assertEnoughMeasured` stops that bound from being uselessly loose.
+ */
 function summariseBucket(
   checks: readonly ReadinessCheck[],
   bucket: CheckBucket,
   points: number,
 ): BucketSummary {
   const inBucket = checks.filter((check) => check.bucket === bucket);
-  const applicable = inBucket.filter((check) => check.status !== 'na');
-  const available = applicable.reduce((total, check) => total + check.weight, 0);
-  const earned = applicable.reduce((total, check) => total + creditFor(check), 0);
+  const counted = inBucket.filter((check) => !isInapplicable(check));
+  const available = counted.reduce((total, check) => total + check.weight, 0);
+  const earned = counted.reduce((total, check) => total + creditFor(check), 0);
+  const unmeasured = counted.filter((check) => check.unmeasured === true).length;
 
   return {
     earned: available === 0 ? 0 : roundToTenth((earned / available) * points),
     available: points,
-    passing: applicable.filter((check) => check.status === 'pass').length,
-    total: applicable.length,
-    ...(bucket === 'extended' ? { notApplicable: inBucket.length - applicable.length } : {}),
+    passing: counted.filter((check) => check.status === 'pass').length,
+    total: counted.length - unmeasured,
+    ...(unmeasured === 0 ? {} : { unmeasured }),
+    // Attached to both buckets now: an inapplicable CORE check (which
+    // `--no-ua-probes` produces) vanished from `total` with no field in the
+    // report accounting for it.
+    notApplicable: inBucket.filter((check) => isInapplicable(check)).length,
   };
 }
 
@@ -747,11 +999,15 @@ function applyTier(
 
   const statusOf = (id: string): CheckStatus | undefined =>
     checks.find((check) => check.id === id)?.status;
-  const uaStatus = statusOf('agent-ua-reachability');
   const renderStatus = statusOf('server-rendered-content');
+  // Every clause must be MEASURED and passing. `agent-ua-reachability` is `na`
+  // when `--no-ua-probes` turned it off, and accepting that let the flag
+  // promote the tier of a site whose WAF blocks every AI crawler, while
+  // attaching a note asserting "agents can use it today" about the one thing
+  // the scan declined to look at.
   const readable =
     statusOf('http-accessibility') === 'pass' &&
-    (uaStatus === 'pass' || uaStatus === 'na') &&
+    statusOf('agent-ua-reachability') === 'pass' &&
     statusOf('redirect-hygiene') === 'pass' &&
     (renderStatus === 'pass' || renderStatus === 'partial');
 
@@ -764,21 +1020,34 @@ function applyTier(
   };
 }
 
+/**
+ * Per-audience sub-scores, on the same terms as the buckets.
+ *
+ * An unmeasured check counts as zero and stays in the denominator, for the
+ * reason given on `summariseBucket`: excluding it let a profile read 76 where
+ * the fully-measured scan said 68, and `ProfileScore` has no field that could
+ * have disclosed it.
+ */
 function computeProfiles(
   checks: readonly ReadinessCheck[],
 ): Readonly<Record<AudienceKey, ProfileScore>> {
   const byId = new Map(checks.map((check) => [check.id, check]));
   const entries = (Object.keys(PROFILES) as AudienceKey[]).map((audience) => {
-    const applicable = PROFILES[audience]
+    const counted = PROFILES[audience]
       .map((id) => byId.get(id))
-      .filter((check): check is ReadinessCheck => check !== undefined && check.status !== 'na');
-    if (applicable.length === 0) return [audience, { score: null, applicable: 0 }] as const;
+      .filter((check): check is ReadinessCheck => check !== undefined && !isInapplicable(check));
+    if (counted.length === 0) return [audience, { score: null, applicable: 0 }] as const;
 
-    const weight = applicable.reduce((total, check) => total + check.weight, 0);
-    const earned = applicable.reduce((total, check) => total + creditFor(check), 0);
+    const weight = counted.reduce((total, check) => total + check.weight, 0);
+    const earned = counted.reduce((total, check) => total + creditFor(check), 0);
+    const unmeasured = counted.filter((check) => check.unmeasured === true).length;
     return [
       audience,
-      { score: Math.round((earned / weight) * 100), applicable: applicable.length },
+      {
+        score: Math.round((earned / weight) * 100),
+        applicable: counted.length - unmeasured,
+        ...(unmeasured === 0 ? {} : { unmeasured }),
+      },
     ] as const;
   });
   return Object.fromEntries(entries) as Readonly<Record<AudienceKey, ProfileScore>>;

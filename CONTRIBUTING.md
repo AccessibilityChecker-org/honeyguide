@@ -48,6 +48,7 @@ rule, the axe check, the extended metadata, and the docs are generated from it.
 npm ci
 npm run check     # typecheck, lint, format check, tests. Run this before opening a PR.
 npm test          # node:test + jsdom + real axe-core
+npm run sweeps    # the class-of-defect sweeps alone; what they cover is in docs/testing.md
 npm run build     # compile src/ to dist/
 npm run docs      # regenerate docs/rules/ from the registry
 npm run lint:fix  # fix what the linter can fix

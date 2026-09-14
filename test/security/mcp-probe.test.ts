@@ -268,15 +268,87 @@ describe('MCP probe: quality grading', () => {
     assert.ok(report.buckets.emerging.signals.some((signal) => signal.id === 'mcp-quality'));
   });
 
-  it('stays score-neutral: probing must not move the number', async () => {
-    const routes: Routes = { ...GOOD_ROUTES, '/api/mcp': mcpServer({ tools: GOOD_TOOLS }) };
+  it('counts a one-word tool name as consistent with either convention', async () => {
+    // `search` is valid snake_case AND valid camelCase. Counting it only as
+    // snake_case reported a perfectly consistent camelCase server as "mixed"
+    // the moment one of its tools had a one-word name.
+    const schema = {
+      type: 'object',
+      properties: { query: { type: 'string' } },
+      required: ['query'],
+    };
+    const describe = (name: string): ToolDefinition => ({
+      name,
+      description: `Do the ${name} operation against the store catalogue, fully.`,
+      inputSchema: schema,
+    });
+
+    const cases: [string, string[]][] = [
+      ['camelCase throughout', ['getUser', 'createOrder', 'listInvoices']],
+      ['camelCase with one word', ['search', 'getUser', 'createOrder']],
+      ['snake_case with one word', ['get_user', 'create_order', 'search']],
+      // A server that uses one of these throughout is consistent; saying
+      // "mixed" about a set with no mixing in it is simply wrong.
+      ['PascalCase throughout', ['GetUser', 'CreateOrder', 'ListInvoices']],
+      ['kebab-case throughout', ['get-user', 'create-order', 'list-invoices']],
+    ];
+    for (const [label, names] of cases) {
+      const report = await scanRoutes(
+        'https://store.example',
+        { ...GOOD_ROUTES, '/api/mcp': mcpServer({ tools: names.map(describe) }) },
+        { probe: true },
+      );
+      const naming = mcpChecks(report)['mcp-tool-naming'];
+      assert.equal(naming?.status, 'pass', `${label}: ${naming?.evidence ?? 'missing'}`);
+      assert.doesNotMatch(naming?.evidence ?? '', /mixed/);
+    }
+
+    // A genuinely mixed server is still reported as mixed.
+    const mixed = await scanRoutes(
+      'https://store.example',
+      {
+        ...GOOD_ROUTES,
+        '/api/mcp': mcpServer({ tools: ['get_user', 'createOrder'].map(describe) }),
+      },
+      { probe: true },
+    );
+    assert.match(mcpChecks(mixed)['mcp-tool-naming']?.evidence ?? '', /mixed/);
+  });
+
+  it('stays score-neutral: probing changes nothing but the mcp-quality signal', async () => {
+    // `Math.abs(difference) <= 1` also accepts a one-point DROP, and hides
+    // compensating movement underneath. The claim is specific, so the assertions
+    // are: every scored check identical, both scored buckets identical, and the
+    // only difference is the one emerging signal probing is allowed to earn.
+    // Deliberately below saturation: a fixture that already scores 100 clips the
+    // bonus away and the assertion below would pass for the wrong reason.
+    const belowCap: Routes = { ...GOOD_ROUTES, '/api/mcp': mcpServer({ tools: GOOD_TOOLS }) };
+    delete (belowCap as Record<string, unknown>)['/AGENTS.md'];
+    delete (belowCap as Record<string, unknown>)['/llms-full.txt'];
+    delete (belowCap as Record<string, unknown>)['/.well-known/http-message-signatures-directory'];
+    const routes = belowCap;
+
     const probed = await scanRoutes('https://store.example', routes, { probe: true });
     const plain = await scanRoutes('https://store.example', routes);
+
     assert.equal(plain.mcp, undefined);
-    assert.ok(
-      Math.abs(plain.score - probed.score) <= 1,
-      `probe swung the score: ${plain.score} vs ${probed.score}`,
+    assert.deepEqual(
+      probed.checks.map((check) => ({ id: check.id, status: check.status })),
+      plain.checks.map((check) => ({ id: check.id, status: check.status })),
+      'probing changed a scored check',
     );
+    assert.equal(probed.buckets.core.earned, plain.buckets.core.earned);
+    assert.equal(probed.buckets.extended.earned, plain.buckets.extended.earned);
+
+    const added = probed.buckets.emerging.signals
+      .map((signal) => signal.id)
+      .filter((id) => !plain.buckets.emerging.signals.some((signal) => signal.id === id));
+    assert.deepEqual(added, ['mcp-quality'], 'probing earned something other than mcp-quality');
+
+    // The score may only rise, and only by that signal's contribution.
+    const expected = Math.min(100, Math.round((plain.score + 1) * 10) / 10);
+    assert.equal(probed.score, expected, `${plain.score} -> ${probed.score}`);
+    assert.ok(plain.score < 100, 'the fixture must sit below the cap, or clipping hides the bonus');
   });
 
   it('flags thin tooling and generic names', async () => {

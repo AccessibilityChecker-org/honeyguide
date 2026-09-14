@@ -69,6 +69,64 @@ interface McpTool {
   readonly inputSchema: Readonly<Record<string, unknown>> | undefined;
 }
 
+/** The characters that end a URL written in prose, markdown or HTML. */
+const URL_TERMINATOR = /[\s)"'<>\]]/;
+
+/**
+ * URLs in a document that name an MCP endpoint.
+ *
+ * Scanned for rather than matched with a regular expression. The pattern this
+ * replaces put `/` and `:` inside its character class, so `http://` repeated
+ * gave a start position every seven characters and from each one the first `*`
+ * ran to the end of the document before backtracking to look for `mcp`. A
+ * site-controlled llms.txt of a few hundred kilobytes cost seconds of blocked
+ * event loop, and this runs before any of it is trusted.
+ */
+function mcpUrlsIn(body: string): string[] {
+  const urls: string[] = [];
+  let at = 0;
+  for (;;) {
+    at = indexOfIgnoringCase(body, 'http', at);
+    if (at === -1) return urls;
+    if (
+      !startsWithIgnoringCase(body, 'http://', at) &&
+      !startsWithIgnoringCase(body, 'https://', at)
+    ) {
+      at += 4;
+      continue;
+    }
+    let end = at;
+    while (end < body.length && !URL_TERMINATOR.test(body.charAt(end))) end += 1;
+    const url = body.slice(at, end);
+    if (indexOfIgnoringCase(url, 'mcp', 0) !== -1) urls.push(url);
+    at = end;
+  }
+}
+
+/**
+ * Case-insensitive search that indexes the ORIGINAL string.
+ *
+ * Searching a `toLowerCase()` copy and slicing the original is the same
+ * offset desync the tokenizer had: `'İ'.toLowerCase()` is two UTF-16 units, so
+ * one such character earlier in a site-controlled llms.txt shifted every later
+ * offset and the extracted URL came back as `ttps://…`, which is then dropped
+ * as cross-origin — losing the site's real MCP endpoint.
+ */
+function indexOfIgnoringCase(haystack: string, lowerNeedle: string, from: number): number {
+  const limit = haystack.length - lowerNeedle.length;
+  for (let at = Math.max(0, from); at <= limit; at += 1) {
+    if (startsWithIgnoringCase(haystack, lowerNeedle, at)) return at;
+  }
+  return -1;
+}
+
+function startsWithIgnoringCase(haystack: string, lowerNeedle: string, at: number): boolean {
+  for (let index = 0; index < lowerNeedle.length; index += 1) {
+    if (haystack.charAt(at + index).toLowerCase() !== lowerNeedle[index]) return false;
+  }
+  return true;
+}
+
 /**
  * Collect candidate endpoints from already-fetched context, tagged by where
  * they came from. Filtering by provenance happens in `allowedEndpoints`, so the
@@ -102,9 +160,7 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
   }
   const { llms } = context.resources;
   if (llms.ok) {
-    for (const match of llms.body.matchAll(/https?:\/\/[^\s)"'<>\]]*mcp[^\s)"'<>\]]*/gi)) {
-      add(match[0], 'target-supplied');
-    }
+    for (const url of mcpUrlsIn(llms.body)) add(url, 'target-supplied');
   }
 
   add(`${context.origin}/api/mcp`, 'origin-derived');
@@ -158,17 +214,26 @@ export function allowedEndpoints(
   trust: EndpointTrust,
 ): EndpointCandidate[] {
   const allowlist = trust.allowedHosts.map((host) => host.toLowerCase().trim());
-  const originHost = hostOf(origin);
 
   return candidates
     .filter((candidate) => {
       if (candidate.provenance === 'origin-derived') return true;
       if (trust.allowCrossOrigin) return true;
+      // Same ORIGIN, not the same hostname: a different scheme or port is a
+      // different destination, and `http://example.com:8080` is not the site.
+      if (originOf(candidate.url) === origin) return true;
       const host = hostOf(candidate.url);
-      if (host === null) return false;
-      return host === originHost || allowlist.includes(host);
+      return host !== null && allowlist.includes(host);
     })
     .slice(0, MAX_ENDPOINTS);
+}
+
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
 }
 
 function hostOf(url: string): string | null {
@@ -263,11 +328,14 @@ async function openSession(
       };
     }
 
-    // Legacy transport: a GET answered with an event stream.
+    // Legacy transport: a GET answered with an event stream. Pinned to the
+    // endpoint's own origins for the same reason `rpc` is: an unrestricted
+    // redirect lets whoever the target names decide where the scanner goes.
     const legacy = await http.get(candidate.url, {
       headers: { accept: 'text/event-stream' },
       maxBytes: 1024,
       noRetry: true,
+      allowedOrigins: endpointOrigins(candidate.url),
     });
     if (legacy.headers.text('content-type').includes('text/event-stream')) {
       return {
@@ -298,17 +366,7 @@ async function gradeSession(context: ScanContext, session: Session): Promise<Mcp
     });
   };
 
-  if (session.legacySse) {
-    add({
-      id: 'mcp-transport',
-      name: 'Modern transport',
-      status: 'partial',
-      evidence: 'endpoint only answers as a legacy SSE stream',
-      remediation:
-        'This server still speaks the deprecated SSE transport. Move to Streamable HTTP; new clients increasingly expect it.',
-    });
-    return summarise(session, checks, null);
-  }
+  if (session.legacySse) return gradeLegacyTransport(session, checks, add);
 
   const capabilities = asRecord(session.result?.['capabilities']) ?? {};
   const serverInfo = asRecord(session.result?.['serverInfo']) ?? null;
@@ -322,7 +380,7 @@ async function gradeSession(context: ScanContext, session: Session): Promise<Mcp
   });
 
   // The spec asks for this notification between initialize and requests.
-  await notify(context.http, session, 'notifications/initialized');
+  const handshakeComplete = await notifyInitialized(context.http, session);
 
   const listed = await rpc(context.http, {
     endpoint: session.endpoint,
@@ -331,15 +389,7 @@ async function gradeSession(context: ScanContext, session: Session): Promise<Mcp
     sessionId: session.sessionId,
   });
   if (!listed.ok || listed.result === null) {
-    const reason = listed.errorMessage ?? `HTTP ${listed.status}`;
-    add({
-      id: 'mcp-tool-listing',
-      name: 'Tool listing',
-      status: 'fail',
-      evidence: `tools/list failed (${reason})`,
-      remediation:
-        'tools/list is the front door of an MCP server and yours does not answer. Fix the listing before anything else.',
-    });
+    reportMissingListing(listed, handshakeComplete, add);
     return summarise(session, checks, serverInfo);
   }
 
@@ -362,6 +412,51 @@ export interface QualityFinding {
 }
 
 type AddCheck = (finding: QualityFinding) => void;
+
+/**
+ * Report a tool listing that did not answer, attributing it correctly.
+ *
+ * When our own handshake was rejected the session was never established, so
+ * the failure says nothing about the server's listing, and telling its owner to
+ * go and fix that listing would be a false diagnosis.
+ */
+function reportMissingListing(listed: RpcOutcome, handshakeComplete: boolean, add: AddCheck): void {
+  const reason = listed.errorMessage ?? `HTTP ${listed.status}`;
+  if (!handshakeComplete) {
+    add({
+      id: 'mcp-tool-listing',
+      name: 'Tool listing',
+      status: 'na',
+      evidence: `not measured: this client's initialized notification was rejected, so the session was never established (tools/list then failed with ${reason})`,
+    });
+    return;
+  }
+  add({
+    id: 'mcp-tool-listing',
+    name: 'Tool listing',
+    status: 'fail',
+    evidence: `tools/list failed (${reason})`,
+    remediation:
+      'tools/list is the front door of an MCP server and yours does not answer. Fix the listing before anything else.',
+  });
+}
+
+/** A server that only answers the deprecated SSE transport is graded and done. */
+function gradeLegacyTransport(
+  session: Session,
+  checks: McpQualityCheck[],
+  add: AddCheck,
+): McpReport {
+  add({
+    id: 'mcp-transport',
+    name: 'Modern transport',
+    status: 'partial',
+    evidence: 'endpoint only answers as a legacy SSE stream',
+    remediation:
+      'This server still speaks the deprecated SSE transport. Move to Streamable HTTP; new clients increasingly expect it.',
+  });
+  return summarise(session, checks, null);
+}
 
 function gradeToolListing(tools: readonly McpTool[], add: AddCheck): void {
   const status: CheckStatus = tools.length >= 3 ? 'pass' : tools.length >= 1 ? 'partial' : 'fail';
@@ -418,12 +513,38 @@ function hasTypedSchema(tool: McpTool): boolean {
   );
 }
 
+/**
+ * A single lowercase word — `search`, `ping` — is valid under BOTH conventions,
+ * so it must count toward both. Counting it only as snake_case reported a
+ * perfectly consistent camelCase server as "mixed" the moment one of its tools
+ * had a one-word name.
+ */
+const NAMING_CONVENTIONS: Readonly<Record<string, RegExp>> = {
+  snake_case: /^[a-z0-9]+(?:_[a-z0-9]+)*$/,
+  'kebab-case': /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+  camelCase: /^[a-z][a-zA-Z0-9]*$/,
+  PascalCase: /^[A-Z][a-zA-Z0-9]*$/,
+  'dot.case': /^[a-z0-9]+(?:\.[a-z0-9]+)*$/,
+};
+
+/**
+ * Does every tool name follow one convention?
+ *
+ * Counted per convention rather than by comparing two counts, because a name
+ * can be valid under several at once: `search` is both snake_case and
+ * camelCase, and counting it only as the first reported a perfectly consistent
+ * camelCase server as "mixed". PascalCase and kebab-case are recognised for the
+ * same reason — a server that uses one of them throughout is consistent, and
+ * saying otherwise is simply wrong.
+ */
+function followsOneConvention(tools: readonly McpTool[]): boolean {
+  return Object.values(NAMING_CONVENTIONS).some((pattern) =>
+    tools.every((tool) => pattern.test(tool.name)),
+  );
+}
+
 function gradeNaming(tools: readonly McpTool[], add: AddCheck): void {
-  const snakeCase = tools.filter((tool) => /^[a-z0-9]+(?:_[a-z0-9]+)*$/.test(tool.name)).length;
-  const camelCase = tools.filter(
-    (tool) => /^[a-z][a-zA-Z0-9]*$/.test(tool.name) && /[A-Z]/.test(tool.name),
-  ).length;
-  const consistent = Math.max(snakeCase, camelCase) === tools.length;
+  const consistent = followsOneConvention(tools);
   const descriptive = tools.filter(
     (tool) => tool.name.length >= 4 && !GENERIC_TOOL_NAMES.has(tool.name.toLowerCase()),
   ).length;
@@ -623,6 +744,16 @@ interface RpcCall {
   readonly sessionId?: string | null;
 }
 
+/**
+ * The origins one probe exchange may touch: the endpoint's own, and nothing
+ * else. A 307 carries the method, the JSON-RPC body and the session id with it,
+ * so an unrestricted redirect hands all three to whoever the target names.
+ */
+function endpointOrigins(endpoint: string): readonly string[] {
+  const origin = originOf(endpoint);
+  return origin === null ? [] : [origin];
+}
+
 async function rpc(http: HttpClient, call: RpcCall): Promise<RpcOutcome> {
   const id = freshId();
   const sessionId = call.sessionId ?? null;
@@ -637,6 +768,7 @@ async function rpc(http: HttpClient, call: RpcCall): Promise<RpcOutcome> {
       },
       maxBytes: RESPONSE_CAP,
       noRetry: true,
+      allowedOrigins: endpointOrigins(call.endpoint),
     },
   );
 
@@ -695,19 +827,35 @@ function readSseMessage(
   return fallback;
 }
 
-async function notify(http: HttpClient, session: Session, method: string): Promise<void> {
-  await http.postJson(
+/**
+ * Send the `notifications/initialized` notification that completes the
+ * handshake.
+ *
+ * It carries the same `Accept` header as every other message, because the
+ * Streamable HTTP transport requires it and a conforming server may answer 406
+ * without it. It also reports whether it was accepted: when the handshake fails
+ * here, the tool listing that fails next is OUR fault, and telling the site's
+ * owner to go and fix their tool listing would be a false diagnosis.
+ *
+ * @see https://modelcontextprotocol.io/specification/2025-06-18/basic/transports
+ */
+async function notifyInitialized(http: HttpClient, session: Session): Promise<boolean> {
+  const response = await http.postJson(
     session.endpoint,
-    { jsonrpc: '2.0', method, params: {} },
+    { jsonrpc: '2.0', method: 'notifications/initialized', params: {} },
     {
       headers: {
+        accept: 'application/json, text/event-stream',
         'mcp-protocol-version': PROTOCOL_VERSION,
         ...(session.sessionId === null ? {} : { 'mcp-session-id': session.sessionId }),
       },
       maxBytes: 8192,
       noRetry: true,
+      allowedOrigins: endpointOrigins(session.endpoint),
     },
   );
+  // 202 and 204 are the usual answers; anything below 400 means it was taken.
+  return response.status > 0 && response.status < 400;
 }
 
 export type { ResolvedReadinessOptions };

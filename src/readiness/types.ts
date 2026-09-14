@@ -27,6 +27,15 @@ export type AudienceKey =
 export interface CheckResult {
   readonly status: CheckStatus;
   readonly evidence: string;
+  /**
+   * The heading for this specific outcome.
+   *
+   * Guidance is written per check, so it describes the usual reason for a
+   * status. When a check fails for a different reason, the generic sentence
+   * becomes a false diagnosis pointing at an irrelevant repair, and the check
+   * says what actually happened instead.
+   */
+  readonly problem?: string;
 }
 
 export interface CheckDefinition {
@@ -113,7 +122,18 @@ export interface BucketSummary {
   readonly available: number;
   readonly passing: number;
   readonly total: number;
+  /**
+   * Checks in this bucket that do not APPLY to this site, so they were
+   * excluded from the score rather than counted against it.
+   */
   readonly notApplicable?: number;
+  /**
+   * Checks in this bucket the scan could not measure. Reported separately from
+   * `notApplicable` because the two were conflated: both are `na`, and
+   * excluding both from the denominator let a scan that measured almost
+   * nothing report a higher score than a complete one.
+   */
+  readonly unmeasured?: number;
 }
 
 export interface ReportBuckets {
@@ -127,6 +147,8 @@ export interface ReportBuckets {
 }
 
 export interface ProfileScore {
+  /** Checks in this profile the scan could not measure. They counted as zero. */
+  readonly unmeasured?: number;
   readonly score: number | null;
   readonly applicable: number;
 }
@@ -149,6 +171,26 @@ export interface McpReport {
   readonly checks: readonly McpQualityCheck[];
   readonly passing: number;
   readonly total: number;
+}
+
+/**
+ * A read of a response the budget refused, noticed as it happens.
+ *
+ * A refusal returns a failed response rather than throwing, so a check reading
+ * one cannot tell "this site publishes no llms.txt" from "we never asked". The
+ * checks must not be rewritten to know about budgets, so the context records
+ * the read instead: `runOneCheck` marks a check that touched an unfetched
+ * response `na`, and every other check keeps the measurement it already paid
+ * for. Without it, one spent budget turned all 37 checks into `na` and the
+ * report scored a healthy site 0 and called it "not agent-ready".
+ */
+export interface ResourceAccess {
+  /** Forget any read recorded so far. Called before each check runs. */
+  reset(): void;
+  /** Record that an unfetched response was read. */
+  note(): void;
+  /** Has an unfetched response been read since the last `reset`? */
+  touched(): boolean;
 }
 
 export interface ScanCoverage {
@@ -235,6 +277,8 @@ export interface JsonLdSummary {
 export interface OpenApiSummary {
   readonly operationCount: number;
   readonly operationIdPercent: number;
+  /** Operation ids used more than once. The spec requires them to be unique. */
+  readonly duplicateOperationIds: readonly string[];
   readonly describedPercent: number;
   readonly typedErrorPercent: number;
   readonly scopes: readonly string[];
@@ -261,6 +305,7 @@ export interface ScanContext {
 
   readonly uaProbes: readonly UaProbe[] | null;
   readonly interiorPages: readonly InteriorPage[];
+  readonly access: ResourceAccess;
 
   readonly document: HtmlDocument;
   readonly html: string;

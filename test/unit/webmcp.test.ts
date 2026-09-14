@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { stripJsCommentsAndStrings } from '../../src/readiness/emerging.js';
+import type { ReadinessOptions } from '../../src/readiness/index.js';
 import type { EmergingSignal, ReadinessReport } from '../../src/readiness/types.js';
 import { MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
@@ -26,7 +27,7 @@ function webmcpSignal(report: ReadinessReport): EmergingSignal | undefined {
 
 interface ScanWith {
   manifest?: string;
-  probePage?: (url: string) => Promise<{ tools?: { name?: string }[] }>;
+  probePage?: (url: string) => Promise<unknown>;
 }
 
 async function scanPage(home: string, options: ScanWith = {}): Promise<ReadinessReport> {
@@ -38,7 +39,12 @@ async function scanPage(home: string, options: ScanWith = {}): Promise<Readiness
   }
   return scanRoutes('https://site.example', routes, {
     uaProbes: false,
-    ...(options.probePage === undefined ? {} : { probePage: options.probePage }),
+    // Cast because the declared option type already constrains a TypeScript
+    // caller's return value; the validation being exercised defends against a
+    // JavaScript caller, which is the only one that can break the contract.
+    ...(options.probePage === undefined
+      ? {}
+      : { probePage: options.probePage as NonNullable<ReadinessOptions['probePage']> }),
   });
 }
 
@@ -115,6 +121,41 @@ describe('WebMCP: writing about it is not implementing it', () => {
     assert.equal(webmcpSignal(await scanPage(talksAboutIt)), undefined);
   });
 
+  it('strips a large minified script in linear time', () => {
+    // `opensRegex` was handed the whole output-so-far, and slicing an
+    // accumulated rope flattens it, so every `/` in a bundle re-copied
+    // everything before it. The work is synchronous inside a check, so no
+    // deadline and no abort signal can interrupt it.
+    const unit = 'var a=b/c;var re=/[\'"]+/g;function f(x){return x/2}';
+    const source = unit.repeat(20_000);
+    assert.ok(source.length > 1_000_000, `fixture is only ${source.length} bytes`);
+
+    const started = Date.now();
+    stripJsCommentsAndStrings(source);
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 2_000, `${source.length} bytes of minified script took ${elapsed}ms`);
+  });
+
+  it('does not let a regex containing a quote eat a minified script', () => {
+    // `/['"]/` is an ordinary character class. Treating its quote as a string
+    // opener swallowed everything to the next newline, which in a minified
+    // script is the rest of the file — hiding any registration after it.
+    const minified = 'var q=/[\'"]/g;document.modelContext.registerTool({name:"x"});';
+    const stripped = stripJsCommentsAndStrings(minified);
+    assert.match(stripped, /document\.modelContext\.registerTool\s*\(/);
+
+    // A `/` inside the class does not end the literal either.
+    const withSlash = 'var q=/[/"]/g;document.modelContext.registerTool({name:"x"});';
+    assert.match(stripJsCommentsAndStrings(withSlash), /document\.modelContext\.registerTool\s*\(/);
+
+    // Division is still division, not the start of a literal.
+    for (const source of ['var r=a/b;var s="gone";', 'var r=(a+b)/c;var s="gone";']) {
+      const out = stripJsCommentsAndStrings(source);
+      assert.match(out, /var r=/);
+      assert.doesNotMatch(out, /gone/);
+    }
+  });
+
   it('strips comments and strings without eating real code', () => {
     const source = [
       '// document.modelContext.registerTool() in a comment',
@@ -144,6 +185,40 @@ describe('WebMCP: the runtime blind spot is stated, not hidden', () => {
       webmcpSignal(report)?.evidence ?? '',
       /registered by JavaScript at runtime are not visible/,
     );
+  });
+
+  it('treats a malformed hook result as no result, and says so', async () => {
+    // The value was stored unexamined under a field typed `PageProbeResult |
+    // null`, so anything truthy silenced the blind-spot sentence -- the one
+    // thing stopping a partial answer from reading as a complete one -- and a
+    // wrong `tools` type threw inside the detector, dropping the whole WebMCP
+    // signal including tools genuinely found in the markup.
+    const malformed: [string, unknown][] = [
+      ['a JSON string', JSON.stringify({ tools: [{ name: 'addToCart' }] })],
+      ['tools as a string', { tools: 'addToCart' }],
+      ['tools as a number', { tools: 42 }],
+    ];
+
+    for (const [label, value] of malformed) {
+      const report = await scanPage(fixture('webmcp-declarative.html'), {
+        probePage: async () => value,
+      });
+      const evidence = webmcpSignal(report)?.evidence ?? '';
+      assert.match(evidence, /declarative form tool/, `${label}: the markup signal must survive`);
+      assert.match(evidence, /not visible to a fetch-based scan/, label);
+      assert.ok(
+        report.warnings.some((warning) => warning.includes('probePage')),
+        `${label}: a hook that returned nothing usable must be reported`,
+      );
+    }
+
+    // A well-formed result still silences the disclosure, because it was measured.
+    const measured = await scanPage(fixture('webmcp-declarative.html'), {
+      probePage: async () => ({ tools: [{ name: 'addToCart' }] }),
+    });
+    const evidence = webmcpSignal(measured)?.evidence ?? '';
+    assert.match(evidence, /addToCart/);
+    assert.doesNotMatch(evidence, /not visible to a fetch-based scan/);
   });
 
   it('degrades to the fetch-only view when the hook throws, and says so in a warning', async () => {

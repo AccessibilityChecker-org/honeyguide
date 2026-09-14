@@ -1,66 +1,65 @@
 #!/usr/bin/env node
 /**
- * Scan a live URL for agent-accessibility barriers with Honeyguide, using Playwright to
- * load the real page (JS executed) and axe-core injected in the browser.
+ * Scan a live URL for agent-accessibility barriers, against the real rendered
+ * page so that runtime-only signals (computed styles, hydrated DOM) are visible.
  *
  *   npm i -D playwright && npx playwright install chromium
+ *   npm run build
  *   node examples/scan-url.js https://example.com
  *
- * This runs Honeyguide IN the page (via axe.configure) so computed-style signals work too.
+ * The integration is two lines: load the bundle, call it. Honeyguide ships a
+ * self-contained browser build for exactly this, so there is nothing to
+ * serialise and nothing to rebuild inside the page. A service embedding this
+ * writes the same two lines, not one call per rule.
  */
-import { chromium } from 'playwright';
 import { createRequire } from 'node:module';
 
+import { chromium } from 'playwright';
+
 const require = createRequire(import.meta.url);
-const axePath = require.resolve('axe-core/axe.min.js');
 const url = process.argv[2];
+
 if (!url) {
   console.error('usage: node examples/scan-url.js <url>');
   process.exit(1);
 }
 
-// Honeyguide's rules as an axe payload we can inject; check functions are serialized.
-const { toAxePayload } = await import('../dist/adapters/axe.js');
-const { metaById } = await import('../dist/index.js');
-const configPayload = toAxePayload;
+let bundlePath;
+try {
+  bundlePath = require.resolve('../dist/browser/honeyguide.js');
+} catch {
+  console.error('Browser bundle missing. Run `npm run build` first.');
+  process.exit(1);
+}
 
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  await page.addScriptTag({ path: axePath });
 
-  const payload = serializePayload(configPayload());
-  const results = await page.evaluate(async (cfg) => {
-    // rehydrate function bodies inside the page
-    for (const c of cfg.checks) c.evaluate = new Function('return ' + c.evaluate)();
-    for (const r of cfg.rules) if (r.matches) r.matches = new Function('return ' + r.matches)();
-    /* global axe */
-    axe.configure({ rules: cfg.rules, checks: cfg.checks });
-    return axe.run(document, { runOnly: { type: 'tag', values: ['honeyguide'] } });
-  }, payload);
+  // The two lines.
+  await page.addScriptTag({ path: bundlePath });
+  const results = await page.evaluate(() => window.Honeyguide.scanSerializable(document));
 
-  const violations = results.violations || [];
-  console.log(`\nHoneyguide: agent-accessibility scan of ${url}`);
-  console.log(
-    `${violations.length} violation(s), ${(results.incomplete || []).length} needs-review\n`,
-  );
-  for (const v of violations) {
-    const m = metaById[v.id];
-    console.log(`  [${m?.agentImpact || '?'}] ${v.id}. ${v.nodes.length} element(s)`);
-    console.log(`     fix: ${m?.remediation}`);
-  }
-  for (const v of results.incomplete || []) {
-    console.log(`  [needs-review] ${v.id}. ${v.nodes.length} element(s)`);
-  }
+  report(results);
 } finally {
   await browser.close();
 }
 
-// Serialize check/matches functions to strings so they cross into the page context.
-function serializePayload(p) {
-  return {
-    checks: p.checks.map((c) => ({ ...c, evaluate: c.evaluate.toString() })),
-    rules: p.rules.map((r) => ({ ...r, matches: r.matches ? r.matches.toString() : undefined })),
-  };
+function report(results) {
+  const { violations, incomplete, summary } = results;
+  console.log(`\nHoneyguide ${summary.version}: agent-accessibility scan of ${results.url}`);
+  console.log(`${violations.length} violation(s), ${incomplete.length} needs-review\n`);
+
+  for (const finding of violations) {
+    console.log(`  [${finding.agentImpact}] ${finding.id}. ${finding.nodes.length} element(s)`);
+    console.log(`     first: ${finding.nodes[0]?.target.join(' > ') ?? '(none)'}`);
+    console.log(`     fix:   ${finding.remediation}`);
+  }
+  for (const finding of incomplete) {
+    console.log(`  [needs-review] ${finding.id}. ${finding.nodes.length} element(s)`);
+  }
+  if (violations.length === 0 && incomplete.length === 0) {
+    console.log('  No agent-accessibility barriers found in the rendered DOM.');
+  }
 }

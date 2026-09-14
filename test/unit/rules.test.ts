@@ -5,8 +5,10 @@
  */
 
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
 import { describe, it } from 'node:test';
 
+import { scan } from '../../src/index.js';
 import { needsReview, scanHtml, violated } from '../support/dom.js';
 
 describe('nonsemantic-control', () => {
@@ -74,6 +76,84 @@ describe('disclosure-missing-expanded', () => {
 
 describe('input-missing-autocomplete', () => {
   const only = 'input-missing-autocomplete';
+
+  it('re-reads the labels when the document changed between scans', () => {
+    // The `for=` index is cached per document. Keyed on the label COUNT alone,
+    // a framework re-render (new label nodes, same count) left every entry
+    // detached, every field lost its label text, and the rule reported
+    // `inapplicable` -- "this page has no checkout inputs at all".
+    const field = (index: number, label: string): string =>
+      `<label for="g${index}">${label}</label><input id="g${index}" name="q${index}">`;
+    const form =
+      '<form>' +
+      [field(0, 'First name'), field(1, 'Last name'), field(2, 'Postcode'), field(3, 'Phone')].join(
+        '',
+      ) +
+      '</form>';
+
+    const dom = new JSDOM(`<!doctype html><html><body>${form}</body></html>`);
+    try {
+      const doc = dom.window.document as unknown as Document;
+      const reported = (): string[] =>
+        [...scan(doc, { rules: [only] }).violations, ...scan(doc, { rules: [only] }).incomplete]
+          .flatMap((finding) => finding.nodes)
+          .map((node) => String(node.data?.['expected'] ?? '?'));
+
+      assert.deepEqual(reported().sort(), ['family-name', 'given-name', 'postal-code', 'tel']);
+
+      // Same markup, same label count, all-new nodes: what a framework
+      // re-render leaves behind.
+      const element = doc.querySelector('form');
+      assert.ok(element !== null);
+      const markup = element.outerHTML;
+      element.replaceWith(doc.createRange().createContextualFragment(markup));
+      assert.deepEqual(
+        reported().sort(),
+        ['family-name', 'given-name', 'postal-code', 'tel'],
+        'a re-rendered form must still be measured',
+      );
+
+      // And a label re-worded on the SAME element must be re-read, not cached.
+      const label = doc.querySelector('label[for="g0"]');
+      assert.ok(label !== null);
+      label.textContent = 'Credit card number';
+      assert.ok(reported().includes('cc-number'), reported().join(' | '));
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('scales to a large labelled form', () => {
+    // Three per-node recomputations made this cubic in form size: the label
+    // lookup, the identity-field walk, and the label index rebuilt for each.
+    // 400 labelled fields blocked `scan()` for 40 seconds, and `scan()` has no
+    // deadline and no abort signal.
+    const field = (index: number): string =>
+      `<label for="f${index}">Email ${index}</label><input id="f${index}" name="email${index}">`;
+    const fields = Array.from({ length: 400 }, (_unused, index) => field(index)).join('');
+
+    const started = Date.now();
+    const results = scanHtml(`<form>${fields}</form>`, { only });
+    const elapsed = Date.now() - started;
+
+    assert.equal(results.violations[0]?.nodes.length, 400, 'every field should still be reported');
+    assert.ok(elapsed < 3_000, `400 labelled fields took ${elapsed}ms`);
+  });
+
+  it('reads a label bound by for= and one that wraps the field', () => {
+    const withLabel = scanHtml(
+      '<form><label for="e">Email address</label><input id="e" name="q">' +
+        '<label>Full name<input name="n2"></label><input name="n3" placeholder="Street address">' +
+        '</form>',
+      { only },
+    );
+    const reported = [...withLabel.violations, ...withLabel.incomplete]
+      .flatMap((finding) => finding.nodes)
+      .map((node) => node.data?.['expected']);
+    // `email` comes from the for=-bound label (`name="q"` says nothing),
+    // `name` from the wrapping label, `address-line1` from the placeholder.
+    assert.deepEqual([...reported].sort(), ['address-line1', 'email', 'name']);
+  });
 
   it('fails an identity field inside a real checkout form', () => {
     const form = `<form>

@@ -8,7 +8,10 @@ import { JSDOM } from 'jsdom';
 import { describe, it } from 'node:test';
 
 import { InvalidArgumentError } from '../../src/errors.js';
-import { getRule, meta, rules, scan } from '../../src/index.js';
+import { enrich, getRule, meta, rules, scan } from '../../src/index.js';
+import { runRules } from '../../src/core/engine.js';
+import { defineRule } from '../../src/define-rule.js';
+import { AGENT_IMPACT } from '../../src/severity.js';
 import { impactRank, worstImpact } from '../../src/severity.js';
 import { scanHtml, violated, violatingNodes } from '../support/dom.js';
 
@@ -86,7 +89,37 @@ describe('scan input validation', () => {
         () => scan(document, { rules: 'nonsemantic-control' } as never),
         /scan\(options\)\.rules must be an array of strings/,
       );
-      assert.throws(() => scan(document, { rules: ['no-such-rule'] }), /matched no known rule/);
+      assert.throws(
+        () => scan(document, { rules: ['no-such-rule'] }),
+        /names unknown rule\(s\): honeyguide-no-such-rule/,
+      );
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('rejects an unknown option key instead of running the default scan', () => {
+    const dom = new JSDOM('<!doctype html><body><p>hi</p></body>');
+    try {
+      assert.throws(
+        () => scan(dom.window.document as unknown as Document, { rulez: ['x'] } as never),
+        /unknown option\(s\): rulez/,
+      );
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('rejects a typo alongside a real rule id rather than silently dropping it', () => {
+    const dom = new JSDOM('<!doctype html><body><p>hi</p></body>');
+    try {
+      assert.throws(
+        () =>
+          scan(dom.window.document as unknown as Document, {
+            rules: ['nonsemantic-control', 'nonsemantic-controll'],
+          }),
+        /names unknown rule\(s\): honeyguide-nonsemantic-controll/,
+      );
     } finally {
       dom.window.close();
     }
@@ -104,13 +137,251 @@ describe('scan input validation', () => {
     }
   });
 
-  it('does not crash when a rule throws', () => {
-    // A rule whose evaluate throws is inconclusive, never a failed scan. The
-    // canvas rule reads attributes that a detached element may not have.
-    const dom = new JSDOM('<!doctype html><body><canvas width="400" height="300"></canvas></body>');
+  it('records a throwing rule as inconclusive and keeps going', () => {
+    // The old version of this test used an ordinary fixture and asserted that
+    // violations was an array, which stays true whether or not the engine
+    // isolates exceptions at all. This drives a rule that definitely throws,
+    // proves it was invoked, and proves the rule after it still ran.
+    const dom = new JSDOM('<!doctype html><body><p id="target">hi</p></body>');
+    try {
+      let thrown = 0;
+      let laterRuleRan = 0;
+
+      const exploding = defineRule({
+        id: 'test-exploding',
+        agentImpact: AGENT_IMPACT.SERIOUS,
+        selector: 'p',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        evaluate() {
+          thrown += 1;
+          throw new Error('rule blew up');
+        },
+      });
+      const afterwards = defineRule({
+        id: 'test-afterwards',
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: 'p',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        evaluate() {
+          laterRuleRan += 1;
+          return true;
+        },
+      });
+
+      const results = runRules(dom.window.document as unknown as Document, [exploding, afterwards]);
+
+      assert.equal(thrown, 1, 'the throwing rule was never invoked');
+      assert.equal(laterRuleRan, 1, 'the engine stopped after the exception');
+      assert.ok(
+        results.incomplete.some((finding) => finding.id === 'honeyguide-test-exploding'),
+        'a throwing rule should be reported as needs-review, not dropped',
+      );
+      assert.ok(
+        !results.violations.some((finding) => finding.id === 'honeyguide-test-exploding'),
+        'a throwing rule must not be reported as a violation',
+      );
+      assert.ok(results.passes.some((finding) => finding.id === 'honeyguide-test-afterwards'));
+    } finally {
+      dom.window.close();
+    }
+  });
+});
+
+describe('reported targets', () => {
+  /** Every target a scan reports must find the element it names. */
+  function assertTargetsResolve(html: string): void {
+    const dom = new JSDOM(html);
+    try {
+      const doc = dom.window.document;
+      const results = scan(doc as unknown as Document);
+      const findings = [...results.violations, ...results.incomplete];
+      assert.ok(findings.length > 0, 'fixture produced no findings to check');
+      for (const finding of findings) {
+        for (const node of finding.nodes) {
+          for (const selector of node.target) {
+            const found = doc.querySelector(selector);
+            assert.ok(found !== null, `target ${JSON.stringify(selector)} resolves to nothing`);
+          }
+        }
+      }
+    } finally {
+      dom.window.close();
+    }
+  }
+
+  it('escapes ids that are not valid CSS identifiers', () => {
+    // CSS.escape does not exist in Node, so the fallback is the path every CLI
+    // and jsdom run takes. A leading digit needs a HEX escape: `#\\2col` parses
+    // as U+002C followed by `ol` and matches nothing.
+    assert.equal(typeof (globalThis as { CSS?: unknown }).CSS, 'undefined');
+    for (const id of ['2col', '-1thing', ':r0:', 'w-1/2', 'a b', '--x', 'ünï']) {
+      assertTargetsResolve(
+        `<!doctype html><body><div id="${id}" onclick="buy()">Buy now</div></body>`,
+      );
+    }
+  });
+});
+
+describe('messages shown to a reader', () => {
+  it('never ships raw template syntax when a rule recorded no data', () => {
+    const dom = new JSDOM('<!doctype html><body><p id="x">hi</p></body>');
+    try {
+      const rule = defineRule({
+        id: 'test-unfilled-token',
+        agentImpact: AGENT_IMPACT.SERIOUS,
+        selector: 'p',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        help: 'This control needs a name an agent can read.',
+        messages: { fail: 'expected "{{expected}}" here' },
+        evaluate() {
+          // Deliberately reports a failure WITHOUT calling this.data(...).
+          return false;
+        },
+      });
+      const results = runRules(dom.window.document as unknown as Document, [rule]);
+      const message = results.violations[0]?.nodes[0]?.message ?? '';
+      assert.doesNotMatch(message, /\{\{/, `a placeholder reached the reader: ${message}`);
+      assert.equal(message, 'This control needs a name an agent can read.');
+    } finally {
+      dom.window.close();
+    }
+  });
+});
+
+describe('enrich() with caller-supplied results', () => {
+  it('counts only the four declared impact levels', () => {
+    // `enrich` accepts anything shaped enough like a results object, so the
+    // level is caller data. Incrementing it unchecked wrote `undefined + 1`
+    // under a key outside ImpactTally — the declared return type — and the
+    // finding then vanished from the summary instead of being counted.
+    const enriched = enrich({
+      violations: [
+        // A partial block: the caller stated a level and nothing else.
+        { id: 'a', nodes: [], honeyguide: { agentImpact: 'blocker' } },
+        { id: 'b', nodes: [], honeyguide: { agentImpact: 'critical' } },
+        { id: 'c', nodes: [], honeyguide: { agentImpact: '__proto__' } },
+      ],
+    } as unknown as Parameters<typeof enrich>[0]);
+
+    // Every declared field must be present, not just the one that is checked
+    // to decide whether the block came from Honeyguide's own engine.
+    const meta = enriched.violations[0]?.honeyguide;
+    assert.ok(meta !== undefined);
+    assert.deepEqual([...meta.references], []);
+    assert.equal(meta.rationale, null);
+    assert.equal(meta.wcag, null);
+
+    const tally = enriched.honeyguide.byAgentImpact;
+    assert.deepEqual(Object.keys(tally).sort(), ['advisory', 'blocker', 'moderate', 'serious']);
+    for (const count of Object.values(tally)) {
+      assert.ok(Number.isFinite(count), `tally holds ${String(count)}`);
+    }
+    assert.equal(tally.blocker, 1);
+    assert.equal(enriched.honeyguide.violationCount, 3);
+    assert.equal(({} as Record<string, unknown>)['__proto__polluted'], undefined);
+  });
+});
+
+describe('what a rule records reaches the result', () => {
+  it('reports the elements a rule named with relatedNodes()', () => {
+    // `this.relatedNodes()` was collected and then dropped on the floor: the
+    // context stored them, `NodeResult` had nowhere to put them, and
+    // `define-rule.ts` told rule authors both engines kept them.
+    const dom = new JSDOM(
+      '<!doctype html><body><button id="go">Go</button><label id="lab">Go</label></body>',
+    );
+    try {
+      const doc = dom.window.document;
+      const rule = defineRule({
+        id: 'test-related',
+        agentImpact: AGENT_IMPACT.SERIOUS,
+        selector: 'button',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        evaluate(node) {
+          const label = node.ownerDocument?.getElementById('lab');
+          if (label !== null && label !== undefined) this.relatedNodes([label]);
+          return false;
+        },
+      });
+
+      const results = runRules(doc as unknown as Document, [rule]);
+      const node = results.violations[0]?.nodes[0];
+      assert.deepEqual([...(node?.relatedTargets ?? [])], ['#lab']);
+      assert.ok(doc.querySelector(node?.relatedTargets[0] ?? '') !== null);
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('leaves relatedTargets empty for a rule that names none', () => {
+    const dom = new JSDOM('<!doctype html><body><div onclick="x()">Buy</div></body>');
     try {
       const results = scan(dom.window.document as unknown as Document);
-      assert.ok(Array.isArray(results.violations));
+      assert.deepEqual([...(results.violations[0]?.nodes[0]?.relatedTargets ?? ['missing'])], []);
+    } finally {
+      dom.window.close();
+    }
+  });
+});
+
+describe('cost of serializing results', () => {
+  it('stays linear in sibling count when many nodes are reported', () => {
+    // `[...parent.children].filter(...).indexOf(element)` copies a live
+    // collection and then searches it, once per reported node and again for
+    // each ancestor, so serializing findings was quadratic in sibling count: a
+    // category page with a thousand sibling links took 15 seconds inside
+    // `scan()`, which has no deadline and no abort signal.
+    const timeFor = (count: number): number => {
+      const links = '<a href="/x">click here</a>'.repeat(count);
+      const dom = new JSDOM(`<!doctype html><body><div>${links}</div></body>`);
+      try {
+        const started = Date.now();
+        const results = scan(dom.window.document as unknown as Document, {
+          rules: ['ambiguous-control-name'],
+        });
+        const reported =
+          (results.violations[0]?.nodes.length ?? 0) + (results.incomplete[0]?.nodes.length ?? 0);
+        assert.equal(reported, count, 'every sibling should be reported');
+        return Date.now() - started;
+      } finally {
+        dom.window.close();
+      }
+    };
+
+    timeFor(100); // warm up, so the first run's JIT cost is not the measurement
+    const elapsed = timeFor(1_000);
+    assert.ok(elapsed < 2_000, `1,000 sibling findings took ${elapsed}ms`);
+  });
+
+  it('numbers nth-of-type from the element\u2019s real position', () => {
+    const dom = new JSDOM(
+      '<!doctype html><body><div><span>a</span><a href=/1 onclick="x()">Go</a>' +
+        '<span>b</span><a href=/2 onclick="x()">Go</a><p>c</p><a href=/3 onclick="x()">Go</a>' +
+        '</div><div><a href=/only onclick="x()">Go</a></div></body>',
+    );
+    try {
+      const doc = dom.window.document as unknown as Document;
+      const results = scan(doc);
+      const targets = [...results.violations, ...results.incomplete]
+        .flatMap((finding) => finding.nodes)
+        .map((node) => node.target[0] ?? '');
+      assert.ok(targets.length > 0);
+      for (const target of targets) {
+        assert.ok(doc.querySelector(target) !== null, `${target} resolves to nothing`);
+      }
+      // A lone element of its tag gets no index; one of several gets its own.
+      assert.ok(
+        targets.some((target) => target.endsWith('a:nth-of-type(3)')),
+        targets.join(' | '),
+      );
+      assert.ok(
+        targets.some((target) => target.endsWith('div:nth-of-type(2) > a')),
+        targets.join(' | '),
+      );
     } finally {
       dom.window.close();
     }
