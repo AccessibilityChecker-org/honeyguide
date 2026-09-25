@@ -102,14 +102,22 @@ export function withinControl(node: Element): boolean {
  * the collapsed text content stands in.
  */
 export function accessibleName(node: Element): string {
-  let name = '';
-  try {
-    name = computeAccessibleName(node).replace(/\s+/g, ' ').trim();
-  } catch {
-    // A detached or exotic node: fall through to the text.
+  const isControl = isNativelyInteractive(node) || hasInteractiveRole(node);
+  const labelled = node.hasAttribute('aria-label') || node.hasAttribute('aria-labelledby');
+  // A role-less container has no name from content by the spec, so the full
+  // computation would walk its whole subtree -- reading computed style per
+  // descendant -- only to return nothing. Eight hundred nested clickable divs
+  // took seconds that way. It is run when it can produce a name: a control,
+  // or anything explicitly labelled.
+  if (isControl || labelled) {
+    try {
+      const name = computeAccessibleName(node).replace(/\s+/g, ' ').trim();
+      if (name !== '') return name;
+    } catch {
+      // A detached or exotic node: fall through to the text.
+    }
   }
-  if (name !== '') return name;
-  if (isNativelyInteractive(node) || hasInteractiveRole(node)) return '';
+  if (isControl) return '';
   return (node.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
@@ -156,11 +164,44 @@ export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): bo
 
 function subtreeInaccessible(element: Element): boolean {
   try {
-    return isSubtreeInaccessible(element);
+    return isSubtreeInaccessible(element, { getComputedStyle: styleReaderFor(element) });
   } catch {
     return false;
   }
 }
+
+/**
+ * Where `display` and `visibility` are read from.
+ *
+ * In a browser, the real computed style: class-based hiding is the common
+ * case, and it is what a user actually sees. jsdom has no layout, and its
+ * `getComputedStyle` resolves inherited properties by walking every ancestor
+ * on every call, so on nested markup the cost is quadratic — eight hundred
+ * nested divs took over a second. There, only the element's own declared
+ * style is read; the memo in `isHiddenFromAccessibility` carries a hidden
+ * ancestor's state down, which is the one inheritance that matters here.
+ */
+function styleReaderFor(element: Element): typeof window.getComputedStyle {
+  const view = element.ownerDocument.defaultView;
+  if (view !== null && typeof view.getComputedStyle === 'function' && !isJsdom(view)) {
+    return view.getComputedStyle.bind(view);
+  }
+  return (target: Element): CSSStyleDeclaration => {
+    // Not every element has a `style` (MathML in jsdom, for one).
+    const declared = (target as Partial<HTMLElement>).style;
+    return declared ?? (EMPTY_STYLE as CSSStyleDeclaration);
+  };
+}
+
+/** jsdom names itself in its user agent; there is no other flag for "no layout". */
+function isJsdom(view: Window): boolean {
+  return /jsdom/i.test(view.navigator.userAgent);
+}
+
+const EMPTY_STYLE: Pick<CSSStyleDeclaration, 'display' | 'visibility'> = {
+  display: '',
+  visibility: '',
+};
 
 /**
  * Whether the element is styled as clickable.
