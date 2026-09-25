@@ -11,6 +11,8 @@
 import { InvalidArgumentError } from '../errors.js';
 import type { Rule, RuleContext, RuleData, RuleVerdict } from '../define-rule.js';
 import { HONEYGUIDE_TAG, formatMessage } from '../define-rule.js';
+import { isHiddenFromAccessibility } from '../dom-utils.js';
+import type { HiddenCache } from '../dom-utils.js';
 import { rules as allRules } from '../registry.js';
 import type { AgentImpact, AxeImpact } from '../severity.js';
 import { assertKnownKeys, assertStringArray, isRecord, optionsObject } from '../validate.js';
@@ -86,7 +88,12 @@ export interface ScanOptions {
 }
 
 const MAX_NODE_HTML = 400;
-const MAX_CSS_PATH_DEPTH = 4;
+/**
+ * How long a path may grow. Past this, undifferentiated nesting (a thousand
+ * bare `<div>`s) would make every target a page of text; the chain is cut and
+ * may then match more than one element, which the length itself signals.
+ */
+const MAX_CSS_PATH_SEGMENTS = 24;
 
 /** What `scan` will accept as a root. Structural, so jsdom and browser nodes both fit. */
 interface ScannableNode {
@@ -228,8 +235,13 @@ export function runRules(root: ParentNode, active: readonly Rule[]): ScanResults
   const passes: RuleResult[] = [];
   const inapplicable: RuleResult[] = [];
 
+  // One memo of "is this element hidden?" for the whole scan: every rule asks
+  // it of the same elements, and the answer does not change mid-scan.
+  const hidden: HiddenCache = new WeakMap();
+  const positions: PositionCache = new WeakMap();
+  const singletons: SingletonCache = new Map();
   for (const rule of active) {
-    const matched = gatherCandidates(root, rule);
+    const matched = gatherCandidates(root, rule, hidden);
     if (matched.length === 0) {
       inapplicable.push(ruleResult(rule, [], null));
       continue;
@@ -239,7 +251,7 @@ export function runRules(root: ParentNode, active: readonly Rule[]): ScanResults
     for (const node of matched) {
       const context = new CollectingRuleContext();
       const verdict = runEvaluate(rule, node, context);
-      buckets[kindOf(verdict)].push(serializeNode(context, node));
+      buckets[kindOf(verdict)].push(serializeNode(context, node, positions, singletons));
     }
     if (buckets.fail.length > 0) violations.push(ruleResult(rule, buckets.fail, 'fail'));
     if (buckets.incomplete.length > 0) {
@@ -266,7 +278,7 @@ function runEvaluate(rule: Rule, node: Element, context: RuleContext): RuleVerdi
   }
 }
 
-function gatherCandidates(root: ParentNode, rule: Rule): Element[] {
+function gatherCandidates(root: ParentNode, rule: Rule, hidden: HiddenCache): Element[] {
   const found: Element[] = [];
   try {
     // Include the root element itself when it matches, which page-level rules
@@ -279,8 +291,13 @@ function gatherCandidates(root: ParentNode, rule: Rule): Element[] {
   } catch {
     return []; // an invalid selector yields no candidates rather than an exception
   }
-  if (rule.matches === null) return found;
-  return found.filter((node) => safeMatches(rule, node));
+  // What is outside the accessibility tree is outside the rules too, unless a
+  // rule says otherwise: hidden controls are not barriers.
+  const reachable = rule.includeHidden
+    ? found
+    : found.filter((node) => !isHiddenFromAccessibility(node, hidden));
+  if (rule.matches === null) return reachable;
+  return reachable.filter((node) => safeMatches(rule, node));
 }
 
 function safeMatches(rule: Rule, node: Element): boolean {
@@ -316,13 +333,102 @@ class CollectingRuleContext implements RuleContext {
   }
 }
 
-function serializeNode(context: CollectingRuleContext, node: Element): NodeResult {
+/**
+ * Per-scan memo of each element's `:nth-of-type` position.
+ *
+ * Computed once per parent by one pass over its children. Walking the
+ * preceding siblings per reported element was quadratic in sibling count and
+ * blocked the event loop on a long product grid — and every rule reports into
+ * the same parents, so the memo is shared across the scan.
+ */
+type PositionCache = WeakMap<Element, Map<Element, number | null>>;
+
+function serializeNode(
+  context: CollectingRuleContext,
+  node: Element,
+  positions: PositionCache,
+  singletons: SingletonCache,
+): NodeResult {
   return {
-    target: [cssPath(node)],
-    html: (node.outerHTML || '').slice(0, MAX_NODE_HTML),
+    target: [cssPath(node, positions, singletons)],
+    html: shallowMarkup(node),
     data: context.attachedData,
-    relatedTargets: context.related.map((related) => cssPath(related)),
+    relatedTargets: context.related.map((related) => cssPath(related, positions, singletons)),
   };
+}
+
+/**
+ * The element's own tag, with its attributes, and a marker for what it contains.
+ *
+ * `outerHTML.slice(0, 400)` serialised the WHOLE subtree first and cut it
+ * afterwards: on a deeply nested DOM that threw `RangeError` mid-scan, and on
+ * a large one it copied megabytes to keep four hundred characters. This writes
+ * only what the reader needs to recognise the element.
+ */
+function shallowMarkup(node: Element): string {
+  const tag = node.tagName.toLowerCase();
+  let attributes = '';
+  for (const attribute of node.attributes) {
+    const value =
+      attribute.value.length > 60 ? `${attribute.value.slice(0, 57)}...` : attribute.value;
+    attributes += ` ${attribute.name}="${value.replace(/"/g, '&quot;')}"`;
+    if (attributes.length > MAX_NODE_HTML - 40) {
+      attributes += ' ...';
+      break;
+    }
+  }
+  const text = node.textContent.replace(/\s+/g, ' ').trim();
+  const inner =
+    node.childElementCount > 0
+      ? `...${node.childElementCount} child element(s)...`
+      : text.length > 80
+        ? `${text.slice(0, 77)}...`
+        : text;
+  return `<${tag}${attributes}>${inner}</${tag}>`.slice(0, MAX_NODE_HTML);
+}
+
+/**
+ * A CSS path that resolves to this element and to nothing else.
+ *
+ * `#id` when it has one. Otherwise a chain of child combinators from an
+ * ancestor that is on its own in the document — `main`, `body`, an ancestor
+ * with an id — down to the element, each segment carrying `:nth-of-type` when
+ * the element has same-tag siblings. That is unique by construction, so no
+ * document query is needed to check it: a version that verified uniqueness
+ * with `querySelectorAll` per reported node was quadratic on a long product
+ * grid and hung the scan. A fixed depth of four was the previous defect — two
+ * cards in different rows got the same path — so the chain is bounded by
+ * structure, not by a count.
+ */
+function cssPath(node: Element, positions: PositionCache, singletons: SingletonCache): string {
+  if (node.id !== '') return `#${escapeIdentifier(node.id)}`;
+  const parts: string[] = [];
+  let current: Element | null = node;
+  while (current !== null && parts.length < MAX_CSS_PATH_SEGMENTS) {
+    if (current.id !== '') {
+      parts.unshift(`#${escapeIdentifier(current.id)}`);
+      break;
+    }
+    parts.unshift(describeElement(current, positions));
+    if (isSingletonTag(current, singletons)) break;
+    current = current.parentElement;
+  }
+  return parts.join(' > ');
+}
+
+/**
+ * Per-scan memo of which tag names occur exactly once in the document, so a
+ * path can stop at `main` or `body` rather than climb to the root.
+ */
+type SingletonCache = Map<string, boolean>;
+
+function isSingletonTag(element: Element, singletons: SingletonCache): boolean {
+  const tag = element.tagName;
+  const known = singletons.get(tag);
+  if (known !== undefined) return known;
+  const singleton = element.ownerDocument.getElementsByTagName(tag).length === 1;
+  singletons.set(tag, singleton);
+  return singleton;
 }
 
 function ruleResult(rule: Rule, nodes: readonly NodeResult[], kind: ResultKind | null): RuleResult {
@@ -415,62 +521,37 @@ function isCssNameChar(code: number): boolean {
   );
 }
 
-/** A short, readable CSS path: `#id`, or `tag.class:nth-of-type(n)` chains. */
-function cssPath(node: Element): string {
-  if (node.id !== '') return `#${escapeIdentifier(node.id)}`;
-  const parts: string[] = [];
-  let current: Element | null = node;
-  let depth = 0;
-  while (current !== null && depth < MAX_CSS_PATH_DEPTH) {
-    if (current.id !== '') {
-      parts.unshift(`#${escapeIdentifier(current.id)}`);
-      break;
-    }
-    parts.unshift(describeElement(current));
-    current = current.parentElement;
-    depth += 1;
-  }
-  return parts.join(' > ');
-}
-
-function describeElement(element: Element): string {
+function describeElement(element: Element, positions: PositionCache): string {
   let selector = element.tagName.toLowerCase();
   const firstClass = (element.getAttribute('class') ?? '')
     .trim()
     .split(/\s+/)
     .find((name) => name !== '');
   if (firstClass !== undefined) selector += `.${escapeIdentifier(firstClass)}`;
-  const position = typePosition(element);
+  const position = typePosition(element, positions);
   if (position !== null) selector += `:nth-of-type(${position})`;
   return selector;
 }
 
-/**
- * This element's 1-based position among same-tag siblings, or null when it is
- * the only one.
- *
- * One forward walk, not `[...parent.children].filter(...).indexOf(element)`.
- * That spread copies a live collection and then searches it, so serializing a
- * finding was quadratic in sibling count and `cssPath` does it again for every
- * ancestor: a category page with a thousand sibling links took 15 seconds
- * inside the synchronous `scan()`, which has no deadline and no abort signal.
- * The same answer takes 15 milliseconds.
- */
-function typePosition(element: Element): number | null {
+function typePosition(element: Element, positions: PositionCache): number | null {
   const parent = element.parentElement;
   if (parent === null) return null;
-
-  let position = 0;
-  let seen = 0;
-  for (let sibling = parent.firstElementChild; sibling !== null;) {
-    if (sibling.tagName === element.tagName) {
-      seen += 1;
-      if (sibling === element) position = seen;
-      // Two of this tag is all it takes for the index to matter, and the
-      // element's own position is already known by then.
-      if (seen > 1 && position !== 0) return position;
+  let table = positions.get(parent);
+  if (table === undefined) {
+    table = new Map();
+    // One pass: count each tag and record every child's index within its tag,
+    // then null out the tags that occur once, since `:nth-of-type(1)` on a
+    // singleton adds nothing but noise.
+    const counts = new Map<string, number>();
+    for (const child of parent.children) {
+      const seen = (counts.get(child.tagName) ?? 0) + 1;
+      counts.set(child.tagName, seen);
+      table.set(child, seen);
     }
-    sibling = sibling.nextElementSibling;
+    for (const child of parent.children) {
+      if ((counts.get(child.tagName) ?? 0) < 2) table.set(child, null);
+    }
+    positions.set(parent, table);
   }
-  return seen > 1 ? position : null;
+  return table.get(element) ?? null;
 }

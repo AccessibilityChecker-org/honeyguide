@@ -184,11 +184,12 @@ deliberately don't test, see [docs/BENCHMARK.md](./docs/BENCHMARK.md).
 
 - **Zero runtime dependencies.** You can audit the whole engine in an afternoon, and it's
   safe to run in any CI.
-- **A hand-written HTML tokenizer** rather than regexes or a parser dependency. Regexes
-  get `<a title="a>b">`, `if (a < b)` in prose, and `</div>` inside a JavaScript string
-  wrong, and each mistake is a wrong number rather than an error. A parser dependency
-  would cost the point above. So `src/html` implements the tokenization states that decide
-  where a tag starts and ends, and nothing more.
+- **parse5 for HTML**, the reference WHATWG parser that jsdom is built on, rather than
+  regexes or a parser of our own. Real markup is malformed in ways only a spec-complete
+  parser gets right, and a hand-written one cost more defects than every other module put
+  together before it was replaced. The same reasoning picks `robots-parser` for robots.txt,
+  `dom-accessibility-api` for accessible names, `content-security-policy-parser` for CSP,
+  and undici for the transport.
 - **One outbound path.** Every request the readiness audit makes goes through a client
   that validates the destination on every redirect hop, streams bodies against a byte cap,
   and draws on a shared deadline and budget. A scanner that follows the target's redirects

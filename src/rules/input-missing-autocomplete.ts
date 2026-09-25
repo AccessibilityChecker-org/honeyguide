@@ -132,30 +132,44 @@ const AUTOFILL_DETAIL_TOKENS: ReadonlySet<string> = new Set([
   'impp',
 ]);
 
-/** Optional prefixes an autofill value may carry before its detail token. */
-const AUTOFILL_MODIFIERS: ReadonlySet<string> = new Set([
-  'shipping',
-  'billing',
-  'home',
-  'work',
-  'mobile',
-  'fax',
-  'pager',
-]);
+/** Detail tokens that may carry a `home`/`work`/`mobile`/`fax`/`pager` contact modifier. */
+const CONTACT_TOKENS = /^(?:tel(?:-[a-z-]+)?|email|impp)$/;
+const ADDRESS_MODIFIERS: ReadonlySet<string> = new Set(['shipping', 'billing']);
+const CONTACT_MODIFIERS: ReadonlySet<string> = new Set(['home', 'work', 'mobile', 'fax', 'pager']);
 
 /**
  * True when the value names a field purpose a browser or agent can act on.
- * Section names (`section-*`), modifiers and a `webauthn` suffix are permitted
- * around the detail token, as the spec allows.
+ *
+ * The autofill detail grammar, in order: an optional `section-*`, an optional
+ * `shipping`/`billing`, an optional contact modifier (allowed only before a
+ * contact token), the detail token, and an optional trailing `webauthn`. Each
+ * group at most once. Accepting the tokens in any order and combination
+ * credited `email shipping` and `home given-name`, which no browser autofills.
+ *
+ * @see https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill-detail-tokens
  */
 export function namesFieldPurpose(value: string): boolean {
-  const parts = value
+  const tokens = value
     .trim()
     .toLowerCase()
     .split(/\s+/)
-    .filter((part) => part !== '' && part !== 'webauthn' && !part.startsWith('section-'))
-    .filter((part) => !AUTOFILL_MODIFIERS.has(part));
-  return parts.length > 0 && parts.every((part) => AUTOFILL_DETAIL_TOKENS.has(part));
+    .filter((token) => token !== '');
+  if (tokens[tokens.length - 1] === 'webauthn') tokens.pop();
+  return detailTokenIsValid(tokens);
+}
+
+/** Consume the optional prefixes in order; what remains must be exactly one detail token. */
+function detailTokenIsValid(tokens: readonly string[]): boolean {
+  let index = 0;
+  if (tokens[index]?.startsWith('section-') === true) index += 1;
+  if (ADDRESS_MODIFIERS.has(tokens[index] ?? '')) index += 1;
+  const contactModifier = CONTACT_MODIFIERS.has(tokens[index] ?? '');
+  if (contactModifier) index += 1;
+
+  const detail = tokens[index];
+  if (detail === undefined || index !== tokens.length - 1) return false;
+  if (!AUTOFILL_DETAIL_TOKENS.has(detail)) return false;
+  return !contactModifier || CONTACT_TOKENS.test(detail);
 }
 
 const NON_IDENTITY_INPUT_TYPES: ReadonlySet<string> = new Set([

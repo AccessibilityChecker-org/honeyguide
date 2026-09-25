@@ -120,6 +120,12 @@ const summary = {
   prevalence,
   precisionRedFlags: redFlags,
 };
+if (scanned.length === 0) {
+  console.error(
+    'No pages were scanned, so there is nothing to report on. Check the corpus list and the network.',
+  );
+  process.exit(1);
+}
 fs.writeFileSync(path.join(OUT, 'corpus-scan.json'), JSON.stringify({ summary, results }, null, 2));
 fs.writeFileSync(path.join(OUT, 'corpus-scan.md'), renderMd(summary));
 
@@ -136,7 +142,10 @@ if (redFlags.length)
   console.log(
     `\n  ⚠ precision red flags (avg ≥40 findings/site: investigate): ${redFlags.join(', ')}`,
   );
-else console.log('\n  ✓ no rule shows runaway per-site counts');
+else
+  console.log(
+    '\n  ✓ no rule shows runaway per-site counts (a heuristic, not a measured precision)',
+  );
 console.log(`  report: ${path.join(OUT, 'corpus-scan.md')}`);
 
 function renderMd(s) {
@@ -157,11 +166,11 @@ Raw served HTML (a fetch-agent's view), scanned statically.
 |---|---|---|---|---|
 ${rows}
 
-## Precision audit
+## Over-firing check
 ${
   s.precisionRedFlags.length
     ? `⚠ Rules averaging ≥40 findings/store (likely over-firing: investigate): **${s.precisionRedFlags.join(', ')}**`
-    : '✓ No rule shows runaway per-store counts: precision looks healthy at scale.'
+    : '✓ No rule shows runaway per-store counts. This is a heuristic for over-firing, not a precision measurement: nothing here is labelled, so it says nothing about how many findings are correct.'
 }
 
 _Fetch-only view: JS-rendered stores surface via \`honeyguide-client-rendered-shell\`. A browser-rendered pass would deepen coverage of product/checkout pages._

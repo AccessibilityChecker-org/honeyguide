@@ -379,6 +379,40 @@ describe('options change what the scan does', () => {
     const elapsed = Date.now() - started;
     assert.ok(elapsed < 5_000, `a cancelled scan took ${elapsed}ms`);
     assert.ok(requestsSeen >= 2, 'the abort should have happened mid-flight');
+    // The assertion that fails when the abort handler is disabled: a scan that
+    // ignores the signal goes on to make thirty-odd requests. Only what was
+    // already in flight when the signal fired (at most `maxConcurrent`) may
+    // follow the second request.
+    assert.ok(
+      requestsSeen <= 2 + 6,
+      `${requestsSeen} requests were made after the signal fired: the abort was ignored`,
+    );
+  });
+
+  it('finishes within the deadline end to end, not only per request', async () => {
+    // Every stage -- fetch fan-out, checks, probes -- must be inside the same
+    // clock. A deadline applied per request lets a scan of forty 300ms requests
+    // run for many times its stated bound.
+    const { fetch: routed } = routedFetch(GOOD_ROUTES);
+    const slowFetch = (async (url: string, init: RequestInit) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return routed(url, init);
+    }) as unknown as typeof fetch;
+
+    const started = Date.now();
+    const outcome = await checkReadiness('https://store.example', {
+      fetch: slowFetch,
+      resolveDns: stubResolver({}),
+      deadlineMs: 1_000,
+      uaProbes: false,
+    }).then(
+      () => 'report',
+      (error: unknown) => (error instanceof HoneyguideError ? error.code : 'foreign error'),
+    );
+    const elapsed = Date.now() - started;
+
+    assert.ok(elapsed < 2_500, `a 1000ms deadline let the scan run for ${elapsed}ms`);
+    assert.notEqual(outcome, 'foreign error');
   });
 
   it('timeoutMs is applied per request', async () => {

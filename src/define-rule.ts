@@ -56,6 +56,15 @@ export interface RuleDefinitionInput {
   readonly options?: RuleOptions;
   readonly enabled?: boolean;
   readonly messages?: Partial<RuleMessages>;
+  /**
+   * Evaluate elements that are outside the accessibility tree too.
+   *
+   * Off by default: a control nobody can see or reach is not a barrier, and
+   * reporting a `display: none` menu item as a blocker sent people to fix
+   * menus that were closed. Page-level rules whose selector is `html` set this,
+   * because an anti-flicker `<html style="display:none">` is still the page.
+   */
+  readonly includeHidden?: boolean;
 }
 
 /** A rule after defaults are filled in. This is what both engines execute. */
@@ -79,12 +88,21 @@ export interface Rule {
   readonly options: RuleOptions;
   readonly enabled: boolean;
   readonly messages: RuleMessages;
+  readonly includeHidden: boolean;
 }
 
 /** The metadata half of a rule: everything except the executable parts. */
 export type RuleMeta = Omit<
   Rule,
-  'selector' | 'matches' | 'evaluate' | 'options' | 'enabled' | 'messages' | 'tags' | 'axeImpact'
+  | 'selector'
+  | 'matches'
+  | 'evaluate'
+  | 'options'
+  | 'enabled'
+  | 'messages'
+  | 'tags'
+  | 'axeImpact'
+  | 'includeHidden'
 >;
 
 const DOCS_BASE = 'https://github.com/AccessibilityChecker-org/honeyguide/blob/main/docs/rules';
@@ -114,6 +132,7 @@ export function defineRule(definition: RuleDefinitionInput): Rule {
     options: definition.options ?? {},
     enabled: definition.enabled !== false,
     messages: resolveMessages(definition.messages, help),
+    includeHidden: definition.includeHidden === true,
   };
 }
 

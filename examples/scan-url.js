@@ -34,12 +34,24 @@ try {
 
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage();
+  // `bypassCSP`: a page whose Content-Security-Policy forbids inline or
+  // same-origin scripts would otherwise block the injected bundle, and the scan
+  // would fail on exactly the well-configured sites worth scanning.
+  const context = await browser.newContext({ bypassCSP: true });
+  const page = await context.newPage();
   await page.goto(url, { waitUntil: 'domcontentloaded' });
 
   // The two lines.
   await page.addScriptTag({ path: bundlePath });
-  const results = await page.evaluate(() => window.Honeyguide.scanSerializable(document));
+  const results = await page.evaluate(() => {
+    const report = window.Honeyguide.scanSerializable(document);
+    // The bundle runs in the page's own realm. Remove the global it defined so
+    // nothing the page does afterwards can find or collide with it. Page code
+    // that has already replaced DOM methods can still mislead any in-page
+    // scanner, this one included; that is a property of running in the page.
+    delete window.Honeyguide;
+    return report;
+  });
 
   report(results);
 } finally {

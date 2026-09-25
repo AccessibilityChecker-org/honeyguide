@@ -56,6 +56,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Trusted publishing needs npm 11.5.1 or later; Node 22's bundled npm is older.
+      - run: npm install -g npm@latest
+      - run: npm --version
       # Trusted publishing (OIDC) is preferred and needs no token at all.
       # NODE_AUTH_TOKEN is the fallback while trusted publishing is being set up.
       - run: npm publish --provenance --access public

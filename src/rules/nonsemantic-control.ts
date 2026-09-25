@@ -1,7 +1,7 @@
 import { defineRule } from '../define-rule.js';
 import { AGENT_IMPACT } from '../severity.js';
 import {
-  approximateName,
+  accessibleName,
   explicitRole,
   isFocusable,
   looksClickableByCursor,
@@ -66,7 +66,7 @@ export default defineRule({
     // banner uses it, so this path is constrained to leaf-ish named elements and
     // only ever produces needs-review.
     if (looksClickableByCursor(node) === true) {
-      const name = approximateName(node);
+      const name = accessibleName(node);
       return name.length >= 1 && name.length <= 60 && node.childElementCount <= 3;
     }
     return false;
@@ -75,7 +75,7 @@ export default defineRule({
     const inlineHandler = hasInlineHandler(node);
     const wrapsControl = containsControl(node);
     this.data({
-      name: approximateName(node).slice(0, 80),
+      name: accessibleName(node).slice(0, 80),
       via: inlineHandler ? 'inline-handler' : 'cursor-pointer',
       wrapsControl,
     });

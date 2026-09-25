@@ -116,5 +116,4 @@ export function configureAxe(axe: { configure(payload: AxeConfigurePayload): voi
 export { AGENT_IMPACT, HONEYGUIDE_TAG, meta, metaById, rules, toAxePayload };
 export type { AgentImpact, AxeConfigurePayload, EnrichedResults, RuleMeta, ScanOptions };
 
-/** The version this bundle was built from, substituted at build time. */
-export const VERSION: string = __HONEYGUIDE_VERSION__;
+export { VERSION } from './version.js';

@@ -169,11 +169,30 @@ function axeImpact(value: unknown): EnrichedFinding['impact'] {
  * every consumer of `honeyguide/axe`. `enrich` is documented as taking axe's
  * results, so it must not quietly narrow them.
  */
+/**
+ * axe writes a shadow-DOM target as a nested array — `[['#host', 'button']]`,
+ * one selector per shadow boundary. Filtering to strings dropped those nodes'
+ * targets entirely; they are kept as one selector per boundary joined with
+ * `>>>`, the piercing combinator Playwright and Puppeteer understand.
+ */
+function targetSelectors(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) return [];
+  const selectors: string[] = [];
+  for (const entry of value) {
+    if (typeof entry === 'string') selectors.push(entry);
+    else if (Array.isArray(entry)) {
+      const parts = entry.filter((part): part is string => typeof part === 'string');
+      if (parts.length > 0) selectors.push(parts.join(' >>> '));
+    }
+  }
+  return selectors;
+}
+
 function toNode(value: unknown): EnrichedNodeResult {
   if (!isRecord(value)) return { target: [], html: '', data: null, relatedTargets: [] };
   return {
     ...value,
-    target: stringArray(value['target']),
+    target: targetSelectors(value['target']),
     html: textOr(value['html'], ''),
     data: isRecord(value['data']) ? (value['data'] as NodeResult['data']) : null,
     relatedTargets: stringArray(value['relatedTargets']),

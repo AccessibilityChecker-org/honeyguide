@@ -154,7 +154,10 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
 // of the script body.
 // ---------------------------------------------------------------------------
 
-const MODEL_CONTEXT_CALL = /\b(?:document|navigator)\.modelContext\s*\??\.\s*[A-Za-z$_][\w$]*\s*\(/;
+// Only the calls that REGISTER something. `unregisterTool` and `clearContext`
+// are the opposite, and matching any method credited a page for tearing down.
+const MODEL_CONTEXT_CALL =
+  /\b(?:document|navigator)\.modelContext\s*\??\.\s*(?:registerTool|registerTools|provideContext)\s*\(/;
 
 function detectWebMcp(context: ScanContext): string | null {
   const routes: string[] = [];
@@ -170,7 +173,10 @@ function detectWebMcp(context: ScanContext): string | null {
     routes.push(`${probedTools.length} tool(s) registered at runtime${detail}`);
   }
 
-  const declarative = elementsWithAttribute(context.document, 'toolname', CODE_CONTAINERS);
+  // `toolname=""` declares nothing.
+  const declarative = elementsWithAttribute(context.document, 'toolname', CODE_CONTAINERS).filter(
+    (element) => (element.attr('toolname') ?? '').trim() !== '',
+  );
   if (declarative.length > 0) {
     routes.push(`${declarative.length} declarative form tool(s)`);
   }
@@ -192,9 +198,14 @@ function detectWebMcp(context: ScanContext): string | null {
 }
 
 function hasImperativeRegistration(context: ScanContext): boolean {
+  // An empty `<script type="application/mcp">` declares nothing either.
   const mcpScriptType = context.document
     .elements('script')
-    .some((script) => /^application\/mcp(?:\+json)?$/i.test((script.attr('type') ?? '').trim()));
+    .some(
+      (script) =>
+        /^application\/mcp(?:\+json)?$/i.test((script.attr('type') ?? '').trim()) &&
+        script.rawContents.trim() !== '',
+    );
   if (mcpScriptType) return true;
 
   return context.document

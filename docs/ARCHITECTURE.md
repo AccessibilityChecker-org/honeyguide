@@ -12,8 +12,7 @@ src/
   severity.ts        The agent-impact scale, and its mapping onto axe's scale.
 
   html/
-    tokenizer.ts     Tolerant HTML tokenizer, a state machine over the source.
-    document.ts      Queryable document model built from the tokens.
+    document.ts      Queryable document model over parse5's tree.
 
   net/
     ip.ts            IP parsing and CIDR classification.
@@ -40,7 +39,7 @@ src/
     main.ts          The command. Returns an exit code; it never calls process.exit.
 
   browser.ts         The browser entry point, bundled to dist/browser/honeyguide.js.
-  net/pinned-fetch.ts  Optional Node transport that connects to the validated address.
+  net/pinned-fetch.ts  Default Node transport: undici, connecting only to the validated address.
 ```
 
 `bin/honeyguide.js` is a shim that calls `main()` and sets `process.exitCode`. Everything
@@ -59,16 +58,18 @@ parse it. Pattern matching is fine right up until it is not:
 None of these are exotic; all four occur on ordinary sites, and each one produces a wrong
 measurement rather than an error, which is the worst failure mode a measurement tool has.
 
-The alternative was a parser dependency, and zero runtime dependencies is a property
-worth keeping for something people run in CI. So `src/html` implements the
-tokenization states from the HTML Standard that decide where a tag starts and ends,
-including raw-text elements, comments, unquoted attributes and end-of-input in every
-state. `document.ts` then reconstructs nesting using the implied-end-tag rules, so an
-unclosed `<p>` or a bare `<li>` yields the shape a browser would build.
-
-It is not a conforming parser and does not try to be. It never throws, always terminates,
-and every state advances the cursor. `test/unit/html.test.ts` is the list of cases that
-pattern matching gets wrong, plus a hostile-input set that asserts no throw and no hang.
+Parsing is parse5's — the reference WHATWG HTML parser, the one jsdom is built on. An
+earlier version carried its own tolerant tokenizer and tree builder to keep runtime
+dependencies at zero, and it was the single largest source of defects in the codebase:
+quadratic raw-text scanning, offsets shifted by a Turkish `İ`, `</script/>` left open,
+`<//>` rendered as text, an entity table read through the prototype chain. Each was a
+solved problem in a spec-complete parser, and each fix produced a regression the next review
+found. So `src/html/document.ts` now decides only what to READ out of the tree — which
+elements render text, which are chrome, what counts as the page's own copy — and
+`test/sweeps/browser-parity.test.ts` holds that reading to what a browser renders. The
+same reasoning picks `robots-parser` for robots.txt, `dom-accessibility-api` for accessible
+names, `content-security-policy-parser` for CSP, and undici for the transport: none of them
+has dependencies of its own, and every one replaces a class of bug this project had.
 
 The DOM rules do not use any of this. They run against a real document (browser, jsdom,
 Playwright) where real DOM semantics are available.
@@ -130,8 +131,9 @@ rules follow from that:
    `recordValues(x)` exists because `Object.values("abc")` returns the characters, which is
    a silent wrong answer when `x` came from someone else's server.
 3. **Failures degrade, and say so.** A check that cannot run is reported as `na` with
-   `unmeasured: true` and an evidence string explaining why, never as a `fail`. A spent
-   deadline is a fact about the scan, not a finding about the site.
+   `unmeasured: true` and an evidence string explaining why, never as a `fail`. It earns
+   nothing and stays in the denominator, so a partial scan's score is a lower bound on the
+   complete one; a spent deadline is a fact about the scan, not a finding about the site.
 
 ## Scoring
 

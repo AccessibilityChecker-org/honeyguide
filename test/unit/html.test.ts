@@ -1,22 +1,22 @@
 /**
- * The HTML tokenizer and document model.
+ * The document model over parse5.
  *
- * Every case here is one the previous regular-expression extraction got wrong.
- * Real pages contain all of them, which is the whole argument for parsing.
+ * Every case here is one that a regular-expression extraction, or the
+ * hand-written tokenizer this replaced, got wrong. Real pages contain all of
+ * them, which is the whole argument for a spec-complete parser.
  */
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { HtmlDocument, MAX_TREE_DEPTH } from '../../src/html/document.js';
-import { decodeEntities, tokenize } from '../../src/html/tokenizer.js';
+import { HtmlDocument } from '../../src/html/document.js';
 
 /** A short, printable label for an input in an assertion message. */
 function preview(input: string): string {
   return JSON.stringify(input.length > 24 ? `${input.slice(0, 24)}…` : input);
 }
 
-describe('tokenizer: markup that breaks regular expressions', () => {
+describe('parser: markup that breaks regular expressions', () => {
   it('does not end a tag at a > inside an attribute value', () => {
     const doc = HtmlDocument.parse('<a href="/x" title="a>b">Link text</a>');
     assert.equal(doc.links()[0]?.text, 'Link text');
@@ -26,7 +26,8 @@ describe('tokenizer: markup that breaks regular expressions', () => {
   it('treats a bare < in prose as text, not a tag', () => {
     const doc = HtmlDocument.parse('<p>if a < b then c</p>');
     assert.equal(doc.text, 'if a < b then c');
-    assert.equal([...doc.allElements()].length, 1);
+    assert.equal(doc.elements('p').length, 1);
+    assert.equal(doc.has('b'), false, '"< b" must not open an element');
   });
 
   it('does not read markup inside a script body', () => {
@@ -116,7 +117,6 @@ describe('tokenizer: markup that breaks regular expressions', () => {
       ' <div> </div>',
     ];
     for (const input of hostile) {
-      assert.doesNotThrow(() => tokenize(input), `tokenize threw on ${preview(input)}`);
       const doc = HtmlDocument.parse(input);
       // Parsing returning is not the claim. Everything the checks actually call
       // has to survive too, which is where a recursive traversal would blow up.
@@ -136,23 +136,8 @@ describe('tokenizer: markup that breaks regular expressions', () => {
 
     assert.equal(doc.text, 'x');
     assert.equal(doc.elements('div').length, depth, 'every element should still be findable');
-    assert.equal([...doc.allElements()].length, depth);
-  });
-
-  it('caps how deep the reconstructed tree goes', () => {
-    const deep = `${'<div>'.repeat(MAX_TREE_DEPTH + 50)}x`;
-    const doc = HtmlDocument.parse(deep);
-    let deepest = 0;
-    for (const element of doc.allElements()) {
-      let depth = 0;
-      let ancestor = element.parent;
-      while (ancestor !== null) {
-        depth += 1;
-        ancestor = ancestor.parent;
-      }
-      deepest = Math.max(deepest, depth);
-    }
-    assert.ok(deepest <= MAX_TREE_DEPTH + 1, `tree reached depth ${deepest}`);
+    // Plus the html, head and body a browser synthesises.
+    assert.equal([...doc.allElements()].length, depth + 3);
   });
 
   it('keeps script contents verbatim, so JSON-LD stays parseable', () => {
@@ -176,7 +161,7 @@ describe('tokenizer: markup that breaks regular expressions', () => {
 
   it('accepts a non-string without throwing', () => {
     assert.equal(HtmlDocument.parse(undefined as unknown as string).text, '');
-    assert.deepEqual(tokenize(null as unknown as string), []);
+    assert.equal(HtmlDocument.parse(null as unknown as string).text, '');
   });
 });
 
@@ -261,18 +246,22 @@ describe('document model: the queries the checks use', () => {
   });
 });
 
-describe('character references', () => {
+describe("character references (parse5's full table)", () => {
   it('decodes the common named and numeric references', () => {
     assert.equal(
-      decodeEntities('a &amp; b &lt;c&gt; &quot;d&quot; &#39;e&#39;'),
+      HtmlDocument.parse('<p>a &amp; b &lt;c&gt; &quot;d&quot; &#39;e&#39;</p>').text,
       'a & b <c> "d" \'e\'',
     );
-    assert.equal(decodeEntities('&#8212;&#x2014;'), '——');
-    assert.equal(decodeEntities('caf&eacute;'), 'café');
+    assert.equal(HtmlDocument.parse('<p>&#8212;&#x2014;</p>').text, '——');
+    assert.equal(HtmlDocument.parse('<p>caf&eacute;</p>').text, 'café');
   });
 
   it('leaves an unknown reference alone rather than deleting it', () => {
-    assert.equal(decodeEntities('&notarealentity;'), '&notarealentity;');
+    assert.equal(HtmlDocument.parse('<p>&zzznotreal;</p>').text, '&zzznotreal;');
+    // `&not` is a legacy reference the standard resolves WITHOUT a semicolon,
+    // so `&notarealentity;` really is `¬arealentity;` in a browser. The old
+    // hand-written table did not know that, and asserted the opposite.
+    assert.equal(HtmlDocument.parse('<p>&notarealentity;</p>').text, '¬arealentity;');
   });
 
   it('resolves numeric references the standard calls errors to U+FFFD', () => {
@@ -281,37 +270,47 @@ describe('character references', () => {
     // standard says an out-of-range value, null, or a lone surrogate is
     // U+FFFD. Emitting the surrogate would put an unpaired code unit into
     // strings that are later serialised as JSON.
-    assert.equal(decodeEntities('&#999999999;'), '\uFFFD');
-    assert.equal(decodeEntities('&#0;'), '\uFFFD');
-    assert.equal(decodeEntities('&#xD800;'), '\uFFFD');
-    assert.equal(decodeEntities('&notarealentity;'), '&notarealentity;');
+    assert.equal(HtmlDocument.parse('<p>&#999999999;</p>').text, '\uFFFD');
+    assert.equal(HtmlDocument.parse('<p>&#0;</p>').text, '\uFFFD');
+    assert.equal(HtmlDocument.parse('<p>&#xD800;</p>').text, '\uFFFD');
+    assert.equal(HtmlDocument.parse('<p>&zzznotreal;</p>').text, '&zzznotreal;');
+  });
+
+  it('does not read entity names through the prototype chain', () => {
+    // `&constructor;` became the source text of a built-in function, because
+    // the old table was a plain object indexed without an own-property check.
+    for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const text = HtmlDocument.parse(`<p>&${name};</p>`).text;
+      assert.ok(!text.includes('function'), `&${name}; -> ${JSON.stringify(text)}`);
+      assert.ok(!text.includes('[object'), `&${name}; -> ${JSON.stringify(text)}`);
+    }
   });
 
   it('remaps the windows-1252 references legacy tools emitted', () => {
     // 0x80-0x9F are C1 controls and no author ever meant one. `&#147;` is a
     // left double quote in every real document; passing it through put an
     // invisible control character into titles and evidence strings.
-    assert.equal(decodeEntities('&#147;quoted&#148;'), '\u201cquoted\u201d');
-    assert.equal(decodeEntities('&#151;dash'), '\u2014dash');
-    assert.equal(decodeEntities('&#128;'), '€');
+    assert.equal(HtmlDocument.parse('<p>&#147;quoted&#148;</p>').text, '\u201cquoted\u201d');
+    assert.equal(HtmlDocument.parse('<p>&#151;dash</p>').text, '\u2014dash');
+    assert.equal(HtmlDocument.parse('<p>&#128;</p>').text, '€');
     // The correctly-spelled references for the same characters are untouched.
-    assert.equal(decodeEntities('&#8220;ok&#8221;'), '\u201cok\u201d');
+    assert.equal(HtmlDocument.parse('<p>&#8220;ok&#8221;</p>').text, '\u201cok\u201d');
   });
 
   it('treats named references as case-sensitive, because HTML does', () => {
     // `&Uuml;` is U+00DC and `&uuml;` is U+00FC. Case-folding the lookup
     // decoded German and French headings to the wrong case.
-    assert.equal(decodeEntities('&Uuml;ber uns'), 'Über uns');
-    assert.equal(decodeEntities('&Eacute;cole'), 'École');
-    assert.equal(decodeEntities('&Auml;pfel &auml;pfel'), 'Äpfel äpfel');
+    assert.equal(HtmlDocument.parse('<p>&Uuml;ber uns</p>').text, 'Über uns');
+    assert.equal(HtmlDocument.parse('<p>&Eacute;cole</p>').text, 'École');
+    assert.equal(HtmlDocument.parse('<p>&Auml;pfel &auml;pfel</p>').text, 'Äpfel äpfel');
     // The all-caps ASCII aliases HTML really does define still decode.
-    assert.equal(decodeEntities('&AMP;&LT;&GT;&COPY;'), '&<>©');
+    assert.equal(HtmlDocument.parse('<p>&AMP;&LT;&GT;&COPY;</p>').text, '&<>©');
     // A spelling HTML does not define is left alone rather than guessed at.
-    assert.equal(decodeEntities('&Amp;'), '&Amp;');
+    assert.equal(HtmlDocument.parse('<p>&Amp;</p>').text, '&Amp;');
   });
 });
 
-describe('tokenizer: raw-text end tags', () => {
+describe('parser: raw-text end tags', () => {
   it('finds the end tag when a character above ASCII changes length in lower case', () => {
     // U+0130 (Turkish dotted capital I) lowercases to TWO code units, so an
     // index into a lowercased copy of the document no longer addresses the same
@@ -410,7 +409,7 @@ describe('document model: text that renders for nobody', () => {
   });
 });
 
-describe('tokenizer: CDATA', () => {
+describe('parser: CDATA', () => {
   it('does not let an unterminated CDATA swallow the document', () => {
     // `<![CDATA[` was consumed to `]]>` or, failing that, to end of input. In
     // HTML content a browser treats it as a bogus comment ending at the first
@@ -427,14 +426,15 @@ describe('tokenizer: CDATA', () => {
     assert.match(doc.text, /Everything after this must still be visible/);
   });
 
-  it('still consumes a well-formed CDATA section whole', () => {
-    const doc = HtmlDocument.parse('<p>before</p><![CDATA[ <h1>not a heading</h1> ]]><p>after</p>');
-    assert.equal(doc.headings().length, 0);
+  it('treats CDATA in HTML content as a bogus comment, as a browser does', () => {
+    // Outside foreign content `<![CDATA[` is a bogus comment that ends at the
+    // first `>` -- here the one closing `]]>` -- and what follows is markup again.
+    const doc = HtmlDocument.parse('<p>before</p><![CDATA[ x ]]><p>after</p>');
     assert.equal(doc.text, 'before after');
   });
 });
 
-describe('tokenizer: cost', () => {
+describe('parser: cost', () => {
   it('parses a document full of raw-text elements in linear time', () => {
     // Lowercasing the whole document once per <script> made this quadratic:
     // 2 MiB of script tags took 20 seconds, blocking the event loop so that no

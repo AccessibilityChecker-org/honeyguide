@@ -21,7 +21,6 @@ import { InvalidArgumentError } from '../errors.js';
 import type { Rule, RuleContext, RuleOptions, RuleVerdict } from '../define-rule.js';
 import { HONEYGUIDE_TAG } from '../define-rule.js';
 import { rules } from '../registry.js';
-import type { RuleResult } from '../core/engine.js';
 import type { EnrichedResults } from '../results.js';
 import { enrich } from '../results.js';
 import type { AxeImpact } from '../severity.js';
@@ -91,18 +90,28 @@ export interface AxeRunOptions {
 export type AxeContext =
   Document | Element | string | { readonly include?: unknown; readonly exclude?: unknown };
 
-/** The shape of `axe.run`'s resolved value that this adapter reads. */
-export interface AxeResults {
-  readonly violations: readonly RuleResult[];
-  readonly incomplete: readonly RuleResult[];
-  readonly passes: readonly RuleResult[];
-  readonly inapplicable: readonly RuleResult[];
+/**
+ * What `axe.run` resolves to, as axe produces it.
+ *
+ * Deliberately not `RuleResult`: raw axe findings carry no `honeyguide` block
+ * and nest per-check data under `node.any[]`, so typing them as enriched
+ * results promised fields that were not there and conflicted with axe-core's
+ * own declarations. `run()` below is what turns these into `EnrichedResults`.
+ */
+export interface AxeRawResults {
+  readonly violations: readonly unknown[];
+  readonly incomplete: readonly unknown[];
+  readonly passes: readonly unknown[];
+  readonly inapplicable: readonly unknown[];
 }
+
+/** @deprecated Renamed `AxeRawResults`; it never held enriched results. */
+export type AxeResults = AxeRawResults;
 
 /** The two axe methods this adapter calls. */
 export interface AxeLike {
   configure(payload: AxeConfigurePayload): void;
-  run(context?: AxeContext, options?: AxeRunOptions): Promise<AxeResults>;
+  run(context?: AxeContext, options?: AxeRunOptions): Promise<AxeRawResults>;
 }
 
 // ---------------------------------------------------------------------------
@@ -167,9 +176,11 @@ export function toAxePayload(): AxeConfigurePayload {
  *
  * @throws {InvalidArgumentError} when the argument is not an axe instance.
  */
-export function configure(axe: unknown): AxeLike {
+export function configure<T>(axe: T): T & AxeLike {
   assertAxe(axe);
   axe.configure(toAxePayload());
+  // The caller keeps their own instance type -- axe-core's, if that is what
+  // they passed -- with only the two methods this adapter needs asserted.
   return axe;
 }
 

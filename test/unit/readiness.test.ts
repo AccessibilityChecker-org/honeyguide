@@ -884,37 +884,60 @@ describe('readiness: robots.txt parsing', () => {
     assert.equal(isRootDisallowed(groups, 'GPTBot'), true);
   });
 
-  it('survives a malformed file without throwing', () => {
+  it('survives a malformed file without throwing, and disallows nobody', () => {
     const groups = parseRobots('nonsense\n\n:::\nDisallow: /x\nUser-agent:\n');
-    // The claim is about SEMANTICS, not the return type. Junk lines contribute
-    // no groups, and the one User-agent line names no product token, so it
-    // carries no rules either.
-    assert.deepEqual(groups, [{ agents: [], rules: [] }]);
     assert.equal(isRootDisallowed(groups, 'GPTBot'), false);
+    assert.deepEqual([...groups.sitemaps()], []);
   });
 
   it('does not let a bare User-agent line stand in for every bot', () => {
-    // `name.includes('')` is true for everything, so recording an empty product
-    // token made one malformed line block all 16 AI agents...
     const stray = parseRobots('User-agent:\nDisallow: /\n');
     assert.equal(isRootDisallowed(stray, 'GPTBot'), false);
-
-    // ...and, worse, shadow a real block-everything wildcard group below it.
     const shadowed = parseRobots('User-agent:\nAllow: /\n\nUser-agent: *\nDisallow: /\n');
     assert.equal(isRootDisallowed(shadowed, 'GPTBot'), true);
   });
 
-  it('matches the user-agent product token, not any substring of it', () => {
-    const substring = parseRobots('User-agent: bot\nDisallow: /\n');
-    assert.equal(isRootDisallowed(substring, 'GPTBot'), false, '"bot" is not a prefix of GPTBot');
+  it('matches the user-agent product token exactly, case-insensitively', () => {
+    // RFC 9309 matches the product token, not a substring and not a prefix.
+    // `robots-parser` implements that reading; an earlier hand-written matcher
+    // used a prefix, which this codebase no longer asserts.
+    assert.equal(isRootDisallowed(parseRobots('User-agent: bot\nDisallow: /\n'), 'GPTBot'), false);
     assert.equal(
       isRootDisallowed(parseRobots('User-agent: ai\nDisallow: /\n'), 'anthropic-ai'),
       false,
     );
+    assert.equal(
+      isRootDisallowed(parseRobots('User-agent: gptbot\nDisallow: /\n'), 'GPTBot'),
+      true,
+    );
+    assert.equal(
+      isRootDisallowed(parseRobots('User-agent: Claude\nDisallow: /\n'), 'ClaudeBot'),
+      false,
+    );
+  });
 
-    // A prefix still matches, which is how `User-agent: Google` covers Googlebot-Image.
-    const prefix = parseRobots('User-agent: Claude\nDisallow: /\n');
-    assert.equal(isRootDisallowed(prefix, 'ClaudeBot'), true);
+  it('applies longest-match precedence, so an empty Allow does not override Disallow: /', () => {
+    // An empty `Allow:` matches nothing and must not win over `Disallow: /`.
+    assert.equal(
+      isRootDisallowed(parseRobots('User-agent: *\nAllow:\nDisallow: /\n'), 'GPTBot'),
+      true,
+    );
+    assert.equal(
+      isRootDisallowed(parseRobots('User-agent: *\nDisallow: /\nAllow: /$\n'), 'GPTBot'),
+      false,
+    );
+    assert.equal(isRootDisallowed(parseRobots('User-agent: *\nDisallow: /*\n'), 'GPTBot'), true);
+  });
+
+  it('reads Sitemap: lines whatever their case', () => {
+    const groups = parseRobots(
+      'SITEMAP: https://s.example/a.xml\nsitemap:https://s.example/b.xml\n',
+      'https://s.example',
+    );
+    assert.deepEqual(
+      [...groups.sitemaps()],
+      ['https://s.example/a.xml', 'https://s.example/b.xml'],
+    );
   });
 });
 
@@ -954,5 +977,54 @@ describe('readiness: DNS is a required control', () => {
         }),
       /will not scan https:\/\/example\.com/,
     );
+  });
+});
+
+describe('readiness: trust pages behind a shared navigation menu', () => {
+  it('tells pages apart by their own content, not the chrome they share', async () => {
+    // A long shared nav made every page look like every other page, so real
+    // about, contact and privacy pages were reported as missing.
+    const nav = `<nav>${Array.from({ length: 80 }, (_unused, index) => `<a href="/c${index}">Category number ${index} with a long label</a>`).join('')}</nav>`;
+    const page = (title: string, copy: string): string =>
+      `<html lang="en"><head><title>${title}</title></head><body><header>${nav}</header>` +
+      `<main><h1>${title}</h1><p>${copy.repeat(12)}</p></main><footer>${nav}</footer></body></html>`;
+    const routes = {
+      '/': {
+        headers: { 'content-type': 'text/html' },
+        chunks: [page('Home', 'Welcome to the shop, browse the catalogue. ')],
+      },
+      '/about': {
+        headers: { 'content-type': 'text/html' },
+        chunks: [page('About', 'We have made boots since 1998 in a small workshop. ')],
+      },
+      '/contact': {
+        headers: { 'content-type': 'text/html' },
+        chunks: [page('Contact', 'Write to hello at the shop or call the workshop. ')],
+      },
+      '/privacy': {
+        headers: { 'content-type': 'text/html' },
+        chunks: [page('Privacy', 'What we store, for how long, and how to ask us to delete it. ')],
+      },
+    };
+    const report = await scanRoutes('https://nav.example', routes, { uaProbes: false });
+    const trust = report.checks.find((check) => check.id === 'trust-pages');
+    assert.equal(trust?.status, 'pass', trust?.evidence);
+  });
+});
+
+describe('readiness: robots.txt that cannot be fetched', () => {
+  it('treats a 5xx as disallow-all, and a 4xx as default-allow', async () => {
+    const status = async (code: number): Promise<string> => {
+      const report = await scanRoutes(
+        'https://r.example',
+        { ...GOOD_ROUTES, '/robots.txt': { status: code, headers: {}, chunks: ['down'] } },
+        { uaProbes: false },
+      );
+      const check = report.checks.find((entry) => entry.id === 'ai-crawler-access');
+      return `${check?.status ?? 'missing'}: ${check?.evidence ?? ''}`;
+    };
+    // RFC 9309 §2.3.1.4: unavailable means fully disallowed until it recovers.
+    assert.match(await status(503), /^fail.*disallowed/);
+    assert.match(await status(404), /^partial.*default-allow/);
   });
 });

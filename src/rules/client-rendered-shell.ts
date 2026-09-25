@@ -27,6 +27,7 @@ export default defineRule({
   name: 'Client-rendered shell (invisible to non-JS agents)',
   agentImpact: AGENT_IMPACT.SERIOUS,
   selector: 'html',
+  includeHidden: true,
   matches(): boolean {
     return true;
   },

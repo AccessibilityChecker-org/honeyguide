@@ -370,7 +370,11 @@ export class HttpClient {
           read = await readBodyCapped(response, allowance, headers, signal);
         }
       } finally {
-        this.options.budget.settleBytes(allowance.granted, read.bytes);
+        // Whatever arrived is charged, whether or not the read finished.
+        this.options.budget.settleBytes(
+          allowance.granted,
+          Math.max(read.bytes, allowance.consumed),
+        );
       }
       const reserved = allowance.granted;
 
@@ -417,6 +421,7 @@ export class HttpClient {
     const budget = this.options.budget;
     let granted = budget.reserveBytes(Math.min(requested, RESERVATION_SLICE));
     return {
+      consumed: 0,
       get granted(): number {
         return granted;
       },
@@ -553,6 +558,15 @@ export interface ByteAllowance {
   readonly granted: number;
   /** Claim another slice, up to the caller's own cap. Returns the new total. */
   extend(): number;
+  /**
+   * Bytes actually received so far, kept current as chunks arrive.
+   *
+   * The read result carries the count only when the read completes. A body
+   * that timed out or was aborted half-way threw past that, and the bytes it
+   * had already pulled off the wire were never charged, so a scan could exceed
+   * `maxTotalBytes` by one partial body per failure.
+   */
+  consumed: number;
 }
 
 /** How much is claimed at a time. Small enough not to starve siblings. */
@@ -612,6 +626,9 @@ export async function readBodyCapped(
       bytes += value.byteLength;
       // Grow the claim rather than truncating, while the budget allows it.
       maxBytes = growAllowance(allowance, bytes, maxBytes);
+      // Charged even if the read is later aborted. Never more than was
+      // granted: bytes past the cap are discarded below, not kept.
+      allowance.consumed = Math.min(bytes, maxBytes);
       if (bytes > maxBytes) {
         const keep = value.byteLength - (bytes - maxBytes);
         if (keep > 0) parts.push(decoder.decode(value.subarray(0, keep), { stream: true }));
