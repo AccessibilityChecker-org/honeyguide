@@ -33,6 +33,7 @@ import {
 } from '../errors.js';
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
+import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
 import type { DnsResolver } from '../net/url-policy.js';
@@ -444,8 +445,11 @@ function validateOptions(input: unknown): ValidatedOptions {
     userAgent: userAgent ?? DEFAULT_USER_AGENT,
     // A caller-supplied fetch is theirs to control; pinning replaces the
     // transport, so the two options would contradict each other.
+    // On by default: without it the address the policy approved and the
+    // address the socket reaches are two separate DNS answers, which is the
+    // DNS-rebinding gap. Off only when the caller supplies the transport.
     pinResolvedAddress:
-      options['fetch'] === undefined && readBoolean(options, 'pinResolvedAddress', false),
+      options['fetch'] === undefined && readBoolean(options, 'pinResolvedAddress', true),
     resolved: {
       probe: readBoolean(options, 'probe', false),
       probeAllowCrossOrigin: readBoolean(options, 'probeAllowCrossOrigin', false),
@@ -496,7 +500,34 @@ export async function checkReadiness(
   const { resolved, fetchImpl, policy, signal, userAgent, pinResolvedAddress } =
     validateOptions(options);
   const origin = normalizeSite(site);
-  const transport = pinResolvedAddress ? await createPinnedFetch({ policy }) : fetchImpl;
+  // The pinned transport holds a connection pool; it is closed however the scan
+  // ends, so a rejected scan does not leave sockets holding the process open.
+  const pinned = pinResolvedAddress ? createPinnedFetch({ policy }) : null;
+  try {
+    return await scanWithTransport({
+      origin,
+      resolved,
+      policy,
+      signal,
+      userAgent,
+      transport: pinned?.fetch ?? fetchImpl,
+    });
+  } finally {
+    await pinned?.close();
+  }
+}
+
+interface ScanInputs {
+  readonly origin: string;
+  readonly resolved: ResolvedReadinessOptions;
+  readonly policy: UrlPolicy;
+  readonly signal: AbortSignal | undefined;
+  readonly userAgent: string;
+  readonly transport: FetchLike;
+}
+
+async function scanWithTransport(input: ScanInputs): Promise<ReadinessReport> {
+  const { origin, resolved, policy, signal, userAgent, transport } = input;
 
   const budget = new ScanBudget({
     deadlineMs: resolved.deadlineMs,
@@ -826,7 +857,12 @@ async function runProbes(context: ScanContext): Promise<void> {
   const hook = context.options.probePage;
   if (hook === null) return;
   try {
-    context.pageProbe = asPageProbe(await hook(context.origin), context.warnings);
+    // A caller's browser is outside every per-request timeout, so it is bound
+    // here by what is left of the scan deadline: without this a hung hook
+    // outlived both the deadline and the caller's abort signal.
+    const limitMs = Math.max(1, Math.min(context.budget.remainingMs, context.options.timeoutMs));
+    const probed = await context.budget.race(hook(context.origin), 'probePage hook', limitMs);
+    context.pageProbe = asPageProbe(probed, context.warnings);
   } catch (error) {
     // A caller's browser failing is not a scan failure: fall back to the
     // fetch-only view, which then says it cannot see runtime registrations.

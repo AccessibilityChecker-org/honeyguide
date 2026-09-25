@@ -9,6 +9,8 @@
  * remote input and must not throw.
  */
 
+import robotsParser from 'robots-parser';
+
 import { HtmlDocument } from '../html/document.js';
 import type { HtmlElement } from '../html/document.js';
 import type { HttpResponse } from '../net/http-client.js';
@@ -23,7 +25,7 @@ import {
 } from '../validate.js';
 import type { JsonLdSummary, OpenApiSummary, ScanContext } from './types.js';
 
-/** AI user agents whose robots.txt treatment is evaluated. */
+/** AI crawlers whose access the robots.txt check reports on. */
 export const AI_BOTS: readonly string[] = [
   'GPTBot',
   'ChatGPT-User',
@@ -43,104 +45,42 @@ export const AI_BOTS: readonly string[] = [
   'DuckAssistBot',
 ];
 
-// ---------------------------------------------------------------------------
-// robots.txt
-// ---------------------------------------------------------------------------
-
-export interface RobotsRule {
-  readonly type: 'allow' | 'disallow';
-  readonly path: string;
-}
-
-export interface RobotsGroup {
-  readonly agents: string[];
-  readonly rules: RobotsRule[];
-}
-
-const ROBOTS_DIRECTIVE = /^(user-agent|disallow|allow)\s*:\s*(.*)$/i;
-
-/** Parse robots.txt into user-agent groups. A malformed file yields fewer groups. */
-export function parseRobots(body: string): RobotsGroup[] {
-  const groups: RobotsGroup[] = [];
-  let current: RobotsGroup | null = null;
-
-  for (const rawLine of body.split(/\r?\n/)) {
-    const line = rawLine.replace(/#.*$/, '').trim();
-    const match = ROBOTS_DIRECTIVE.exec(line);
-    if (match === null) continue;
-    const directive = (match[1] ?? '').toLowerCase();
-    const value = (match[2] ?? '').trim();
-
-    if (directive === 'user-agent') {
-      // Consecutive User-agent lines share one group; a rule starts a new one.
-      if (current === null || current.rules.length > 0) {
-        current = { agents: [], rules: [] };
-        groups.push(current);
-      }
-      // A bare `User-agent:` names no product token. Recording it as `''`
-      // would make every `name.includes(agent)` test true, so one malformed
-      // line would silently take over from the `*` group for every bot.
-      if (value !== '') current.agents.push(value.toLowerCase());
-    } else if (current !== null) {
-      current.rules.push({ type: directive === 'allow' ? 'allow' : 'disallow', path: value });
-    }
-  }
-  return groups;
-}
-
 /**
- * Does this rule path exclude the site root?
+ * A parsed robots.txt, answering the one question the checks ask of it.
  *
- * `/` and `/*` both match every path, and a trailing `$` anchors the match, so
- * `/$` excludes the root exactly. Anything more specific does not.
+ * Parsing and matching are `robots-parser`'s. Honeyguide carried its own for
+ * a while and it was wrong five separate times — substring user-agent
+ * matching, a bare `User-agent:` matching every bot, `Disallow: /*` not read
+ * as the root, an empty `Allow:` overriding `Disallow: /`, and precedence by
+ * order instead of by longest match. The library implements RFC 9309 and the
+ * Google extensions (`*`, `$`); this wrapper only chooses the URL to ask about.
  *
- * @see https://www.rfc-editor.org/rfc/rfc9309.html#name-the-allow-and-disallow-line
+ * User-agent lines match the crawler's product token exactly, case-insensitively:
+ * `User-agent: GPTBot` names GPTBot, and `User-agent: Claude` names a crawler
+ * called "Claude", not ClaudeBot. That is the library's (and RFC 9309's)
+ * reading, and it replaces an earlier prefix rule of Honeyguide's own.
  */
-function matchesRoot(rulePath: string): boolean {
-  const path = rulePath.trim();
-  if (path === '/' || path === '/*' || path === '/$') return true;
-  // A wildcard immediately after the root slash still matches everything.
-  return /^\/\*+\$?$/.test(path);
+export interface RobotsPolicy {
+  /** Is this crawler disallowed from the site root? */
+  isRootDisallowed(bot: string): boolean;
+  /** Every `Sitemap:` URL the file declares. */
+  sitemaps(): readonly string[];
 }
 
-/**
- * Does a robots.txt user-agent line name this crawler?
- *
- * RFC 9309 matches on the PRODUCT TOKEN, case-insensitively, and the major
- * crawlers extend that to a prefix so `User-agent: Google` covers
- * `Googlebot-Image`. Substring matching is not the same thing and is far too
- * broad: `User-agent: bot` would capture GPTBot, ClaudeBot, CCBot and six
- * others, and `User-agent: ai` would capture anthropic-ai.
- *
- * @see https://www.rfc-editor.org/rfc/rfc9309.html#name-the-user-agent-line
- */
-function namesBot(agent: string, botName: string): boolean {
-  return agent !== '' && botName.startsWith(agent);
+/** Parse a robots.txt body for the given origin. Never throws. */
+export function parseRobots(body: string, origin = 'https://robots.invalid'): RobotsPolicy {
+  const text = typeof body === 'string' ? body : '';
+  const parsed = robotsParser(`${origin}/robots.txt`, text);
+  const root = `${origin}/`;
+  return {
+    isRootDisallowed: (bot) => parsed.isDisallowed(root, bot) === true,
+    sitemaps: () => parsed.getSitemaps(),
+  };
 }
 
-/**
- * Is `bot` disallowed from the site root?
- *
- * RFC 9309 says a crawler obeys the union of every group whose user-agent line
- * names it, and falls back to the `*` groups only when no group names it.
- * Taking the first matching group instead lets a later group's restriction hide
- * behind an earlier permissive one.
- */
-export function isRootDisallowed(groups: readonly RobotsGroup[], bot: string): boolean {
-  const name = bot.toLowerCase();
-  const named = groups.filter((group) =>
-    group.agents.some((agent) => agent !== '*' && namesBot(agent, name)),
-  );
-  const applicable =
-    named.length > 0 ? named : groups.filter((group) => group.agents.includes('*'));
-  if (applicable.length === 0) return false;
-
-  const rules = applicable.flatMap((group) => group.rules);
-  const disallowsRoot = rules.some((rule) => rule.type === 'disallow' && matchesRoot(rule.path));
-  const allowsRoot = rules.some(
-    (rule) => rule.type === 'allow' && (rule.path === '' || matchesRoot(rule.path)),
-  );
-  return disallowsRoot && !allowsRoot;
+/** Is `bot` disallowed from the site root? Kept as a function for its callers. */
+export function isRootDisallowed(policy: RobotsPolicy, bot: string): boolean {
+  return policy.isRootDisallowed(bot);
 }
 
 // ---------------------------------------------------------------------------
@@ -397,14 +337,25 @@ export function summarizeJsonLd(document: HtmlDocument): JsonLdSummary {
     }
     collectTypes(parsed, types);
     organization ??= findNodeOfType(parsed, ORGANIZATION_TYPE);
-    if (!hasDateModified && hasKeyDeep(parsed, 'dateModified')) hasDateModified = true;
+    if (!hasDateModified && hasPlausibleDateDeep(parsed, 'dateModified')) hasDateModified = true;
   }
   return { blocks: blocks.length, types, invalid, organization, hasDateModified };
 }
 
-function hasKeyDeep(node: unknown, key: string): boolean {
+/**
+ * Does any node carry `key` with a value that is a plausible date?
+ *
+ * `dateModified: ""`, `dateModified: null` and `dateModified: "TBD"` all have
+ * the key; none of them says when the page changed.
+ */
+export function hasPlausibleDateDeep(node: unknown, key: string): boolean {
   for (const record of walkJson(node)) {
-    if (Object.prototype.hasOwnProperty.call(record, key)) return true;
+    const value = record[key];
+    if (typeof value !== 'string' || !/\d{4}/.test(value)) continue;
+    const parsed = Date.parse(value);
+    if (Number.isNaN(parsed)) continue;
+    const year = new Date(parsed).getUTCFullYear();
+    if (year >= 1995 && year <= new Date().getUTCFullYear() + 1) return true;
   }
   return false;
 }
@@ -454,7 +405,9 @@ export function parseOpenApi(response: HttpResponse | undefined): OpenApiSummary
     const text = asString(operation['description']) ?? asString(operation['summary']) ?? '';
     return text.length >= 10;
   }).length;
-  const withTypedErrors = operations.filter(hasTypedErrorResponse).length;
+  const withTypedErrors = operations.filter((operation) =>
+    hasTypedErrorResponse(operation, spec),
+  ).length;
 
   return {
     operationCount: operations.length,
@@ -485,24 +438,58 @@ function findDuplicates(values: readonly string[]): string[] {
  * overstatement; a content schema (or a `$ref` to one) is the thing that lets a
  * client handle the failure.
  */
-function hasTypedErrorResponse(operation: Readonly<Record<string, unknown>>): boolean {
+function hasTypedErrorResponse(
+  operation: Readonly<Record<string, unknown>>,
+  spec: Readonly<Record<string, unknown>>,
+): boolean {
   const responses = asRecord(operation['responses']);
   if (responses === undefined) return false;
 
   for (const [code, value] of Object.entries(responses)) {
     if (!/^[45]/.test(code)) continue;
-    const response = asRecord(value);
+    // A `$ref` is a pointer, not a contract: it counted as typed even when the
+    // response it named had no content and no schema, or did not exist.
+    const response = resolveLocalRef(asRecord(value), spec);
     if (response === undefined) continue;
-    if (asString(response['$ref']) !== undefined) return true;
     const content = asRecord(response['content']);
     if (content === undefined) continue;
     for (const media of Object.values(content)) {
       const mediaType = asRecord(media);
       if (mediaType === undefined) continue;
-      if (mediaType['schema'] !== undefined) return true;
+      if (
+        asRecord(mediaType['schema']) !== undefined ||
+        asString(mediaType['schema']) !== undefined
+      ) {
+        return true;
+      }
     }
   }
   return false;
+}
+
+/**
+ * Follow a local `$ref` (`#/components/responses/NotFound`) inside the spec.
+ *
+ * One hop, local only. A remote reference is a document this scan did not
+ * fetch, so it cannot be credited; a reference chain longer than one is rare
+ * and would need cycle protection this check does not want to carry.
+ */
+function resolveLocalRef(
+  node: Readonly<Record<string, unknown>> | undefined,
+  spec: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> | undefined {
+  if (node === undefined) return undefined;
+  const ref = asString(node['$ref']);
+  if (ref === undefined) return node;
+  if (!ref.startsWith('#/')) return undefined;
+  let current: unknown = spec;
+  for (const segment of ref.slice(2).split('/')) {
+    const record = asRecord(current);
+    if (record === undefined) return undefined;
+    current = record[segment.replace(/~1/g, '/').replace(/~0/g, '~')];
+  }
+  const resolved = asRecord(current);
+  return resolved !== undefined && asString(resolved['$ref']) === undefined ? resolved : undefined;
 }
 
 function collectOAuthScopes(spec: Readonly<Record<string, unknown>>): string[] {
@@ -530,7 +517,7 @@ export function scopesFromDiscovery(response: HttpResponse | undefined): string[
  * real pages and cheap to compare.
  */
 export function normalisedText(response: HttpResponse): string {
-  return HtmlDocument.parse(response.body).text.slice(0, 2000);
+  return HtmlDocument.parse(response.body).mainText.slice(0, 2000);
 }
 
 /**
@@ -624,10 +611,16 @@ export function hasApiSurface(context: ScanContext): boolean {
   if (looksLikeOpenApi(resources.openapi) || looksLikeOpenApi(resources.openapiWellKnown)) {
     return true;
   }
+  // `{}` at a well-known path is a catch-all answering JSON, not an API. Each
+  // document has to carry at least one of the fields its specification names.
   if (
-    isJsonResponse(resources.apiCatalog) ||
-    isJsonResponse(resources.oauthProtectedResource) ||
-    isJsonResponse(resources.oauthAuthorizationServer)
+    isUsefulJsonDocument(resources.apiCatalog, ['linkset', 'apis', 'links']) ||
+    isUsefulJsonDocument(resources.oauthProtectedResource, ['resource', 'authorization_servers']) ||
+    isUsefulJsonDocument(resources.oauthAuthorizationServer, [
+      'issuer',
+      'authorization_endpoint',
+      'token_endpoint',
+    ])
   ) {
     return true;
   }
@@ -652,7 +645,12 @@ const PURCHASE_INTENT = /\b(?:add to cart|buy now|shop now)\b/i;
  */
 export function looksLikeCommerce(context: ScanContext): boolean {
   const { resources } = context;
-  if (isJsonResponse(resources.ucp) || isJsonResponse(resources.acp)) return true;
+  if (
+    isUsefulJsonDocument(resources.ucp, ['ucp', 'services', 'version', 'capabilities']) ||
+    isUsefulJsonDocument(resources.acp, ['acp', 'version', 'endpoints', 'capabilities', 'checkout'])
+  ) {
+    return true;
+  }
 
   const types = [...context.jsonLd.types];
   if (types.some((type) => /^OnlineStore$/i.test(type))) return true;

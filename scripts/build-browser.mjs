@@ -39,7 +39,6 @@ const result = await build({
   minify: false,
   legalComments: 'inline',
   banner: { js: banner },
-  define: { __HONEYGUIDE_VERSION__: JSON.stringify(pkg.version) },
   metafile: true,
 });
 

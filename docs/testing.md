@@ -68,30 +68,30 @@ A sweep that passes because it tests nothing is worse than none, because it also
 stops people looking. Every sweep here was validated by reintroducing the defect
 it was written for and confirming it goes red:
 
-| sweep                | defect reintroduced                          | result         |
-| -------------------- | -------------------------------------------- | -------------- |
-| `regex-cost`         | `/Access denied \| .* used Cloudflare/`      | 711ms          |
-| `regex-cost`         | `/(?:^\|\n)\s*#{1,6}\s.*\bapi\b/`            | 13.6s          |
-| `regex-cost`         | `/^\s*(?:```\|~~~)/m` fence count            | 13.6s          |
-| `regex-cost`         | `/\]\((https?:\/\/[^)\s]+)\)/g`              | 1.5s           |
-| `text-body-cost`     | the `](` backtracking regex                  | 26.9s          |
-| `text-body-cost`     | the quadratic scan that replaced it          | 1.1s           |
-| `cost`               | `[...parent.children].filter().indexOf()`    | 11.9s          |
-| `cost`               | hidden-text test re-run per child            | 6.5s           |
-| `cost`               | label index rebuilt per node                 | 22.3s          |
-| `browser-parity`     | `<?xml …?>` emitted as text                  | 3 cases        |
-| `browser-parity`     | truncated tag emitted as text                | 4 cases        |
-| `browser-parity`     | nameless end tag emitted as text             | 3 cases        |
-| `browser-parity`     | unclosed `<a>` nesting                       | 2 cases        |
-| `offsets`            | tokenizer searching a lowercased copy        | `İ` everywhere |
-| `offsets`            | URL scanner searching a lowercased copy      | `İ` prefix     |
-| `address-classes`    | `::`/`::1` exception on the embedded bytes   | 2 wrappings    |
-| `concurrency`        | the increment-after-await gate               | peak 2 of 1    |
-| `evidence`           | `llms-txt` reporting `HTTP 200`              | 6 site shapes  |
-| `evidence`           | `/cart` credited on a catch-all              | 1 site shape   |
-| `evidence`           | a never-sent user-agent probe graded as fail | 1 budget       |
-| `evidence`           | `parseJsonBody` ignoring `response.ok`       | 1 body         |
-| `score-monotonicity` | unmeasured checks dropped from the divisor   | 3 site shapes  |
+| sweep                | defect reintroduced                           | result         |
+| -------------------- | --------------------------------------------- | -------------- |
+| `regex-cost`         | `/Access denied \| .* used Cloudflare/`       | 711ms          |
+| `regex-cost`         | `/(?:^\|\n)\s*#{1,6}\s.*\bapi\b/`             | 13.6s          |
+| `regex-cost`         | `/^\s*(?:```\|~~~)/m` fence count             | 13.6s          |
+| `regex-cost`         | `/\]\((https?:\/\/[^)\s]+)\)/g`               | 1.5s           |
+| `text-body-cost`     | the `](` backtracking regex                   | 26.9s          |
+| `text-body-cost`     | the quadratic scan that replaced it           | 1.1s           |
+| `cost`               | `[...parent.children].filter().indexOf()`     | 11.9s          |
+| `cost`               | hidden-text test re-run per child             | 6.5s           |
+| `cost`               | label index rebuilt per node                  | 22.3s          |
+| `browser-parity`     | `<?xml …?>` emitted as text                   | 3 cases        |
+| `browser-parity`     | truncated tag emitted as text                 | 4 cases        |
+| `browser-parity`     | nameless end tag emitted as text              | 3 cases        |
+| `browser-parity`     | unclosed `<a>` nesting                        | 2 cases        |
+| `offsets`            | the old tokenizer searching a lowercased copy | `İ` everywhere |
+| `offsets`            | URL scanner searching a lowercased copy       | `İ` prefix     |
+| `address-classes`    | `::`/`::1` exception on the embedded bytes    | 2 wrappings    |
+| `concurrency`        | the increment-after-await gate                | peak 2 of 1    |
+| `evidence`           | `llms-txt` reporting `HTTP 200`               | 6 site shapes  |
+| `evidence`           | `/cart` credited on a catch-all               | 1 site shape   |
+| `evidence`           | a never-sent user-agent probe graded as fail  | 1 budget       |
+| `evidence`           | `parseJsonBody` ignoring `response.ok`        | 1 body         |
+| `score-monotonicity` | unmeasured checks dropped from the divisor    | 3 site shapes  |
 
 Do this for any new sweep, and when a reintroduction does **not** turn the sweep
 red, the sweep is the thing that is wrong. The first version of `concurrency`

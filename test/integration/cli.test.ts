@@ -43,16 +43,27 @@ function collector(): { output: { log(m: string): void; error(m: string): void }
   };
 }
 
-let originalFetch: typeof fetch;
+// The transport is INJECTED, not swapped in on `globalThis`: the CLI's default
+// transport pins DNS answers and ignores the global fetch on purpose, so a test
+// that replaced the global would be testing a path the CLI does not take.
+let currentFetch: typeof fetch;
 
 beforeEach(() => {
-  originalFetch = globalThis.fetch;
-  globalThis.fetch = routedFetch(ROUTES).fetch;
+  currentFetch = routedFetch(ROUTES).fetch;
 });
 
 afterEach(() => {
-  globalThis.fetch = originalFetch;
+  currentFetch = routedFetch(ROUTES).fetch;
 });
+
+/** `main`'s dependencies for a test: captured output, no colour, the stub transport. */
+function dependenciesFor(sink: ReturnType<typeof collector>): {
+  output: ReturnType<typeof collector>['output'];
+  colour: boolean;
+  fetch: typeof fetch;
+} {
+  return { output: sink.output, colour: false, fetch: currentFetch };
+}
 
 describe('CLI: --dom is bounded by the flags the banner promised', () => {
   it('applies --deadline to the DOM phase, not a hidden 30-second budget', async () => {
@@ -79,12 +90,12 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
       return routedFetch(ROUTES).fetch(url, init);
     }) as unknown as typeof fetch;
 
-    globalThis.fetch = stalling;
+    currentFetch = stalling;
     const sink = collector();
     const started = Date.now();
     const code = await main(
       [TARGET, '--dom', '--deadline=3000', '--allow-private-addresses', '--no-ua-probes'],
-      { output: sink.output, colour: false },
+      dependenciesFor(sink),
     );
     const elapsed = Date.now() - started;
 
@@ -100,10 +111,10 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
 describe('CLI: end to end', () => {
   it('prints a report and exits 0 when the gate passes', async () => {
     const sink = collector();
-    const code = await main([TARGET, '--allow-private-addresses', '--no-ua-probes'], {
-      output: sink.output,
-      colour: false,
-    });
+    const code = await main(
+      [TARGET, '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
     const report = sink.out.join('\n');
     assert.equal(code, 0, report);
     assert.match(report, /\/ 100/);
@@ -114,10 +125,10 @@ describe('CLI: end to end', () => {
 
   it('emits parseable JSON under --json and nothing else on stdout', async () => {
     const sink = collector();
-    const code = await main([TARGET, '--json', '--allow-private-addresses', '--no-ua-probes'], {
-      output: sink.output,
-      colour: false,
-    });
+    const code = await main(
+      [TARGET, '--json', '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
     assert.equal(code, 0);
     const parsed: unknown = JSON.parse(sink.out.join('\n'));
     assert.equal(typeof parsed, 'object');
@@ -131,7 +142,7 @@ describe('CLI: end to end', () => {
     const sink = collector();
     const code = await main(
       [TARGET, '--fail-on=99', '--allow-private-addresses', '--no-ua-probes'],
-      { output: sink.output, colour: false },
+      dependenciesFor(sink),
     );
     assert.equal(code, 1);
     assert.match(sink.err.join('\n'), /gate failed: score below 99/);
@@ -139,20 +150,20 @@ describe('CLI: end to end', () => {
 
   it('exits 2 on a bad flag without scanning anything', async () => {
     const sink = collector();
-    const code = await main(['--nonsense', TARGET], { output: sink.output, colour: false });
+    const code = await main(['--nonsense', TARGET], dependenciesFor(sink));
     assert.equal(code, 2);
     assert.match(sink.err.join('\n'), /unknown option --nonsense/);
   });
 
   it('exits 2 with the error code when the target cannot be reached', async () => {
-    globalThis.fetch = (async () => {
+    currentFetch = (async () => {
       throw new Error('ECONNREFUSED');
     }) as unknown as typeof fetch;
     const sink = collector();
-    const code = await main(['http://127.0.0.1:9', '--allow-private-addresses', '--no-ua-probes'], {
-      output: sink.output,
-      colour: false,
-    });
+    const code = await main(
+      ['http://127.0.0.1:9', '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
     assert.equal(code, 2);
     assert.match(sink.err.join('\n'), /could not reach/);
     assert.match(sink.err.join('\n'), /TARGET_UNREACHABLE/);
@@ -160,19 +171,19 @@ describe('CLI: end to end', () => {
 
   it('refuses a private target unless told it is allowed', async () => {
     const sink = collector();
-    const code = await main([TARGET, '--no-ua-probes'], { output: sink.output, colour: false });
+    const code = await main([TARGET, '--no-ua-probes'], dependenciesFor(sink));
     assert.equal(code, 2);
     assert.match(sink.err.join('\n'), /will not scan .*loopback address/);
   });
 
   it('prints usage for --help and exits 0', async () => {
     const sink = collector();
-    assert.equal(await main(['--help'], { output: sink.output, colour: false }), 0);
+    assert.equal(await main(['--help'], dependenciesFor(sink)), 0);
     assert.match(sink.err.join('\n'), /usage: honeyguide/);
   });
 
   it('prints usage and exits 2 when given nothing', async () => {
     const sink = collector();
-    assert.equal(await main([], { output: sink.output, colour: false }), 2);
+    assert.equal(await main([], dependenciesFor(sink)), 2);
   });
 });

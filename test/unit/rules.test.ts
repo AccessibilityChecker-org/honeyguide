@@ -251,3 +251,25 @@ describe('client-rendered-shell', () => {
     assert.ok(!needsReview(results, only) && !violated(results, only));
   });
 });
+
+describe('elements outside the accessibility tree are not barriers', () => {
+  it('does not report a clickable div inside a hidden container', () => {
+    // A `display: none` menu is not something an agent is blocked by, and
+    // reporting it as a blocker sent people to fix menus that were closed.
+    for (const wrapper of [
+      '<div hidden>',
+      '<div style="display:none">',
+      '<div aria-hidden="true">',
+    ]) {
+      const results = scanHtml(`${wrapper}<div onclick="go()">Buy now</div></div>`, {
+        only: 'nonsemantic-control',
+      });
+      assert.equal(violated(results, 'nonsemantic-control'), false, wrapper);
+    }
+    // The same control, visible, is still reported.
+    const shown = scanHtml('<div><div onclick="go()">Buy now</div></div>', {
+      only: 'nonsemantic-control',
+    });
+    assert.equal(violated(shown, 'nonsemantic-control'), true);
+  });
+});

@@ -177,3 +177,16 @@ describe('browser bundle', () => {
     assert.doesNotMatch(bundle, /checkReadiness/);
   });
 });
+
+describe('the browser entry point as a module', () => {
+  it('can be imported from the compiled package, and knows its version', async () => {
+    // `VERSION` was a bundler `define` that only esbuild substituted, so the
+    // TypeScript build emitted the bare identifier and `import "honeyguide/browser"`
+    // threw at load: a published export that could not be imported.
+    const entry = await import('../../src/browser.js');
+    const { version } = JSON.parse(readFileSync(join(packageRoot(), 'package.json'), 'utf8')) as {
+      version: string;
+    };
+    assert.equal(entry.VERSION, version);
+  });
+});

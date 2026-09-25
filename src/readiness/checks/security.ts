@@ -3,6 +3,8 @@
  * an origin is safe to read from and transact with.
  */
 
+import parsePolicy from 'content-security-policy-parser';
+
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 
 /**
@@ -12,10 +14,18 @@ import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
  * @see https://www.rfc-editor.org/rfc/rfc6797.html#section-6.1.1
  */
 function hstsMaxAge(headerValue: string): number | null {
-  const match = /(?:^|;)\s*max-age\s*=\s*"?(\d+)"?/i.exec(headerValue);
+  // RFC 6797 §6.1: directives are `;`-separated, names are case-insensitive,
+  // `max-age` takes an unquoted or quoted run of digits, and a directive name
+  // that appears twice makes the whole header invalid, which a browser then
+  // ignores. A regex that found the first `max-age=` anywhere credited
+  // `max-age=abc; max-age=31536000` and `max-age=1e9` alike.
+  const directives = headerValue.split(';').map((part) => part.trim());
+  const maxAges = directives.filter((directive) => /^max-age\s*=/i.test(directive));
+  if (maxAges.length !== 1) return null;
+  const match = /^max-age\s*=\s*(?:"(\d+)"|(\d+))\s*$/i.exec(maxAges[0] ?? '');
   if (match === null) return null;
-  const seconds = Number.parseInt(match[1] ?? '', 10);
-  return Number.isFinite(seconds) ? seconds : null;
+  const seconds = Number.parseInt(match[1] ?? match[2] ?? '', 10);
+  return Number.isSafeInteger(seconds) ? seconds : null;
 }
 
 /** Where the homepage actually ended up, which is what the browser applies policy to. */
@@ -91,40 +101,50 @@ const RESTRICTIVE_DIRECTIVES: ReadonlySet<string> = new Set([
   'default-src',
   'script-src',
   'script-src-elem',
+  'script-src-attr',
   'style-src',
+  'style-src-elem',
+  'style-src-attr',
   'object-src',
   'base-uri',
   'form-action',
   'frame-ancestors',
   'frame-src',
+  'child-src',
+  'worker-src',
   'connect-src',
+  'img-src',
+  'media-src',
+  'font-src',
+  'manifest-src',
+  'fenced-frame-src',
 ]);
 
 /** Directives that restrict by their presence, having no source list at all. */
 const STANDALONE_DIRECTIVES: ReadonlySet<string> = new Set([
   'sandbox',
   'require-trusted-types-for',
+  'trusted-types',
+  'block-all-mixed-content',
 ]);
 
 /**
  * A policy as directive name → source list, first occurrence winning.
  *
- * Splits on `,` as well as `;` because duplicate `Content-Security-Policy`
- * headers arrive joined as `"policy-a, policy-b"` — a CDN adding a policy on
- * top of the application's is the ordinary deployment. Splitting on `;` alone
- * merged the last directive of one policy with the first of the next and
- * swallowed everything after it as a source, so a site with a real
- * `frame-ancestors` lost the credit for it. Merging the policies is an
- * approximation: browsers enforce the INTERSECTION of every policy, which is
+ * Each policy is parsed by `content-security-policy-parser`, which implements
+ * the CSP3 serialisation rules. Duplicate `Content-Security-Policy` headers
+ * arrive joined as `"policy-a, policy-b"` — a CDN adding a policy on top of the
+ * application's is the ordinary deployment — and a comma cannot occur inside a
+ * directive, so splitting on it recovers the individual policies. Merging them
+ * first-wins is an approximation: browsers enforce the INTERSECTION, which is
  * at least as strict as what this reads.
  */
 function parseCsp(value: string): Map<string, string[]> {
   const directives = new Map<string, string[]>();
-  for (const part of value.split(/[;,]/)) {
-    const [name, ...sources] = part.trim().split(/\s+/).filter(Boolean);
-    if (name === undefined) continue;
-    const lower = name.toLowerCase();
-    if (!directives.has(lower)) directives.set(lower, sources);
+  for (const policy of value.split(',')) {
+    for (const [name, sources] of parsePolicy(policy)) {
+      if (!directives.has(name)) directives.set(name, [...sources]);
+    }
   }
   return directives;
 }

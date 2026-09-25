@@ -8,8 +8,10 @@
  * weight 13, and one clause of the readable floor. A 38-character XML prolog
  * was enough to move a page from `partial` to `pass`.
  *
- * jsdom is already a devDependency and implements the HTML Standard's
- * tokenizer and tree construction, so it is available as a reference. The
+ * jsdom is already a devDependency and is built on the same parse5 this
+ * module now uses, so it is available as a reference for what is READ OUT of
+ * the tree — hidden text, non-rendered elements, run joining — which is the
+ * part Honeyguide still owns. The
  * property is the one that matters for the checks: the text a non-rendering
  * agent would extract has to be the text a browser renders, and no `<` or `>`
  * from source markup may appear in it.
@@ -112,30 +114,30 @@ describe('sweep: rendered text matches a browser parser on malformed markup', ()
     });
   }
 
-  /**
-   * Two divergences this sweep deliberately does not assert.
-   *
-   * A terminated `<![CDATA[…]]>` in HTML content: the standard ends the bogus
-   * comment at the first `>`, and this parser consumes to `]]>`. An earlier
-   * pass chose that on purpose — `]]>` is what an author writing one means,
-   * and HTML-content CDATA is vanishingly rare — and the choice is recorded in
-   * the tokenizer.
-   *
-   * Formatting-element reconstruction: `<li><div><a>A</div><li>B` makes a
-   * browser rebuild the open anchor inside the next item, via the adoption
-   * agency algorithm. This parser has no tree-reconstruction pass and will not
-   * grow one; the effect is a missing link, never a wrong one.
-   */
-  it('records the two deliberate divergences from the browser', () => {
-    const cdata = HtmlDocument.parse('<p>a</p><![CDATA[ <b>x</b> ]]><p>b</p>');
-    assert.equal(squashed(cdata.text), 'ab', 'the CDATA section is consumed whole');
-
-    const reconstructed = HtmlDocument.parse('<ul><li><div><a href="/a">A</div><li>B</ul>');
-    assert.deepEqual(
-      reconstructed.links().map((link) => squashed(link.text)),
-      ['A'],
-      'no reconstruction pass, so the second anchor a browser rebuilds is absent',
-    );
+  it('matches the browser on the two constructs the old parser diverged on', () => {
+    // The hand-written parser consumed HTML-content CDATA to `]]>` and had no
+    // adoption-agency pass, so a browser's rebuilt anchor was missing. Both
+    // were recorded as deliberate divergences. parse5 implements both, so
+    // they are asserted now rather than excused.
+    for (const html of [
+      '<p>a</p><![CDATA[ <b>x</b> ]]><p>b</p>',
+      '<ul><li><div><a href="/a">A</div><li>B</ul>',
+    ]) {
+      const dom = new JSDOM(`<!doctype html><html><body>${html}</body></html>`);
+      try {
+        const doc = HtmlDocument.parse(html);
+        assert.equal(squashed(doc.text), squashed(browserText(dom)), html);
+        assert.deepEqual(
+          doc.links().map((link) => squashed(link.text)),
+          [...dom.window.document.querySelectorAll('a')].map((anchor) =>
+            squashed(anchor.textContent ?? ''),
+          ),
+          html,
+        );
+      } finally {
+        dom.window.close();
+      }
+    }
   });
 
   it('agrees with the browser about how many links and headings there are', () => {

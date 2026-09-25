@@ -164,7 +164,10 @@ assertBuildIsCurrent();
  * ceiling makes it a result instead of a wait. Not available before Node 20.
  */
 const TEST_TIMEOUT_MS = 120_000;
-const supportsTestTimeout = Number(process.versions.node.split('.')[0]) >= 20;
+// `--test-timeout` arrived in Node 20.11 (and 21.2). `engines` allows 20.0, and
+// an unknown flag is a startup error, so the check is on major AND minor.
+const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split('.').map(Number);
+const supportsTestTimeout = nodeMajor > 20 || (nodeMajor === 20 && nodeMinor >= 11);
 const timeoutFlag =
   supportsTestTimeout && !nodeFlags.some((flag) => flag.startsWith('--test-timeout'))
     ? [`--test-timeout=${TEST_TIMEOUT_MS}`]

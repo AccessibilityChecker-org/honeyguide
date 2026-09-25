@@ -83,7 +83,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "pretest": "tsc -p tsconfig.test.json && node scripts/build-browser.mjs && node scripts/prepare-tests.mjs",
+    "pretest": "node scripts/sync-version.mjs && tsc -p tsconfig.test.json && node scripts/build-browser.mjs && node scripts/prepare-tests.mjs",
     "test": "node scripts/run-tests.mjs",
     "presweeps": "npm run pretest",
     "sweeps": "node scripts/run-tests.mjs sweeps",
@@ -95,7 +95,8 @@
     "test:watch": "node scripts/watch-tests.mjs",
     "build:browser": "node scripts/build-browser.mjs",
     "validate": "npm run build && node scripts/validate-against-agent.js",
-    "scan:corpus": "npm run build && node scripts/scan-corpus.js"
+    "scan:corpus": "npm run build && node scripts/scan-corpus.js",
+    "prebuild": "node scripts/sync-version.mjs && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
   },
   "comment": "The published package has ZERO runtime dependencies. axe-core is only needed if you use the optional honeyguide/axe adapter; jsdom is only needed for the CLI's --dom flag.",
   "peerDependencies": {
@@ -111,7 +112,7 @@
     "@types/jsdom": "^21.1.7",
     "@types/node": "^22.10.2",
     "axe-core": "^4.10.0",
-    "esbuild": "^0.24.2",
+    "esbuild": "^0.28.2",
     "eslint": "^9.17.0",
     "jsdom": "^25.0.0",
     "prettier": "^3.4.0",
@@ -120,5 +121,12 @@
   },
   "engines": {
     "node": ">=18.18"
+  },
+  "dependencies": {
+    "content-security-policy-parser": "^0.6.0",
+    "dom-accessibility-api": "^0.7.1",
+    "parse5": "^7.3.0",
+    "robots-parser": "^3.0.1",
+    "undici": "^6.29.0"
   }
 }

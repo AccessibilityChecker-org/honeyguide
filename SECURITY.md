@@ -34,29 +34,22 @@ primitive. The controls below exist because of that, and each one has tests unde
 | Probe endpoints         | Under `--probe`, MCP endpoints that the **target's own documents** name are contacted only when same-origin. Cross-origin endpoints require you to name their hosts explicitly.                                                                |
 | Destructive probes      | Grading a server's error contract means calling a nonexistent tool, so it is behind a second opt-in (`--probe-error-contract`).                                                                                                                |
 | Probe redirects         | An active probe is confined to the endpoint's own origin, so a 307 cannot carry its method, body and session id to another origin.                                                                                                             |
-| Address pinning         | With `pinResolvedAddress`, the connection is made to the address the policy approved rather than resolved a second time.                                                                                                                       |
+| Address pinning         | The connection is made to the address the policy approved, not resolved a second time. On by default on Node; off only when you supply your own `fetch`.                                                                                       |
 
 ## What it does not close
 
-**DNS rebinding between validation and connection**, unless you turn on pinning. By
-default Honeyguide resolves and classifies a hostname and then calls the platform `fetch`,
-which resolves again; an answer that changes in between is not caught by any
-application-level check.
+**DNS rebinding between validation and connection** is closed by default on Node: the
+transport resolves and classifies a hostname once, and the socket is opened by a connector
+that substitutes the approved address and can substitute nothing else. TLS still verifies
+the certificate against the hostname, so nothing about certificate checking is weakened.
+Everything above the socket is undici's — the same fetch Node ships.
 
-On Node this is closable, and the library does it:
-
-```js
-await checkReadiness(site, { pinResolvedAddress: true });
-```
-
-That replaces the transport with one that connects to the address the policy approved, via
-a `lookup` that can return nothing else. TLS still verifies the certificate against the
-hostname, so nothing about certificate checking is weakened. It is opt-in because it is
-slower than the platform fetch and Node-only; turn it on whenever the scanner accepts a URL
-from someone other than its operator.
+Passing your own `fetch` replaces that transport, and with it the pinning: the policy still
+validates every hop, but your fetch resolves the name again. Do that only when your fetch
+already enforces egress policy, or set `pinResolvedAddress: true` and omit `fetch`.
 
 An egress firewall that denies internal ranges remains the right control regardless, and
-is the only answer on a runtime without `node:http`.
+is the only answer on a runtime without Node's `net`.
 
 **Content you scan is not sanitised.** Evidence strings quote what a site returned.
 Anything that renders a report should treat those strings as untrusted text.

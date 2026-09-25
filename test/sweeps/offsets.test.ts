@@ -4,7 +4,7 @@
  * The same bug shipped twice, a pass apart, in two different files: search a
  * `toLowerCase()` copy of the input, then slice the ORIGINAL at the index you
  * found. `'İ'.toLowerCase()` is two UTF-16 units, so one Turkish letter shifts
- * every offset after it — the tokenizer located an end tag one character early
+ * every offset after it — the old tokenizer located an end tag one character early
  * and JSON-LD stopped parsing, and the MCP scanner returned `ttps://…` and
  * dropped the site's real endpoint.
  *
@@ -18,7 +18,6 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { HtmlDocument } from '../../src/html/document.js';
-import { decodeEntities, tokenize } from '../../src/html/tokenizer.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
@@ -40,7 +39,6 @@ function fingerprint(html: string): string {
         return `INVALID: ${block.slice(-8)}`;
       }
     }),
-    tokenKinds: tokenize(html).map((token) => token.kind),
     scriptsClosed: doc.elements('script').length,
   });
 }
@@ -104,9 +102,18 @@ describe('sweep: parsing does not shift when a character changes length in lower
   });
 
   it('decodes entities without shifting the text around them', () => {
+    // `.text` collapses whitespace, and NBSP is whitespace to that regex, so
+    // the expectation is collapsed the same way.
+    const collapsed = (text: string): string => text.replace(/\s+/g, ' ').trim();
     for (const { char } of AWKWARD_CHARACTERS) {
-      assert.equal(decodeEntities(`${char}&amp;${char}`), `${char}&${char}`);
-      assert.equal(decodeEntities(`a${char}&#8212;${char}b`), `a${char}—${char}b`);
+      assert.equal(
+        HtmlDocument.parse(`<p>${char}&amp;${char}</p>`).text,
+        collapsed(`${char}&${char}`),
+      );
+      assert.equal(
+        HtmlDocument.parse(`<p>a${char}&#8212;${char}b</p>`).text,
+        collapsed(`a${char}—${char}b`),
+      );
     }
   });
 });

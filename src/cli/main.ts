@@ -10,6 +10,9 @@ import type { JSDOM as JsdomConstructor } from 'jsdom';
 
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
+import type { FetchLike } from '../net/http-client.js';
+import { createPinnedFetch } from '../net/pinned-fetch.js';
+import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
 import { errorMessage, isHoneyguideError } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
@@ -67,6 +70,13 @@ interface OutputStream {
 export interface MainDependencies {
   readonly output?: OutputStream;
   readonly colour?: boolean;
+  /**
+   * A transport to use instead of the default.
+   *
+   * The default pins DNS answers and deliberately ignores `globalThis.fetch`,
+   * so a test or an embedder that wants a stub has to hand it in here.
+   */
+  readonly fetch?: FetchLike;
 }
 
 export async function main(
@@ -91,7 +101,7 @@ export async function main(
   }
 
   try {
-    return await runScan(args, { output, paint });
+    return await runScan(args, { output, paint }, dependencies.fetch);
   } catch (error) {
     const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
     output.error(`honeyguide: ${errorMessage(error)}${code}`);
@@ -99,8 +109,9 @@ export async function main(
   }
 }
 
-function scanOptionsFrom(args: ParsedArgs): ReadinessOptions {
+function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): ReadinessOptions {
   return {
+    ...(transport === undefined ? {} : { fetch: transport as typeof fetch }),
     probe: args.probe,
     probeAllowCrossOrigin: args.probeAllowCrossOrigin,
     probeCallUnknownTool: args.probeCallUnknownTool,
@@ -111,7 +122,11 @@ function scanOptionsFrom(args: ParsedArgs): ReadinessOptions {
   };
 }
 
-async function runScan(args: ParsedArgs, renderer: Renderer): Promise<number> {
+async function runScan(
+  args: ParsedArgs,
+  renderer: Renderer,
+  transport: FetchLike | undefined,
+): Promise<number> {
   const { output, paint } = renderer;
   if (!args.json) {
     const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
@@ -123,8 +138,8 @@ async function runScan(args: ParsedArgs, renderer: Renderer): Promise<number> {
     );
   }
 
-  const report = await checkReadiness(args.target, scanOptionsFrom(args));
-  const dom = args.dom ? await domPhase(args, report) : null;
+  const report = await checkReadiness(args.target, scanOptionsFrom(args, transport));
+  const dom = args.dom ? await domPhase(args, report, transport) : null;
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
@@ -342,18 +357,37 @@ function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): v
  * a fresh budget of the same size made the worst case twice what was printed,
  * so a spent deadline skips it and says so rather than quietly doubling.
  */
-async function domPhase(args: ParsedArgs, report: ReadinessReport): Promise<DomSummary> {
+async function domPhase(
+  args: ParsedArgs,
+  report: ReadinessReport,
+  transport: FetchLike | undefined,
+): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;
   if (remaining < MIN_DOM_DEADLINE_MS) {
     return { error: `DOM scan skipped: the audit used the whole ${total}ms deadline` };
   }
-  return runDomScan({
-    site: report.site,
-    allowPrivateAddresses: args.allowPrivateAddresses,
-    deadlineMs: remaining,
-    timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-  });
+  // The same pinned transport the audit used, unless one was injected: `--dom`
+  // is not a side door around address pinning any more than around the budget.
+  const policy = new UrlPolicy({ allowPrivateAddresses: args.allowPrivateAddresses });
+  const chosen = transportFor(transport, policy);
+  try {
+    return await runDomScan({
+      site: report.site,
+      policy,
+      fetchImpl: chosen.fetch,
+      deadlineMs: remaining,
+      timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    });
+  } finally {
+    await chosen.close();
+  }
+}
+
+/** An injected transport as given, or the pinned default, behind one shape. */
+function transportFor(transport: FetchLike | undefined, policy: UrlPolicy): PinnedFetch {
+  if (transport !== undefined) return { fetch: transport, close: () => Promise.resolve() };
+  return createPinnedFetch({ policy });
 }
 
 /**
@@ -367,14 +401,15 @@ async function domPhase(args: ParsedArgs, report: ReadinessReport): Promise<DomS
  */
 interface DomScanOptions {
   readonly site: string;
-  readonly allowPrivateAddresses: boolean;
+  readonly policy: UrlPolicy;
+  readonly fetchImpl: FetchLike;
   /** The same wall-clock limit the banner promised, not a second hidden one. */
   readonly deadlineMs: number;
   readonly timeoutMs: number;
 }
 
 async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
-  const { site, allowPrivateAddresses } = options;
+  const { site } = options;
   let JSDOM: typeof JsdomConstructor;
   try {
     ({ JSDOM } = await import('jsdom'));
@@ -389,8 +424,8 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
       maxRequests: 4,
     });
     const client = new HttpClient({
-      fetchImpl: globalThis.fetch,
-      policy: new UrlPolicy({ allowPrivateAddresses }),
+      fetchImpl: options.fetchImpl,
+      policy: options.policy,
       budget,
       userAgent: 'Honeyguide-DOM/1.0',
       defaultMaxBytes: DOM_HTML_CAP,

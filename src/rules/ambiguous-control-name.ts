@@ -1,6 +1,6 @@
 import { defineRule } from '../define-rule.js';
 import { AGENT_IMPACT } from '../severity.js';
-import { approximateName, withinControl } from '../dom-utils.js';
+import { accessibleName, withinControl } from '../dom-utils.js';
 
 /**
  * An actionable element HAS a name, but the name does not let an agent tell
@@ -67,7 +67,7 @@ export default defineRule({
     return !withinControl(node);
   },
   evaluate(node: Element) {
-    const name = approximateName(node).toLowerCase().replace(/\s+/g, ' ').trim();
+    const name = accessibleName(node).toLowerCase().replace(/\s+/g, ' ').trim();
     this.data({ name });
     if (name === '') return true; // a missing name is conformance tooling's job, not ours
     if (MEANINGLESS_NAMES.has(name)) return false;

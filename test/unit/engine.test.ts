@@ -387,3 +387,43 @@ describe('cost of serializing results', () => {
     }
   });
 });
+
+describe('targets', () => {
+  it('keeps a shadow-DOM target instead of dropping it', () => {
+    // axe writes a shadow-DOM target as a nested array, one selector per
+    // boundary. Filtering to strings dropped those targets entirely.
+    const enriched = enrich({
+      violations: [
+        { id: 'x', nodes: [{ target: [['#host', 'button']], html: '' }] },
+        { id: 'y', nodes: [{ target: ['#plain'], html: '' }] },
+      ],
+    } as unknown as Parameters<typeof enrich>[0]);
+    assert.deepEqual([...(enriched.violations[0]?.nodes[0]?.target ?? [])], ['#host >>> button']);
+    assert.deepEqual([...(enriched.violations[1]?.nodes[0]?.target ?? [])], ['#plain']);
+  });
+
+  it('gives two look-alike elements two different targets', () => {
+    const dom = new JSDOM(
+      '<!doctype html><body>' +
+        '<section><div class="card"><a href="/a">click here</a></div></section>' +
+        '<section><div class="card"><a href="/b">click here</a></div></section>' +
+        '</body>',
+    );
+    try {
+      const doc = dom.window.document as unknown as Document;
+      const results = scan(doc);
+      const targets = results.violations.flatMap((finding) =>
+        finding.nodes.map((node) => node.target[0] ?? ''),
+      );
+      assert.ok(targets.length >= 2, `expected two findings, got ${targets.length}`);
+      assert.equal(
+        new Set(targets).size,
+        targets.length,
+        `targets collide: ${targets.join(' | ')}`,
+      );
+      for (const target of targets) assert.equal(doc.querySelectorAll(target).length, 1, target);
+    } finally {
+      dom.window.close();
+    }
+  });
+});

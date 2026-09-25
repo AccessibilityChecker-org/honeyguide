@@ -215,13 +215,23 @@ function agentUaReachability(context: ScanContext): CheckResult {
 
 function aiCrawlerAccess(context: ScanContext): CheckResult {
   const { robots } = context;
+  // RFC 9309 §2.3.1.4: a 5xx for robots.txt means "unavailable", and a crawler
+  // MUST assume the whole site is disallowed until it recovers. That is the
+  // opposite of the 4xx case, and reporting both as "default-allow" credited a
+  // site whose robots.txt was down as open to every agent.
+  if (robots.status >= 500) {
+    return {
+      status: 'fail',
+      evidence: `robots.txt returned ${describeStatus(robots)}: crawlers must treat the site as fully disallowed while it does`,
+    };
+  }
   if (!robots.ok) {
     return {
       status: 'partial',
       evidence: `no robots.txt (${describeStatus(robots)}): default-allow, but policy is undeclared`,
     };
   }
-  const groups = parseRobots(robots.body);
+  const groups = parseRobots(robots.body, context.origin);
   const blocked = AI_BOTS.filter((bot) => isRootDisallowed(groups, bot));
   if (blocked.length === 0) {
     return {
@@ -236,14 +246,18 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
       evidence: `blocks ${blocked.length}/${AI_BOTS.length} AI agents from /: ${listed}…`,
     };
   }
+  // The generic partial heading says there is no robots.txt; there is one, and
+  // it blocks some crawlers. The heading has to describe THIS outcome.
   return {
     status: 'partial',
     evidence: `blocks ${blocked.length}/${AI_BOTS.length} AI agents from /: ${listed}`,
+    problem: `robots.txt blocks ${blocked.length} of ${AI_BOTS.length} known AI crawlers`,
   };
 }
 
 function sitemapDiscoverable(context: ScanContext): CheckResult {
-  const declared = context.robots.ok && /^sitemap:/im.test(context.robots.body);
+  const declared =
+    context.robots.ok && parseRobots(context.robots.body, context.origin).sitemaps().length > 0;
   const reachable = context.sitemapHead.ok;
   if (declared && reachable) {
     return { status: 'pass', evidence: 'declared in robots.txt and reachable' };

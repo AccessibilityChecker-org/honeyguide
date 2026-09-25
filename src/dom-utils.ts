@@ -14,6 +14,8 @@
  * that calls them redundant is switched off for this module in eslint.config.js.
  */
 
+import { computeAccessibleName, isSubtreeInaccessible } from 'dom-accessibility-api';
+
 export const NATIVE_INTERACTIVE: ReadonlySet<string> = new Set([
   'a',
   'button',
@@ -88,44 +90,76 @@ export function withinControl(node: Element): boolean {
 }
 
 /**
- * A cheap approximation of the accessible name. Not the full ARIA name
- * computation, which needs layout: enough to tell "Add to cart" from "click
- * here", which is what the naming rules judge.
+ * The element's accessible name, by the accname algorithm.
+ *
+ * `computeAccessibleName` is dom-accessibility-api's — the implementation
+ * Testing Library and axe-core use — so `aria-labelledby` precedence, hidden
+ * subtrees, `<label>` association, `alt`, `title` and the rest follow the
+ * spec rather than an approximation of it. One deliberate extension: a
+ * role-less container (a `<div onclick>`) has no name by the spec, because
+ * generic roles do not name from content, yet what the naming rules judge is
+ * whether the thing a user clicks SAYS anything. For those, and only those,
+ * the collapsed text content stands in.
  */
-export function approximateName(node: Element): string {
-  // aria-labelledby wins over aria-label. Reversing the two picks the wrong
-  // source whenever both are present, which is exactly when it matters.
-  // https://www.w3.org/TR/wai-aria/#aria-labelledby
-  const labelledBy = nameFromLabelledBy(node);
-  if (labelledBy !== '') return labelledBy;
-
-  const ariaLabel = attribute(node, 'aria-label').trim();
-  if (ariaLabel !== '') return ariaLabel;
-
-  const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
-  if (text !== '') return text;
-
-  const value = attribute(node, 'value').trim();
-  if (value !== '') return value;
-
-  const imageAlt = node.querySelector?.('img[alt]');
-  const alt = imageAlt === null || imageAlt === undefined ? '' : attribute(imageAlt, 'alt').trim();
-  if (alt !== '') return alt;
-
-  return attribute(node, 'title').trim();
+export function accessibleName(node: Element): string {
+  let name = '';
+  try {
+    name = computeAccessibleName(node).replace(/\s+/g, ' ').trim();
+  } catch {
+    // A detached or exotic node: fall through to the text.
+  }
+  if (name !== '') return name;
+  if (isNativelyInteractive(node) || hasInteractiveRole(node)) return '';
+  return (node.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
-function nameFromLabelledBy(node: Element): string {
-  const ids = attribute(node, 'aria-labelledby').trim();
-  const doc = node.ownerDocument;
-  if (ids === '' || doc == null) return '';
-  const parts = ids
-    .split(/\s+/)
-    .map((id) => doc.getElementById(id))
-    .filter((element): element is HTMLElement => element !== null)
-    .map((element) => (element.textContent ?? '').trim())
-    .filter((text) => text !== '');
-  return parts.join(' ').trim();
+/** Per-scan memo for `isHiddenFromAccessibility`; one per `scan()` call. */
+export type HiddenCache = WeakMap<Element, boolean>;
+
+/**
+ * Is this element outside the accessibility tree — `hidden`, `display: none`,
+ * `visibility: hidden`, or under `aria-hidden="true"`?
+ *
+ * The per-element test is dom-accessibility-api's `isSubtreeInaccessible`,
+ * which reads computed style where a browser provides it and falls back to
+ * attributes in jsdom. The walk up the ancestors is done here, memoised, so a
+ * page of N elements costs N style reads rather than N × depth: the library's
+ * own `isInaccessible` re-walks and re-reads for every element, and 800 nested
+ * clickable divs took three minutes in jsdom, whose `getComputedStyle` is not
+ * cheap. A control nobody can see or reach is not a barrier, and reporting one
+ * as a blocker sent people to fix menus that were closed.
+ */
+export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): boolean {
+  // Iterative: find the nearest ancestor with a memoised answer, then fill in
+  // downwards. A recursive form would be bounded by the tree depth, which the
+  // page controls.
+  const chain: Element[] = [];
+  let current: Element | null = node;
+  let inherited = false;
+  while (current !== null) {
+    const known = cache.get(current);
+    if (known !== undefined) {
+      inherited = known;
+      break;
+    }
+    chain.push(current);
+    current = current.parentElement;
+  }
+  for (let index = chain.length - 1; index >= 0; index -= 1) {
+    const element = chain[index];
+    if (element === undefined) break;
+    inherited = inherited || subtreeInaccessible(element);
+    cache.set(element, inherited);
+  }
+  return inherited;
+}
+
+function subtreeInaccessible(element: Element): boolean {
+  try {
+    return isSubtreeInaccessible(element);
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -14,12 +14,22 @@ function byteLength(text: string): number {
 }
 
 /** Does this attribute hold something that could be a date? */
+/**
+ * A freshness value has to parse AND be a plausible date.
+ *
+ * `Date.parse` accepts "12 foo 2024" and "2024-99-99"-adjacent junk in some
+ * engines, and any year at all; a template that emits `dateModified: "0000"`
+ * or a `Last-Modified: Thu, 01 Jan 1970` placeholder is not evidence the page
+ * is current. Anything before the web or more than a year ahead is rejected.
+ */
 function isDateLike(value: string | undefined): boolean {
   if (value === undefined) return false;
   const trimmed = value.trim();
-  if (trimmed === '') return false;
-  // A year is the shortest valid HTML datetime value.
-  return /\d{4}/.test(trimmed) && !Number.isNaN(Date.parse(normaliseDate(trimmed)));
+  if (trimmed === '' || !/\d{4}/.test(trimmed)) return false;
+  const parsed = Date.parse(normaliseDate(trimmed));
+  if (Number.isNaN(parsed)) return false;
+  const year = new Date(parsed).getUTCFullYear();
+  return year >= 1995 && year <= new Date().getUTCFullYear() + 1;
 }
 
 /** HTML allows bare years and year-months, which Date.parse rejects on its own. */
@@ -36,7 +46,16 @@ const ORGANIZATION_OR_SITE = /^(?:Organization|OnlineStore|Corporation|LocalBusi
 const LLMS_PLACEHOLDER_CHARS = 100;
 const LLMS_MAX_CHARS = 30_000;
 const LLMS_LINKS_PROBED = 3;
-const TRUST_PAGE_MIN_CHARS = 500;
+/**
+ * The least main-content text a trust page needs before it counts as real.
+ *
+ * Measured on the page's OWN copy — `<main>`, or the body without header, nav,
+ * footer and aside — since a shared navigation menu made every page look like
+ * every other. That also makes the number smaller than it was when chrome was
+ * counted: a genuine contact page is a few hundred characters of address,
+ * hours and email, and the one on a store we measured is 451.
+ */
+const TRUST_PAGE_MIN_CHARS = 200;
 const CONTEXT_BUDGET_CHARS = 100_000;
 /** Probing a link only needs enough to tell content from an error page. */
 const PROBE_CAP = 256 * 1024;
@@ -264,9 +283,13 @@ function markdownNegotiation(context: ScanContext): CheckResult {
   if (variesOnAccept(response.headers.text('vary'))) {
     return { status: 'pass', evidence: `serves ${contentType} with Vary: Accept` };
   }
+  // Markdown IS served here; the generic heading ("agents get HTML") would
+  // contradict the evidence one line below it.
   return {
     status: 'partial',
     evidence: `serves ${contentType} but Vary does not list Accept. CDNs may cache the wrong variant`,
+    problem:
+      'Markdown is served, but without Vary: Accept a cache can hand agents the HTML variant',
   };
 }
 
@@ -302,14 +325,41 @@ function highValueSchema(context: ScanContext): CheckResult {
   return { status: 'fail', evidence: 'no JSON-LD on homepage' };
 }
 
+const isText = (value: unknown): boolean => typeof value === 'string';
+const isObject = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isListOf =
+  (accept: (entry: unknown) => boolean) =>
+  (value: unknown): boolean =>
+    Array.isArray(value) && value.every(accept);
+
+/** schema.org's expected type for each Organization property this check credits. */
+const ORGANIZATION_FIELD_TYPES: Readonly<Record<string, readonly ((value: unknown) => boolean)[]>> =
+  {
+    name: [isText],
+    url: [isText],
+    logo: [isText, isObject],
+    sameAs: [isText, isListOf(isText)],
+    contactPoint: [isObject, isListOf(isObject)],
+    address: [isText, isObject, isListOf(isObject)],
+  };
+
+function organizationFieldIsTyped(key: string, value: unknown): boolean {
+  const accepted = ORGANIZATION_FIELD_TYPES[key];
+  return accepted === undefined || accepted.some((accepts) => accepts(value));
+}
+
 function organizationSchema(context: ScanContext): CheckResult {
   const organization = context.jsonLd.organization;
   if (organization === null) {
     return { status: 'fail', evidence: 'no Organization JSON-LD node found' };
   }
-  // `contactPoint: {}`, `address: ''` and `sameAs: []` are present and useless.
-  // The claim is completeness, so the values have to contain something.
-  const has = (key: string): boolean => hasMeaningfulValue(organization[key]);
+  // `contactPoint: {}`, `address: ''` and `sameAs: []` are present and useless,
+  // and `name: 42` or `sameAs: {}` are present and WRONG. The claim is
+  // completeness, so each value has to contain something of the type schema.org
+  // gives that property.
+  const has = (key: string): boolean =>
+    hasMeaningfulValue(organization[key]) && organizationFieldIsTyped(key, organization[key]);
   const present = ['name', 'contactPoint', 'address', 'sameAs', 'logo', 'url'].filter(has);
   const missing = ['name', 'contactPoint', 'address', 'sameAs'].filter((key) => !has(key));
 
@@ -359,9 +409,11 @@ function contentFreshness(context: ScanContext): CheckResult {
   const { document } = context;
   const modifiedMeta =
     document.metaByProperty('article:modified_time') ?? document.metaByProperty('og:updated_time');
+  // Presence is not the signal; a parseable, plausible date is. A header or
+  // meta tag carrying an empty or invalid value was credited as freshness.
   const signals = [
-    context.home.headers.has('last-modified') ? 'Last-Modified header' : null,
-    modifiedMeta !== undefined ? 'modified-time meta' : null,
+    isDateLike(context.home.headers.text('last-modified')) ? 'Last-Modified header' : null,
+    isDateLike(modifiedMeta) ? 'modified-time meta' : null,
     context.jsonLd.hasDateModified ? 'dateModified in JSON-LD' : null,
     // An empty datetime attribute carries no date, so it is not a signal.
     document.elements('time').some((element) => isDateLike(element.attr('datetime')))
@@ -412,7 +464,7 @@ function contextBudget(context: ScanContext): CheckResult {
 
 /** Rendered text length of an HTML response. */
 function textLengthOf(response: HttpResponse): number {
-  return HtmlDocument.parse(response.body).text.length;
+  return HtmlDocument.parse(response.body).mainText.length;
 }
 
 export const machineContentChecks: readonly CheckDefinition[] = [
