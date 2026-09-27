@@ -187,3 +187,40 @@ describe('CLI: end to end', () => {
     assert.equal(await main([], dependenciesFor(sink)), 2);
   });
 });
+
+describe('CLI: the default transport', () => {
+  it('scans over the pinned transport when no fetch is injected', async () => {
+    // Every other case injects a transport, which is the one path the CLI's
+    // default does NOT take. This one lets `main` build its own.
+    const { createServer } = await import('node:http');
+    const server = createServer((request, response) => {
+      const body = request.url === '/' ? RICH_HOME : 'not here';
+      response.writeHead(request.url === '/' ? 200 : 404, { 'content-type': 'text/html' });
+      response.end(body);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    try {
+      const sink = collector();
+      const code = await main(
+        [
+          `http://127.0.0.1:${address.port}`,
+          '--allow-private-addresses',
+          '--no-ua-probes',
+          '--json',
+        ],
+        { output: sink.output, colour: false },
+      );
+      const report = JSON.parse(sink.out.join('\n')) as { coverage: { requestsMade: number } };
+      assert.ok(code === 0 || code === 1, `exit ${code}: ${sink.err.join('\n')}`);
+      assert.ok(report.coverage.requestsMade > 20, 'the scan ran over the real transport');
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    }
+  });
+});

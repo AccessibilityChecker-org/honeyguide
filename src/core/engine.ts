@@ -212,7 +212,7 @@ function selectRules(options: unknown): readonly Rule[] {
 
 /**
  * Scan a Document or Element for agent-accessibility barriers. Synchronous, no
- * network, no dependencies.
+ * network.
  *
  * @throws {InvalidArgumentError} when `root` or `options` are not usable.
  */
@@ -238,8 +238,11 @@ export function runRules(root: ParentNode, active: readonly Rule[]): ScanResults
   // One memo of "is this element hidden?" for the whole scan: every rule asks
   // it of the same elements, and the answer does not change mid-scan.
   const hidden: HiddenCache = new WeakMap();
-  const positions: PositionCache = new WeakMap();
-  const singletons: SingletonCache = new Map();
+  const memo: PathMemo = {
+    positions: new WeakMap(),
+    singletons: new Map(),
+    ids: { built: false, counts: new Map() },
+  };
   for (const rule of active) {
     const matched = gatherCandidates(root, rule, hidden);
     if (matched.length === 0) {
@@ -251,7 +254,7 @@ export function runRules(root: ParentNode, active: readonly Rule[]): ScanResults
     for (const node of matched) {
       const context = new CollectingRuleContext();
       const verdict = runEvaluate(rule, node, context);
-      buckets[kindOf(verdict)].push(serializeNode(context, node, positions, singletons));
+      buckets[kindOf(verdict)].push(serializeNode(context, node, memo));
     }
     if (buckets.fail.length > 0) violations.push(ruleResult(rule, buckets.fail, 'fail'));
     if (buckets.incomplete.length > 0) {
@@ -343,17 +346,19 @@ class CollectingRuleContext implements RuleContext {
  */
 type PositionCache = WeakMap<Element, Map<Element, number | null>>;
 
-function serializeNode(
-  context: CollectingRuleContext,
-  node: Element,
-  positions: PositionCache,
-  singletons: SingletonCache,
-): NodeResult {
+/** Everything `cssPath` memoises across one scan. */
+interface PathMemo {
+  readonly positions: PositionCache;
+  readonly singletons: SingletonCache;
+  readonly ids: IdCounts;
+}
+
+function serializeNode(context: CollectingRuleContext, node: Element, memo: PathMemo): NodeResult {
   return {
-    target: [cssPath(node, positions, singletons)],
+    target: [cssPath(node, memo)],
     html: shallowMarkup(node),
     data: context.attachedData,
-    relatedTargets: context.related.map((related) => cssPath(related, positions, singletons)),
+    relatedTargets: context.related.map((related) => cssPath(related, memo)),
   };
 }
 
@@ -371,20 +376,52 @@ function shallowMarkup(node: Element): string {
   for (const attribute of node.attributes) {
     const value =
       attribute.value.length > 60 ? `${attribute.value.slice(0, 57)}...` : attribute.value;
-    attributes += ` ${attribute.name}="${value.replace(/"/g, '&quot;')}"`;
+    attributes += ` ${attribute.name}="${escapeAttribute(value)}"`;
     if (attributes.length > MAX_NODE_HTML - 40) {
       attributes += ' ...';
       break;
     }
   }
+  // A void element has no end tag; `<img></img>` is not markup that exists.
+  if (VOID_ELEMENTS.has(tag)) return `<${tag}${attributes}>`.slice(0, MAX_NODE_HTML);
   const text = node.textContent.replace(/\s+/g, ' ').trim();
   const inner =
     node.childElementCount > 0
       ? `...${node.childElementCount} child element(s)...`
       : text.length > 80
         ? `${text.slice(0, 77)}...`
-        : text;
+        : escapeText(text);
   return `<${tag}${attributes}>${inner}</${tag}>`.slice(0, MAX_NODE_HTML);
+}
+
+const VOID_ELEMENTS: ReadonlySet<string> = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+
+/** The serialisation `outerHTML` would have produced for an attribute value. */
+function escapeAttribute(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeText(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 /**
@@ -400,20 +437,45 @@ function shallowMarkup(node: Element): string {
  * cards in different rows got the same path — so the chain is bounded by
  * structure, not by a count.
  */
-function cssPath(node: Element, positions: PositionCache, singletons: SingletonCache): string {
-  if (node.id !== '') return `#${escapeIdentifier(node.id)}`;
+function cssPath(node: Element, memo: PathMemo): string {
+  if (hasUniqueId(node, memo.ids)) return `#${escapeIdentifier(node.id)}`;
   const parts: string[] = [];
   let current: Element | null = node;
   while (current !== null && parts.length < MAX_CSS_PATH_SEGMENTS) {
-    if (current.id !== '') {
+    if (hasUniqueId(current, memo.ids)) {
       parts.unshift(`#${escapeIdentifier(current.id)}`);
       break;
     }
-    parts.unshift(describeElement(current, positions));
-    if (isSingletonTag(current, singletons)) break;
+    parts.unshift(describeElement(current, memo.positions));
+    if (isSingletonTag(current, memo.singletons)) break;
     current = current.parentElement;
   }
   return parts.join(' > ');
+}
+
+/**
+ * An id is a locator only if it is the element's alone. Duplicate ids are one
+ * of the commonest real malformations, and `#dup` on two different links sent
+ * a browser-driving consumer to the wrong one. `getElementById` returns the
+ * first holder, in constant time.
+ */
+function hasUniqueId(element: Element, ids: IdCounts): boolean {
+  if (element.id === '') return false;
+  if (!ids.built) {
+    // One pass per scan. `getElementById` finds the FIRST holder, so it cannot
+    // say whether a second exists, and the first duplicate kept its `#id`.
+    for (const holder of element.ownerDocument.querySelectorAll('[id]')) {
+      ids.counts.set(holder.id, (ids.counts.get(holder.id) ?? 0) + 1);
+    }
+    ids.built = true;
+  }
+  return ids.counts.get(element.id) === 1;
+}
+
+/** Per-scan count of each id's holders; built on first use. */
+interface IdCounts {
+  built: boolean;
+  readonly counts: Map<string, number>;
 }
 
 /**

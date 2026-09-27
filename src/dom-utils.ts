@@ -103,13 +103,14 @@ export function withinControl(node: Element): boolean {
  */
 export function accessibleName(node: Element): string {
   const isControl = isNativelyInteractive(node) || hasInteractiveRole(node);
-  const labelled = node.hasAttribute('aria-label') || node.hasAttribute('aria-labelledby');
-  // A role-less container has no name from content by the spec, so the full
-  // computation would walk its whole subtree -- reading computed style per
-  // descendant -- only to return nothing. Eight hundred nested clickable divs
-  // took seconds that way. It is run when it can produce a name: a control,
-  // or anything explicitly labelled.
-  if (isControl || labelled) {
+  // The full computation runs wherever it CAN produce a name: a control, or an
+  // element carrying one of the name-bearing attributes. A bare role-less
+  // container has no name from content by the spec, so for it the computation
+  // would walk the whole subtree -- reading computed style per descendant --
+  // only to return nothing; eight hundred nested clickable divs took seconds
+  // that way. Gating on "control or aria-label" alone dropped `alt` and
+  // `title` names, which is what `nonsemantic-control`'s images run on.
+  if (isControl || hasNameSource(node)) {
     try {
       const name = computeAccessibleName(node).replace(/\s+/g, ' ').trim();
       if (name !== '') return name;
@@ -117,8 +118,24 @@ export function accessibleName(node: Element): string {
       // A detached or exotic node: fall through to the text.
     }
   }
-  if (isControl) return '';
-  return (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+  return isControl ? '' : contentName(node);
+}
+
+/** What a reader would take a role-less element to say: its text, an image's alt, its title. */
+function contentName(node: Element): string {
+  const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+  if (text !== '') return text;
+  const image = node.querySelector?.('img[alt]');
+  const alt = image === null || image === undefined ? '' : attribute(image, 'alt').trim();
+  return alt !== '' ? alt : attribute(node, 'title').trim();
+}
+
+const NAME_ATTRIBUTES = ['aria-label', 'aria-labelledby', 'alt', 'title'] as const;
+const NAMED_BY_TAG: ReadonlySet<string> = new Set(['img', 'svg', 'area', 'input', 'button']);
+
+function hasNameSource(node: Element): boolean {
+  if (NAMED_BY_TAG.has(tagName(node))) return true;
+  return NAME_ATTRIBUTES.some((name) => node.hasAttribute(name));
 }
 
 /** Per-scan memo for `isHiddenFromAccessibility`; one per `scan()` call. */
@@ -162,9 +179,26 @@ export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): bo
   return inherited;
 }
 
+/**
+ * `<html>` and `<body>` are never themselves hidden, whatever their style says.
+ *
+ * `<body style="display:none">` is the anti-flicker pattern a site's own
+ * JavaScript removes on load. `HtmlDocument` has carried this exemption with
+ * the incident attached; the DOM engine's filter arrived without it, and every
+ * element-level rule went inapplicable on such pages -- which reads as "no
+ * controls", not "the scan saw nothing".
+ */
+const NEVER_HIDDEN_ROOTS: ReadonlySet<string> = new Set(['html', 'body']);
+
 function subtreeInaccessible(element: Element): boolean {
+  if (NEVER_HIDDEN_ROOTS.has(tagName(element))) return false;
   try {
-    return isSubtreeInaccessible(element, { getComputedStyle: styleReaderFor(element) });
+    const getComputedStyle = styleReaderFor(element);
+    if (isSubtreeInaccessible(element, { getComputedStyle })) return true;
+    // The library's subtree test covers `hidden`, `aria-hidden` and
+    // `display: none`; `visibility: hidden` is only in its full walk, which is
+    // not used here. It removes the element from the tree all the same.
+    return getComputedStyle(element).visibility === 'hidden';
   } catch {
     return false;
   }
@@ -173,22 +207,35 @@ function subtreeInaccessible(element: Element): boolean {
 /**
  * Where `display` and `visibility` are read from.
  *
- * In a browser, the real computed style: class-based hiding is the common
- * case, and it is what a user actually sees. jsdom has no layout, and its
+ * In a browser, the real computed style. jsdom has no layout, and its
  * `getComputedStyle` resolves inherited properties by walking every ancestor
- * on every call, so on nested markup the cost is quadratic — eight hundred
- * nested divs took over a second. There, only the element's own declared
- * style is read; the memo in `isHiddenFromAccessibility` carries a hidden
- * ancestor's state down, which is the one inheritance that matters here.
+ * on every call, so on nested markup the cost is quadratic -- eight hundred
+ * nested divs took over a second. There, the element's own declared style is
+ * read, plus one pass over the document's stylesheets for the selectors that
+ * hide: `.menu { display: none }` is the common case and reading inline style
+ * alone had silently stopped detecting it.
  */
 function styleReaderFor(element: Element): typeof window.getComputedStyle {
   const view = element.ownerDocument.defaultView;
   if (view !== null && typeof view.getComputedStyle === 'function' && !isJsdom(view)) {
     return view.getComputedStyle.bind(view);
   }
+  const hiders = hidingSelectors(element.ownerDocument);
   return (target: Element): CSSStyleDeclaration => {
-    // Not every element has a `style` (MathML in jsdom, for one).
     const declared = (target as Partial<HTMLElement>).style;
+    if (
+      declared !== undefined &&
+      (declared.display === 'none' || declared.visibility === 'hidden')
+    ) {
+      return declared;
+    }
+    for (const rule of hiders) {
+      try {
+        if (target.matches(rule.selector)) return rule.style;
+      } catch {
+        // A selector jsdom cannot evaluate: skip it.
+      }
+    }
     return declared ?? (EMPTY_STYLE as CSSStyleDeclaration);
   };
 }
@@ -196,6 +243,44 @@ function styleReaderFor(element: Element): typeof window.getComputedStyle {
 /** jsdom names itself in its user agent; there is no other flag for "no layout". */
 function isJsdom(view: Window): boolean {
   return /jsdom/i.test(view.navigator.userAgent);
+}
+
+interface HidingRule {
+  readonly selector: string;
+  readonly style: CSSStyleDeclaration;
+}
+
+const HIDING_RULES = new WeakMap<Document, readonly HidingRule[]>();
+
+/**
+ * The stylesheet rules that hide what they match, collected once per document.
+ *
+ * Specificity and later overrides are not modelled: a rule that hides is taken
+ * to hide. That is the same approximation the inline-only reading made in the
+ * other direction, and it errs towards not reporting a control that CSS may
+ * have shown again -- the cheaper mistake for a check whose false positives
+ * send people to fix menus that were closed.
+ */
+function hidingSelectors(doc: Document): readonly HidingRule[] {
+  const known = HIDING_RULES.get(doc);
+  if (known !== undefined) return known;
+  const found: HidingRule[] = [];
+  try {
+    for (const sheet of doc.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        const styleRule = rule as Partial<CSSStyleRule>;
+        const style = styleRule.style;
+        if (style === undefined || styleRule.selectorText === undefined) continue;
+        if (style.display === 'none' || style.visibility === 'hidden') {
+          found.push({ selector: styleRule.selectorText, style });
+        }
+      }
+    }
+  } catch {
+    // A stylesheet jsdom could not parse: what was collected still applies.
+  }
+  HIDING_RULES.set(doc, found);
+  return found;
 }
 
 const EMPTY_STYLE: Pick<CSSStyleDeclaration, 'display' | 'visibility'> = {

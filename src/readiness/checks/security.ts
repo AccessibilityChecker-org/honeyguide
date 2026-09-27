@@ -19,7 +19,11 @@ function hstsMaxAge(headerValue: string): number | null {
   // that appears twice makes the whole header invalid, which a browser then
   // ignores. A regex that found the first `max-age=` anywhere credited
   // `max-age=abc; max-age=31536000` and `max-age=1e9` alike.
-  const directives = headerValue.split(';').map((part) => part.trim());
+  // Two HSTS headers arrive joined with a comma; RFC 6797 §8.1 says the UA
+  // processes the first and ignores the rest, so that is the one read here.
+  // Treating the pair as one header made a doubled `max-age` "no valid max-age".
+  const first = headerValue.split(',')[0] ?? '';
+  const directives = first.split(';').map((part) => part.trim());
   const maxAges = directives.filter((directive) => /^max-age\s*=/i.test(directive));
   if (maxAges.length !== 1) return null;
   const match = /^max-age\s*=\s*(?:"(\d+)"|(\d+))\s*$/i.exec(maxAges[0] ?? '');

@@ -124,6 +124,10 @@ describe('security headers with present but meaningless values', () => {
     assert.match(await hsts('max-age=1e9'), /^partial/);
     assert.match(await hsts('max-age=; includeSubDomains'), /^partial/);
     assert.match(await hsts('includeSubDomains'), /^partial/);
+    // Two HSTS headers arrive joined with a comma; the first is the one a UA
+    // honours. Reading the pair as one header called it "no valid max-age".
+    assert.match(await hsts('max-age=31536000, max-age=31536000'), /^pass/);
+    assert.match(await hsts('max-age=31536000; includeSubDomains, max-age=600'), /^pass/);
   });
 });
 

@@ -167,7 +167,8 @@ const TEST_TIMEOUT_MS = 120_000;
 // `--test-timeout` arrived in Node 20.11 (and 21.2). `engines` allows 20.0, and
 // an unknown flag is a startup error, so the check is on major AND minor.
 const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split('.').map(Number);
-const supportsTestTimeout = nodeMajor > 20 || (nodeMajor === 20 && nodeMinor >= 11);
+const supportsTestTimeout =
+  nodeMajor >= 22 || (nodeMajor === 21 && nodeMinor >= 2) || (nodeMajor === 20 && nodeMinor >= 11);
 const timeoutFlag =
   supportsTestTimeout && !nodeFlags.some((flag) => flag.startsWith('--test-timeout'))
     ? [`--test-timeout=${TEST_TIMEOUT_MS}`]

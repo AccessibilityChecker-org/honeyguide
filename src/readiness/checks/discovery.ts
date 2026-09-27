@@ -223,6 +223,9 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
     return {
       status: 'fail',
       evidence: `robots.txt returned ${describeStatus(robots)}: crawlers must treat the site as fully disallowed while it does`,
+      // The generic heading and its steps talk about Disallow rules; there is
+      // no file to review. The fix is to make the path answer at all.
+      problem: 'robots.txt is failing to load, which crawlers treat as a blanket disallow',
     };
   }
   if (!robots.ok) {

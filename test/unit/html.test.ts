@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { HtmlDocument } from '../../src/html/document.js';
+import { HtmlDocument, MAX_TREE_DEPTH, capNestingDepth } from '../../src/html/document.js';
 
 /** A short, printable label for an input in an assertion message. */
 function preview(input: string): string {
@@ -134,10 +134,12 @@ describe('parser: markup that breaks regular expressions', () => {
     const deep = `${'<div>'.repeat(depth)}x${'</div>'.repeat(depth)}`;
     const doc = HtmlDocument.parse(deep);
 
+    // Nesting is capped where a browser caps it: the text survives, the
+    // runaway tail of the subtree does not. Without the cap parse5's in-body
+    // stack walk is quadratic in depth, and half a megabyte of nested divs
+    // took 46 seconds with no deadline able to fire.
     assert.equal(doc.text, 'x');
-    assert.equal(doc.elements('div').length, depth, 'every element should still be findable');
-    // Plus the html, head and body a browser synthesises.
-    assert.equal([...doc.allElements()].length, depth + 3);
+    assert.equal(doc.elements('div').length, MAX_TREE_DEPTH);
   });
 
   it('keeps script contents verbatim, so JSON-LD stays parseable', () => {
@@ -428,9 +430,16 @@ describe('parser: CDATA', () => {
 
   it('treats CDATA in HTML content as a bogus comment, as a browser does', () => {
     // Outside foreign content `<![CDATA[` is a bogus comment that ends at the
-    // first `>` -- here the one closing `]]>` -- and what follows is markup again.
-    const doc = HtmlDocument.parse('<p>before</p><![CDATA[ x ]]><p>after</p>');
-    assert.equal(doc.text, 'before after');
+    // FIRST `>`. Whatever follows is markup again -- including, for a section
+    // that carries a tag, the tag's own contents and the stray `]]>`. That is
+    // what a browser renders, and the old parser's "consume to ]]>" was not.
+    const doc = HtmlDocument.parse('<p>before</p><![CDATA[ <h1>not a heading</h1> ]]><p>after</p>');
+    assert.equal(doc.headings().length, 0);
+    assert.equal(doc.text, 'before not a heading ]]> after');
+    assert.equal(
+      HtmlDocument.parse('<p>before</p><![CDATA[ x ]]><p>after</p>').text,
+      'before after',
+    );
   });
 });
 
@@ -446,5 +455,71 @@ describe('parser: cost', () => {
 
     assert.equal(doc.text, 'hello');
     assert.ok(elapsed < 4_000, `parsing 2 MiB of script tags took ${elapsed}ms`);
+  });
+});
+
+describe('depth guard', () => {
+  it('does not cut markup a browser keeps', () => {
+    // Unclosed paragraphs, list items and anchors are SIBLINGS after implied
+    // closing, not nesting; void elements and raw-text contents add no depth.
+    const flat =
+      `<ul>${'<li><a href="/x">x'.repeat(2_000)}</ul>` +
+      '<p>t'.repeat(2_000) +
+      '<br>'.repeat(2_000);
+    assert.equal(capNestingDepth(flat), flat);
+    const script = `<script>${'<div>'.repeat(3_000)}</script><p>after</p>`;
+    assert.equal(capNestingDepth(script), script);
+  });
+
+  it('cuts only the tail of a runaway subtree', () => {
+    const deep = `${'<div>'.repeat(MAX_TREE_DEPTH + 100)}x${'</div>'.repeat(MAX_TREE_DEPTH + 100)}<p>after</p>`;
+    const capped = capNestingDepth(deep);
+    const doc = HtmlDocument.parse(capped);
+    assert.equal(doc.elements('div').length, MAX_TREE_DEPTH);
+    assert.equal(doc.text, 'x after');
+  });
+
+  it('keeps parsing linear in depth', () => {
+    const started = Date.now();
+    HtmlDocument.parse(`${'<div>'.repeat(100_000)}x`);
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 2_000, `100k nested divs took ${elapsed}ms`);
+  });
+});
+
+describe('document model: what a non-scripting agent sees', () => {
+  it('reads links inside <noscript> and not inside <template>', () => {
+    const doc = HtmlDocument.parse(
+      '<body><noscript><a href="/n">no-js</a></noscript><template><a href="/t">tpl</a></template><a href="/real">r</a></body>',
+    );
+    assert.deepEqual(
+      doc.links().map((link) => link.href),
+      ['/n', '/real'],
+    );
+  });
+
+  it('does not take an SVG icon title as the document title', () => {
+    const doc = HtmlDocument.parse('<body><svg><title>Search icon</title></svg><p>x</p></body>');
+    assert.equal(doc.title, undefined);
+    assert.equal(
+      HtmlDocument.parse(
+        '<head><title>Real</title></head><body><svg><title>icon</title></svg></body>',
+      ).title,
+      'Real',
+    );
+  });
+
+  it("measures mainText as the page's own copy", () => {
+    const nav = `<nav>${'<a href="/c">Category</a>'.repeat(40)}</nav>`;
+    const wrapped = HtmlDocument.parse(
+      `<body><div class="wrapper"><header>${nav}</header><div><p>Own copy here.</p></div><footer>${nav}</footer></div></body>`,
+    );
+    assert.equal(wrapped.mainText, 'Own copy here.');
+    // Script, style, hidden and template text is not copy, at any level.
+    const shell = HtmlDocument.parse(
+      '<body><script>var s=1;</script><style>.a{}</style><div hidden>h</div><template>t</template>Lead. <div>Inner.</div></body>',
+    );
+    assert.equal(shell.mainText, 'Lead. Inner.');
+    assert.equal(HtmlDocument.parse('<body><main>M</main><nav>N</nav></body>').mainText, 'M');
   });
 });

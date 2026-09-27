@@ -30,8 +30,9 @@ A honeyguide is a real bird (_Indicator indicator_) that leads humans to wild be
 That's roughly the job description of good markup and agent infrastructure: guide a
 traveler that can't see from your homepage to checkout.
 
-Honeyguide is an MIT-licensed engine written in TypeScript, with zero runtime
-dependencies and types generated from the source rather than hand-maintained. Two layers:
+Honeyguide is an MIT-licensed engine written in TypeScript, with five dependency-free
+runtime dependencies (the reference parsers, listed under _Design choices_) and types
+generated from the source rather than hand-maintained. Two layers:
 
 1. **Readiness audit** (`npx honeyguide`): 37 site-level checks over up to 5 pages. Can an
    agent find, fetch, and read the site, and does the site speak the agent protocols it
@@ -129,7 +130,7 @@ The readiness audit reads raw server HTML. The DOM rules run against a real docu
 ```js
 import { scan } from 'honeyguide';
 
-const results = scan(document); // synchronous, zero-dependency
+const results = scan(document); // synchronous, no network
 for (const v of results.violations) {
   console.log(v.honeyguide.agentImpact, v.id, v.nodes[0].target, '→', v.honeyguide.remediation);
 }
@@ -157,8 +158,8 @@ const results = await page.evaluate(() => window.Honeyguide.scanSerializable(doc
 ```
 
 `scanSerializable` returns only values that survive the `page.evaluate`
-boundary. The bundle has no dependencies, never reaches for Node, and never
-includes the readiness audit, so nothing it loads can make a network request
+boundary. The bundle is self-contained (it carries `dom-accessibility-api` and nothing
+else), never reaches for Node, and never includes the readiness audit, so nothing it loads can make a network request
 from inside someone's page. Working example: [examples/scan-url.js](./examples/scan-url.js).
 
 Full generated reference: [docs/rules/](./docs/rules/README.md). The rules don't duplicate
@@ -182,8 +183,9 @@ deliberately don't test, see [docs/BENCHMARK.md](./docs/BENCHMARK.md).
 
 ## Design choices you might ask about
 
-- **Zero runtime dependencies.** You can audit the whole engine in an afternoon, and it's
-  safe to run in any CI.
+- **Five runtime dependencies, and a guard against a sixth.** Each is the reference
+  implementation of a thing this scanner has to get exactly right, each has no dependencies
+  of its own, and `scripts/check-package.mjs` fails the build if the list changes.
 - **parse5 for HTML**, the reference WHATWG parser that jsdom is built on, rather than
   regexes or a parser of our own. Real markup is malformed in ways only a spec-complete
   parser gets right, and a hand-written one cost more defects than every other module put

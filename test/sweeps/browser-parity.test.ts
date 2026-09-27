@@ -108,6 +108,13 @@ describe('sweep: rendered text matches a browser parser on malformed markup', ()
           squashed(browser),
           `rendered text differs from the browser\n  ours:    ${JSON.stringify(ours)}\n  browser: ${JSON.stringify(browser)}`,
         );
+        // Source markup reaches the text only where the browser renders it too
+        // (HTML-content CDATA does render its `]]>`).
+        assert.equal(
+          /[<>]/.test(ours),
+          /[<>]/.test(browser),
+          `angle brackets: ${JSON.stringify(ours)}`,
+        );
       } finally {
         dom.window.close();
       }

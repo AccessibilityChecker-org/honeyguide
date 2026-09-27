@@ -2,11 +2,12 @@
  * Honeyguide: an engine for AI-agent accessibility.
  *
  * Honeyguide tests whether an autonomous browser agent can perceive and operate
- * a web page. It ships its own scanning engine with no runtime dependencies
- * and, optionally, an adapter for teams already running axe-core.
+ * a web page. It ships its own scanning engine -- whose one dependency is
+ * dom-accessibility-api, for accessible names -- and, optionally, an adapter
+ * for teams already running axe-core.
  *
  *   import { scan } from 'honeyguide';
- *   const results = scan(document);      // synchronous, no dependencies
+ *   const results = scan(document);      // synchronous, no network
  *   console.log(results.honeyguide.worstAgentImpact, results.violations);
  *
  * The site-level readiness audit is a separate entry point, because unlike this

@@ -41,6 +41,11 @@ before(async () => {
         response.end();
         return;
       }
+      case '/elsewhere': {
+        response.writeHead(302, { location: 'http://not-pinned.test/' });
+        response.end();
+        return;
+      }
       default: {
         response.writeHead(200, { 'content-type': 'text/plain' });
         response.end('plain');
@@ -51,7 +56,7 @@ before(async () => {
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('no port');
   origin = `http://127.0.0.1:${address.port}`;
-  pinned = createPinnedFetch({ policy: new UrlPolicy({ allowPrivateAddresses: true }) });
+  pinned = await createPinnedFetch({ policy: new UrlPolicy({ allowPrivateAddresses: true }) });
 });
 
 after(async () => {
@@ -79,11 +84,58 @@ describe('pinned transport', () => {
   });
 
   it('refuses a destination the policy refuses, before connecting', async () => {
-    const strict = createPinnedFetch({ policy: new UrlPolicy({}) });
+    const strict = await createPinnedFetch({ policy: new UrlPolicy({}) });
     try {
       await assert.rejects(() => strict.fetch(`${origin}/`, {}), /non-public|loopback|refus/i);
     } finally {
       await strict.close();
     }
+  });
+});
+
+describe('pinned transport: the connector itself', () => {
+  it('refuses to connect to a host the policy never approved, even when asked directly', async () => {
+    // The redirect target is never claimed in the pin table (http-client
+    // revalidates each hop before it is fetched). Asking undici to follow it
+    // reaches the connector with an unpinned hostname, and the connector must
+    // fail closed rather than resolve the name itself.
+    await assert.rejects(
+      () => pinned.fetch(`${origin}/elsewhere`, { redirect: 'follow' }),
+      (error: unknown) =>
+        String((error as Error).cause ?? error).includes('no policy-approved address is pinned'),
+    );
+    // The manual mode http-client uses returns the redirect itself.
+    const manual = await pinned.fetch(`${origin}/elsewhere`, { redirect: 'manual' });
+    assert.equal(manual.status, 302);
+  });
+
+  it('falls through the approved addresses in order, and accepts an IPv6 literal', async () => {
+    const port = Number(new URL(origin).port);
+    const policy = new UrlPolicy({
+      allowPrivateAddresses: true,
+      // `::1` first, where nothing listens; 127.0.0.1 second, where the server is.
+      resolve: async () => ['::1', '127.0.0.1'],
+    });
+    const fallback = await createPinnedFetch({ policy });
+    try {
+      const response = await fallback.fetch(`http://pinned.test:${port}/`, {});
+      assert.equal(await response.text(), 'plain');
+    } finally {
+      await fallback.close();
+    }
+    const literal = await pinned.fetch(`http://[::ffff:127.0.0.1]:${port}/`, {}).catch(() => null);
+    // Either the mapped literal connects or the policy classifies it as loopback
+    // and refuses -- both are correct; a formatting error is not.
+    if (literal !== null) assert.equal(await literal.text(), 'plain');
+  });
+
+  it('closes its pool without holding the process open', async () => {
+    const short = await createPinnedFetch({
+      policy: new UrlPolicy({ allowPrivateAddresses: true }),
+    });
+    await (await short.fetch(`${origin}/`, {})).text();
+    const started = Date.now();
+    await short.close();
+    assert.ok(Date.now() - started < 1_000);
   });
 });

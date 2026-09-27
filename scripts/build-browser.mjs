@@ -7,8 +7,9 @@
  * removes any reason to serialise rule functions and rebuild them with
  * `new Function` inside the page.
  *
- * esbuild is a dev dependency. The bundle it produces has no dependencies at
- * all, so the published package's zero-runtime-dependency guarantee holds.
+ * esbuild is a dev dependency. The bundle it produces is self-contained: it
+ * carries dom-accessibility-api (accessible names) and nothing else, and the
+ * check below refuses a bundle that reaches for Node.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

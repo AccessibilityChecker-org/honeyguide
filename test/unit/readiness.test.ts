@@ -1028,3 +1028,23 @@ describe('readiness: robots.txt that cannot be fetched', () => {
     assert.match(await status(404), /^partial.*default-allow/);
   });
 });
+
+describe('readiness: trust pages that are nothing but navigation', () => {
+  it('does not credit a page whose only content is the shared chrome inside a wrapper', async () => {
+    // Chrome was excluded only as a direct child of <body>; one wrapper div --
+    // the commonest layout there is -- defeated it, and 276 characters of
+    // navigation cleared the threshold as "real content".
+    const nav = `<nav>${Array.from({ length: 18 }, (_unused, index) => `<a href="/c${index}">Category ${index}</a>`).join('')}</nav>`;
+    const chromeOnly = `<html lang="en"><head><title>T</title></head><body><div class="wrapper"><header>${nav}</header><footer><p>© Shop</p></footer></div></body></html>`;
+    const routes = {
+      ...GOOD_ROUTES,
+      '/about': { headers: { 'content-type': 'text/html' }, chunks: [chromeOnly] },
+      '/contact': { headers: { 'content-type': 'text/html' }, chunks: [chromeOnly] },
+      '/privacy': { headers: { 'content-type': 'text/html' }, chunks: [chromeOnly] },
+      '/privacy-policy': { headers: { 'content-type': 'text/html' }, chunks: [chromeOnly] },
+    };
+    const report = await scanRoutes('https://chrome.example', routes, { uaProbes: false });
+    const trust = report.checks.find((check) => check.id === 'trust-pages');
+    assert.notEqual(trust?.status, 'pass', trust?.evidence);
+  });
+});

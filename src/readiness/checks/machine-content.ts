@@ -325,28 +325,35 @@ function highValueSchema(context: ScanContext): CheckResult {
   return { status: 'fail', evidence: 'no JSON-LD on homepage' };
 }
 
-const isText = (value: unknown): boolean => typeof value === 'string';
 const isObject = (value: unknown): boolean =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-const isListOf =
-  (accept: (entry: unknown) => boolean) =>
-  (value: unknown): boolean =>
-    Array.isArray(value) && value.every(accept);
+/** A string, or JSON-LD's language-tagged form of one: `{ "@value": "Acme", "@language": "en" }`. */
+const isText = (value: unknown): boolean =>
+  typeof value === 'string' ||
+  (isObject(value) && typeof (value as Record<string, unknown>)['@value'] === 'string');
 
-/** schema.org's expected type for each Organization property this check credits. */
+/**
+ * schema.org's expected type for each Organization property this check credits.
+ *
+ * In JSON-LD every property value is a SET, so an array of acceptable values is
+ * always acceptable too: `"name": ["Acme Inc", "Acme"]` is an ordinary
+ * serialisation, and a table of scalars refused it as "missing name".
+ */
 const ORGANIZATION_FIELD_TYPES: Readonly<Record<string, readonly ((value: unknown) => boolean)[]>> =
   {
     name: [isText],
     url: [isText],
     logo: [isText, isObject],
-    sameAs: [isText, isListOf(isText)],
-    contactPoint: [isObject, isListOf(isObject)],
-    address: [isText, isObject, isListOf(isObject)],
+    sameAs: [isText],
+    contactPoint: [isObject],
+    address: [isText, isObject],
   };
 
 function organizationFieldIsTyped(key: string, value: unknown): boolean {
   const accepted = ORGANIZATION_FIELD_TYPES[key];
-  return accepted === undefined || accepted.some((accepts) => accepts(value));
+  if (accepted === undefined) return true;
+  const acceptsOne = (entry: unknown): boolean => accepted.some((accepts) => accepts(entry));
+  return Array.isArray(value) ? value.length > 0 && value.every(acceptsOne) : acceptsOne(value);
 }
 
 function organizationSchema(context: ScanContext): CheckResult {

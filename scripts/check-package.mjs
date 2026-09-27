@@ -41,6 +41,30 @@ const FORBIDDEN = [
   /^node_modules\//,
 ];
 
+/**
+ * The dependencies the package is documented as having. README, SECURITY.md,
+ * SPEC.md and package.json's own comment all describe this list; a new entry
+ * has to change them too, so an unreviewed addition fails here first.
+ */
+const DOCUMENTED_DEPENDENCIES = [
+  'content-security-policy-parser',
+  'dom-accessibility-api',
+  'parse5',
+  'robots-parser',
+  'undici',
+];
+const declared = Object.keys(
+  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).dependencies ?? {},
+).sort();
+if (JSON.stringify(declared) !== JSON.stringify(DOCUMENTED_DEPENDENCIES)) {
+  console.error(
+    `package.json dependencies (${declared.join(', ')}) differ from the documented list ` +
+      `(${DOCUMENTED_DEPENDENCIES.join(', ')}). Update README.md, SECURITY.md, SPEC.md, ` +
+      'package.json "comment" and this script together.',
+  );
+  process.exit(1);
+}
+
 const output = execFileSync('npm', ['pack', '--dry-run', '--json'], { encoding: 'utf8' });
 
 // `npm pack` runs the prepack lifecycle first, and anything those scripts print

@@ -273,3 +273,25 @@ describe('elements outside the accessibility tree are not barriers', () => {
     assert.equal(violated(shown, 'nonsemantic-control'), true);
   });
 });
+
+describe('the anti-flicker root does not hide the page', () => {
+  it('still reports controls under <body style="display:none">', () => {
+    // `<body style="display:none">` and `<html style="display:none">` are the
+    // pattern a site's own JavaScript removes on load. Treating the root as
+    // hidden made every element-level rule inapplicable -- which reads as "no
+    // controls", not "the scan saw nothing".
+    for (const root of ['body', 'html']) {
+      const dom = new JSDOM(
+        `<!doctype html><html${root === 'html' ? ' style="display:none"' : ''}><body${root === 'body' ? ' style="display:none"' : ''}>` +
+          '<div onclick="go()">Buy now</div><a href="/x">click here</a></body></html>',
+      );
+      try {
+        const results = scan(dom.window.document as unknown as Document);
+        assert.equal(violated(results, 'nonsemantic-control'), true, root);
+        assert.equal(violated(results, 'ambiguous-control-name'), true, root);
+      } finally {
+        dom.window.close();
+      }
+    }
+  });
+});

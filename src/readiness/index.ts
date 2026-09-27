@@ -272,11 +272,10 @@ export interface ReadinessOptions {
   requireDns?: boolean;
   /**
    * Connect to the address the policy validated, closing the gap between the
-   * check and the connection.
+   * check and the connection (DNS rebinding). Default true on Node.
    *
-   * Node only, and slower than the platform fetch, so it is opt-in: turn it on
-   * when the scanner accepts URLs from someone other than its operator.
-   * Ignored when you supply your own `fetch`.
+   * Set false to use the platform `fetch`, which resolves the name a second
+   * time. Ignored when you supply your own `fetch`: that transport is yours.
    */
   pinResolvedAddress?: boolean;
   /** User-Agent for the scanner's own requests. */
@@ -285,9 +284,15 @@ export interface ReadinessOptions {
    * Hook for a caller that already runs a browser. Honeyguide never launches
    * one. Supply this and runtime-registered WebMCP tools appear in the
    * evidence; omit it and the evidence says that blind spot out loud.
+   *
+   * The scan deadline bounds how long the REPORT waits for the hook, not the
+   * hook itself: no library can cancel a caller's promise. `signal` is aborted
+   * when the deadline passes -- pass it to your browser's navigation and
+   * evaluation calls, or a hung page keeps the process alive after the report.
    */
   probePage?: (
     url: string,
+    context: { readonly signal: AbortSignal },
   ) => Promise<{ tools?: { name?: string; description?: string }[] } | undefined>;
 }
 
@@ -449,7 +454,7 @@ function validateOptions(input: unknown): ValidatedOptions {
     // address the socket reaches are two separate DNS answers, which is the
     // DNS-rebinding gap. Off only when the caller supplies the transport.
     pinResolvedAddress:
-      options['fetch'] === undefined && readBoolean(options, 'pinResolvedAddress', true),
+      readBoolean(options, 'pinResolvedAddress', true) && options['fetch'] === undefined,
     resolved: {
       probe: readBoolean(options, 'probe', false),
       probeAllowCrossOrigin: readBoolean(options, 'probeAllowCrossOrigin', false),
@@ -502,7 +507,7 @@ export async function checkReadiness(
   const origin = normalizeSite(site);
   // The pinned transport holds a connection pool; it is closed however the scan
   // ends, so a rejected scan does not leave sockets holding the process open.
-  const pinned = pinResolvedAddress ? createPinnedFetch({ policy }) : null;
+  const pinned = pinResolvedAddress ? await createPinnedFetch({ policy }) : null;
   try {
     return await scanWithTransport({
       origin,
@@ -861,8 +866,17 @@ async function runProbes(context: ScanContext): Promise<void> {
     // here by what is left of the scan deadline: without this a hung hook
     // outlived both the deadline and the caller's abort signal.
     const limitMs = Math.max(1, Math.min(context.budget.remainingMs, context.options.timeoutMs));
-    const probed = await context.budget.race(hook(context.origin), 'probePage hook', limitMs);
-    context.pageProbe = asPageProbe(probed, context.warnings);
+    const { signal, dispose } = context.budget.signalForRequest(limitMs);
+    try {
+      const probed = await context.budget.race(
+        hook(context.origin, { signal }),
+        'probePage hook',
+        limitMs,
+      );
+      context.pageProbe = asPageProbe(probed, context.warnings);
+    } finally {
+      dispose();
+    }
   } catch (error) {
     // A caller's browser failing is not a scan failure: fall back to the
     // fetch-only view, which then says it cannot see runtime registrations.

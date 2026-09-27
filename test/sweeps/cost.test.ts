@@ -62,6 +62,12 @@ const PATHOLOGICAL_PAGES: readonly { readonly what: string; readonly html: strin
     html: `<div style="${';'.repeat(80_000)}">${'<span>x</span>'.repeat(16_000)}</div>`,
   },
   { what: '10k levels of real nesting', html: `${'<div>'.repeat(10_000)}x` },
+  // parse5's in-body stack walk is quadratic in depth without the guard: this
+  // size took 46 seconds uncapped and takes tens of milliseconds capped.
+  {
+    what: '100k levels of nesting (0.5 MiB), the parse5 depth shape',
+    html: `${'<div>'.repeat(100_000)}x`,
+  },
   { what: '40k attributes on one tag', html: `<div ${'data-x="1" '.repeat(40_000)}>text</div>` },
   { what: '200k character references', html: `<p>${'&amp;'.repeat(200_000)}</p>` },
   { what: '400k bare angle brackets', html: '<'.repeat(400_000) },
