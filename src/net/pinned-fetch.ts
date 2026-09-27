@@ -24,9 +24,38 @@
  * another.
  */
 
-import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
+import type {
+  Agent as UndiciAgent,
+  buildConnector as UndiciBuildConnector,
+  fetch as UndiciFetchFn,
+} from 'undici';
 
-type UndiciInit = NonNullable<Parameters<typeof undiciFetch>[1]>;
+type UndiciInit = NonNullable<Parameters<typeof UndiciFetchFn>[1]>;
+type Connector = ReturnType<typeof UndiciBuildConnector>;
+type ConnectOptions = Parameters<Connector>[0];
+type ConnectCallback = Parameters<Connector>[1];
+interface UndiciModule {
+  readonly Agent: typeof UndiciAgent;
+  readonly buildConnector: typeof UndiciBuildConnector;
+  readonly fetch: typeof UndiciFetchFn;
+}
+
+/**
+ * Loaded on first use rather than at module load, so `honeyguide/readiness`
+ * still imports on a runtime without undici -- a caller supplying their own
+ * `fetch` never needs it -- and a runtime that lacks Node's `net` gets a named
+ * error from the one function that needs it, not from the import graph.
+ */
+async function loadUndici(): Promise<UndiciModule> {
+  try {
+    return await import('undici');
+  } catch (error) {
+    throw new UnsupportedEnvironmentError(
+      "the pinned transport needs undici and Node's net module. On a runtime without them, pass your own fetch and enforce egress policy outside the process.",
+      { cause: error },
+    );
+  }
+}
 
 import { UnsupportedEnvironmentError } from '../errors.js';
 import type { FetchLike } from './http-client.js';
@@ -75,9 +104,10 @@ class PinTable {
 /**
  * Build a fetch bound to the URL policy's decisions.
  *
- * @throws {UnsupportedEnvironmentError} on a runtime without Node's `net`.
+ * @throws {UnsupportedEnvironmentError} on a runtime without undici or Node's `net`.
  */
-export function createPinnedFetch(options: PinnedFetchOptions): PinnedFetch {
+export async function createPinnedFetch(options: PinnedFetchOptions): Promise<PinnedFetch> {
+  const { Agent, buildConnector, fetch: undiciFetch } = await loadUndici();
   const pins = new PinTable();
   const plainConnector = buildConnector({});
 
@@ -146,10 +176,6 @@ export function createPinnedFetch(options: PinnedFetchOptions): PinnedFetch {
     },
   };
 }
-
-type Connector = ReturnType<typeof buildConnector>;
-type ConnectOptions = Parameters<Connector>[0];
-type ConnectCallback = Parameters<Connector>[1];
 
 interface Attempt {
   readonly connector: Connector;

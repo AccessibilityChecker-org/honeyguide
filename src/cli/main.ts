@@ -370,7 +370,7 @@ async function domPhase(
   // The same pinned transport the audit used, unless one was injected: `--dom`
   // is not a side door around address pinning any more than around the budget.
   const policy = new UrlPolicy({ allowPrivateAddresses: args.allowPrivateAddresses });
-  const chosen = transportFor(transport, policy);
+  const chosen = await transportFor(transport, policy);
   try {
     return await runDomScan({
       site: report.site,
@@ -385,7 +385,10 @@ async function domPhase(
 }
 
 /** An injected transport as given, or the pinned default, behind one shape. */
-function transportFor(transport: FetchLike | undefined, policy: UrlPolicy): PinnedFetch {
+async function transportFor(
+  transport: FetchLike | undefined,
+  policy: UrlPolicy,
+): Promise<PinnedFetch> {
   if (transport !== undefined) return { fetch: transport, close: () => Promise.resolve() };
   return createPinnedFetch({ policy });
 }

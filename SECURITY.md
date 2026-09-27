@@ -83,9 +83,14 @@ heap.
 
 ## Supply chain
 
-Zero runtime dependencies in the published package. `axe-core` is an optional peer
-dependency, used only if you load the `honeyguide/axe` adapter yourself; `jsdom` is a dev
-dependency, needed only for the CLI's `--dom` flag. GitHub Actions are pinned to immutable
+Five runtime dependencies, each a reference implementation of something this scanner
+must get exactly right, and each with no dependencies of its own: `parse5` (HTML),
+`robots-parser` (robots.txt), `dom-accessibility-api` (accessible names and the
+accessibility tree), `content-security-policy-parser` (CSP), and `undici` (the transport).
+`scripts/check-package.mjs` fails the build if that list changes, so a new dependency is a
+deliberate, reviewed act. The browser bundle carries only `dom-accessibility-api`. `axe-core`
+is an optional peer dependency, used only if you load the `honeyguide/axe` adapter yourself;
+`jsdom` is a dev dependency, needed only for the CLI's `--dom` flag. GitHub Actions are pinned to immutable
 commit SHAs. Releases run the full quality gate against the exact tagged commit, assert
 the package's file list, and publish with npm provenance from a protected environment.
 

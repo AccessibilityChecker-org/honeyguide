@@ -412,7 +412,12 @@ describe('options change what the scan does', () => {
     const elapsed = Date.now() - started;
 
     assert.ok(elapsed < 2_500, `a 1000ms deadline let the scan run for ${elapsed}ms`);
-    assert.notEqual(outcome, 'foreign error');
+    // A report (cut short and saying so), or the scan's own deadline/budget
+    // error. Anything else is a transport or programming error leaking out.
+    assert.ok(
+      outcome === 'report' || outcome === 'DEADLINE_EXCEEDED' || outcome === 'BUDGET_EXCEEDED',
+      `unexpected outcome ${outcome}`,
+    );
   });
 
   it('timeoutMs is applied per request', async () => {

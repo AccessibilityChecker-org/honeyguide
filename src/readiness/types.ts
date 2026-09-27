@@ -333,5 +333,10 @@ export interface ResolvedReadinessOptions {
   readonly maxConcurrent: number;
   readonly maxResponseBytes: number;
   readonly interiorPageLimit: number;
-  readonly probePage: ((url: string) => Promise<PageProbeResult | undefined>) | null;
+  readonly probePage:
+    | ((
+        url: string,
+        context: { readonly signal: AbortSignal },
+      ) => Promise<PageProbeResult | undefined>)
+    | null;
 }

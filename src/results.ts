@@ -195,7 +195,7 @@ function toNode(value: unknown): EnrichedNodeResult {
     target: targetSelectors(value['target']),
     html: textOr(value['html'], ''),
     data: isRecord(value['data']) ? (value['data'] as NodeResult['data']) : null,
-    relatedTargets: stringArray(value['relatedTargets']),
+    relatedTargets: targetSelectors(value['relatedTargets']),
     ...(typeof value['message'] === 'string' ? { message: value['message'] } : {}),
   };
 }

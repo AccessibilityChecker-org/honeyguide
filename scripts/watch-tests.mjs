@@ -37,15 +37,23 @@ let running = false;
 let queued = false;
 let timer = null;
 
+let inputsChanged = true;
+
 function runSuite() {
   if (running) {
     queued = true;
     return;
   }
   running = true;
-  // Fixtures and the bundle are inputs to the tests, not products of tsc.
-  runSync(process.execPath, [join(repoRoot, 'scripts', 'prepare-tests.mjs')]);
-  runSync(process.execPath, [join(repoRoot, 'scripts', 'build-browser.mjs')]);
+  // Fixtures and the bundle are inputs to the tests, not products of tsc, so
+  // they are refreshed when a SOURCE changed -- never as a consequence of the
+  // previous run, whose own copies into build/ would otherwise retrigger it
+  // forever (twelve full runs a minute with nothing edited).
+  if (inputsChanged) {
+    inputsChanged = false;
+    runSync(process.execPath, [join(repoRoot, 'scripts', 'prepare-tests.mjs')]);
+    runSync(process.execPath, [join(repoRoot, 'scripts', 'build-browser.mjs')]);
+  }
   const tests = run(process.execPath, [join(repoRoot, 'scripts', 'run-tests.mjs')]);
   tests.on('exit', () => {
     running = false;
@@ -58,17 +66,21 @@ function runSuite() {
 
 function schedule() {
   clearTimeout(timer);
-  timer = setTimeout(runSuite, 300);
+  // Long enough for tsc --watch to have emitted the change being reacted to.
+  timer = setTimeout(runSuite, 1_500);
 }
 
-// tsc writes into build/; fixtures and the bundle's own sources live in test/
-// and src/. Watching all three catches a new test file, a changed fixture and
-// a compiled change alike.
-for (const directory of ['build', 'test', 'src']) {
+// Only the sources are watched. tsc --watch turns a source change into compiled
+// output within the debounce window, and watching build/ made the runner's own
+// fixture copies count as changes.
+for (const directory of ['test', 'src']) {
   try {
-    watch(join(repoRoot, directory), { recursive: true }, schedule);
+    watch(join(repoRoot, directory), { recursive: true }, () => {
+      inputsChanged = true;
+      schedule();
+    });
   } catch {
-    // Recursive watch is unavailable on some Linux kernels; build/ still fires.
+    // Recursive watch is unavailable on some Linux kernels.
   }
 }
 schedule();

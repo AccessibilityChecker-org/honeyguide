@@ -121,7 +121,26 @@ export function isHoneyguideError(value: unknown): value is HoneyguideError {
  * Used wherever a caught value is folded into human-readable evidence.
  */
 export function errorMessage(value: unknown): string {
-  if (value instanceof Error) return value.message;
+  if (value instanceof Error) return withCause(value);
   if (typeof value === 'string') return value;
   return String(value);
+}
+
+/**
+ * The message, followed by the causes underneath it.
+ *
+ * undici's fetch throws `TypeError: fetch failed` and puts the reason -- the
+ * refused connection, the reset socket, the certificate error -- in `cause`.
+ * Reporting only the top message turned every transport failure into the same
+ * two words, in the thrown error and in check evidence alike.
+ */
+function withCause(error: Error): string {
+  const parts = [error.message];
+  let cause: unknown = error.cause;
+  for (let depth = 0; depth < 3 && cause !== undefined && cause !== null; depth += 1) {
+    const message = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
+    if (message !== '' && !parts.includes(message)) parts.push(message);
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return parts.join(': ');
 }

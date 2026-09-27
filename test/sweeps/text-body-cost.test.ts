@@ -111,10 +111,10 @@ function contextFor(body: string): ScanContext {
 
 /** Every exported reader of a site-controlled text body. */
 const READERS: readonly { readonly what: string; readonly read: (body: string) => unknown }[] = [
-  { what: 'parseRobots', read: (body) => parseRobots(body) },
+  { what: 'parseRobots', read: (body) => parseRobots(body, 'https://sweep.example') },
   {
     what: 'isRootDisallowed',
-    read: (body) => isRootDisallowed(parseRobots(body), 'GPTBot'),
+    read: (body) => isRootDisallowed(parseRobots(body, 'https://sweep.example'), 'GPTBot'),
   },
   { what: 'isChallengePage', read: (body) => isChallengePage(body) },
   { what: 'looksLikeText', read: (body) => looksLikeText(textResponse(body)) },

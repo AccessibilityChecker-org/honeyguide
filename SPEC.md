@@ -7,7 +7,8 @@ autonomous software agent (an AI "browser agent" such as those that navigate and
 transact on a user's behalf) can perceive and operate a web page.
 
 This document is the normative definition of the rules. The [reference
-implementation](./src) is a **standalone engine** with zero runtime dependencies, plus an
+implementation](./src) is a **standalone engine** (its only runtime dependency is
+`dom-accessibility-api`, for accessible names), plus an
 optional [axe-core](https://github.com/dequelabs/axe-core) adapter for teams already
 running axe. The rules are engine-independent: any engine may implement this spec.
 

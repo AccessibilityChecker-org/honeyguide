@@ -427,3 +427,47 @@ describe('targets', () => {
     }
   });
 });
+
+describe('targets across the shapes that collide', () => {
+  it('never hands two reported elements the same target', () => {
+    const shapes = [
+      // duplicate id on two different links
+      '<a id="dup" href="/1">click here</a><a id="dup" href="/2">click here</a>',
+      // an ancestor with a duplicate id
+      '<div id="box"><a href="/1">click here</a></div><div id="box"><a href="/2">click here</a></div>',
+      // same-tag siblings with different classes
+      '<div><a class="x" href="/1">click here</a><a class="y" href="/2">click here</a></div>',
+    ];
+    for (const body of shapes) {
+      const dom = new JSDOM(`<!doctype html><body>${body}</body>`);
+      try {
+        const doc = dom.window.document as unknown as Document;
+        const targets = scan(doc).violations.flatMap((finding) =>
+          finding.nodes.map((node) => node.target[0] ?? ''),
+        );
+        assert.ok(targets.length >= 2, body);
+        assert.equal(new Set(targets).size, targets.length, `collide: ${targets.join(' | ')}`);
+        for (const target of targets) assert.equal(doc.querySelectorAll(target).length, 1, target);
+      } finally {
+        dom.window.close();
+      }
+    }
+  });
+
+  it('serialises node markup the way outerHTML would, one level deep', () => {
+    const dom = new JSDOM(
+      '<!doctype html><body><img onclick="a()" alt="x" src="t.png">' +
+        '<div onclick="b()" title="a<b>c &quot;q&quot; &amp;">text</div></body>',
+    );
+    try {
+      const html = scan(dom.window.document as unknown as Document)
+        .violations.flatMap((finding) => finding.nodes.map((node) => node.html))
+        .join('\n');
+      assert.match(html, /<img onclick="a\(\)" alt="x" src="t.png">/);
+      assert.doesNotMatch(html, /<\/img>/, 'a void element has no end tag');
+      assert.match(html, /title="a&lt;b&gt;c &quot;q&quot; &amp;"/);
+    } finally {
+      dom.window.close();
+    }
+  });
+});
