@@ -83,12 +83,15 @@ heap.
 
 ## Supply chain
 
-Five runtime dependencies, each a reference implementation of something this scanner
-must get exactly right, and each with no dependencies of its own: `parse5` (HTML),
-`robots-parser` (robots.txt), `dom-accessibility-api` (accessible names and the
-accessibility tree), `content-security-policy-parser` (CSP), and `undici` (the transport).
-`scripts/check-package.mjs` fails the build if that list changes, so a new dependency is a
-deliberate, reviewed act. The browser bundle carries only `dom-accessibility-api`. `axe-core`
+Six runtime dependencies, each a reference implementation of something this scanner must
+get exactly right: `parse5` (HTML), `robots-parser` (robots.txt), `dom-accessibility-api`
+(accessible names and the accessibility tree), `content-security-policy-parser` (CSP),
+`undici` (the transport) and `@apidevtools/swagger-parser` (OpenAPI validation and
+`$ref` resolution). The first five have no dependencies of their own; swagger-parser
+brings `ajv` and `json-schema-ref-parser`. It is run with every external resolver
+disabled, so a `$ref` in a scanned document can reach neither the network nor the disk.
+`scripts/check-package.mjs` fails the build if the dependency list changes, so a new
+dependency is a deliberate, reviewed act. The browser bundle carries only `dom-accessibility-api`. `axe-core`
 is an optional peer dependency, used only if you load the `honeyguide/axe` adapter yourself;
 `jsdom` is a dev dependency, needed only for the CLI's `--dom` flag. GitHub Actions are pinned to immutable
 commit SHAs. Releases run the full quality gate against the exact tagged commit, assert

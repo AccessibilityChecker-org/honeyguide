@@ -43,9 +43,11 @@ const PROBE_CAP = 256 * 1024;
 
 function openapiSpec(context: ScanContext): CheckResult {
   if (context.openapi !== null) {
+    const validity =
+      context.openapi.validationProblem === null ? '' : ', not valid against the OpenAPI schema';
     return {
       status: 'pass',
-      evidence: `OpenAPI spec published (${context.openapi.operationCount} operations)`,
+      evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity})`,
     };
   }
   const { openapi, openapiWellKnown } = context.resources;
@@ -71,6 +73,10 @@ function openapiQuality(context: ScanContext): CheckResult {
   }
 
   const problems: string[] = [];
+  if (spec.validationProblem !== null) {
+    // A generated client or an agent's tool loader will refuse it outright.
+    problems.push(`not valid OpenAPI: ${spec.validationProblem}`);
+  }
   if (spec.operationIdPercent < OPERATION_ID_TARGET) {
     problems.push(`operationId on only ${spec.operationIdPercent}% of operations`);
   }

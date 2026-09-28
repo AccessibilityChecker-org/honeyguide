@@ -11,6 +11,7 @@
  * Adding a fetch means updating that list.
  */
 
+import { errorMessage } from '../errors.js';
 import { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { wasNeverSent } from '../net/http-client.js';
@@ -19,6 +20,7 @@ import {
   type InteriorPage,
   type ResourceKey,
   type ResourceAccess,
+  type OpenApiSummary,
   type ResourceMap,
   type ResolvedReadinessOptions,
   type ScanContext,
@@ -320,6 +322,11 @@ export async function buildContext(
   });
   const readable = sampled.filter((page) => !wasNeverFetched(page.response));
 
+  // Validation runs a JSON-schema validator over a stranger's document, so it
+  // is bounded like a request is; a document that takes longer than one is
+  // reported as unparseable rather than allowed to hold the scan.
+  const openapi = await boundedOpenApi(http, resources, options.timeoutMs, warnings);
+
   const context: ScanContext = {
     origin,
     finalOrigin,
@@ -343,7 +350,7 @@ export async function buildContext(
     text: document.text,
     headings: document.headings(),
     jsonLd: summarizeJsonLd(document),
-    openapi: parseOpenApi(resources.openapi) ?? parseOpenApi(resources.openapiWellKnown),
+    openapi,
     mcpReport: null,
     pageProbe: null,
     warnings,
@@ -557,4 +564,21 @@ function originOf(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+async function boundedOpenApi(
+  http: HttpClient,
+  resources: ResourceMap,
+  timeoutMs: number,
+  warnings: string[],
+): Promise<OpenApiSummary | null> {
+  for (const response of [resources.openapi, resources.openapiWellKnown]) {
+    try {
+      const parsed = await http.budget.race(parseOpenApi(response), 'OpenAPI parse', timeoutMs);
+      if (parsed !== null) return parsed;
+    } catch (error) {
+      warnings.push(`the OpenAPI document could not be parsed in time: ${errorMessage(error)}`);
+    }
+  }
+  return null;
 }

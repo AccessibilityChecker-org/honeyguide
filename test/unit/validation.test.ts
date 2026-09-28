@@ -161,14 +161,17 @@ describe('JSON documents are typed, not merely present', () => {
     }
   });
 
-  it('does not count a $ref to a response without a schema as a typed error', () => {
+  it('does not count a $ref to a response without a schema as a typed error', async () => {
     const spec = JSON.parse(OPENAPI_GOOD) as Record<string, unknown>;
     const paths = {
       '/x': {
         get: {
           operationId: 'x',
           description: 'Returns the x thing',
-          responses: { '404': { $ref: '#/components/responses/Empty' } },
+          responses: {
+            '200': { description: 'ok' },
+            '404': { $ref: '#/components/responses/Empty' },
+          },
         },
       },
     };
@@ -190,9 +193,70 @@ describe('JSON documents are typed, not merely present', () => {
       },
     };
     const withMissing = { ...spec, paths, components: { responses: {} } };
-    assert.equal(parseOpenApi(jsonResponse(withEmpty))?.typedErrorPercent, 0);
-    assert.equal(parseOpenApi(jsonResponse(withMissing))?.typedErrorPercent, 0);
-    assert.equal(parseOpenApi(jsonResponse(withTyped))?.typedErrorPercent, 100);
+    assert.equal((await parseOpenApi(jsonResponse(withEmpty)))?.typedErrorPercent, 0);
+    assert.equal((await parseOpenApi(jsonResponse(withMissing)))?.typedErrorPercent, 0);
+    assert.equal((await parseOpenApi(jsonResponse(withTyped)))?.typedErrorPercent, 100);
+  });
+
+  it('reports what the validator objects to, and still summarises the document', async () => {
+    const invalid = {
+      openapi: '3.1.0',
+      paths: {
+        '/a': {
+          get: { operationId: 'a', description: 'Does the a thing', responses: { '200': {} } },
+        },
+      },
+    };
+    const summary = await parseOpenApi(jsonResponse(invalid));
+    assert.ok(summary !== null);
+    assert.equal(summary.operationCount, 1);
+    assert.equal(typeof summary.validationProblem, 'string');
+    const valid = await parseOpenApi(jsonResponse(JSON.parse(OPENAPI_GOOD)));
+    assert.equal(valid?.validationProblem, null);
+  });
+
+  it('never follows a $ref out of the document', async () => {
+    // A dereferencer follows URLs and file paths by default. A stranger's spec
+    // pointing at a metadata address, or at a file on the scanner's host, must
+    // reach neither; the response behind it is simply not credited.
+    const { createServer } = await import('node:http');
+    let hits = 0;
+    const server = createServer((_request, response) => {
+      hits += 1;
+      response.end('{}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    try {
+      const spec = {
+        openapi: '3.0.0',
+        info: { title: 'x', version: '1' },
+        paths: {
+          '/p': {
+            get: {
+              operationId: 'p',
+              description: 'Points elsewhere for its errors',
+              responses: {
+                '200': { description: 'ok' },
+                '500': { $ref: `http://127.0.0.1:${address.port}/err.json#/r` },
+                '404': { $ref: 'file:///etc/hostname' },
+                '400': { $ref: '/etc/hostname' },
+              },
+            },
+          },
+        },
+      };
+      const summary = await parseOpenApi(jsonResponse(spec));
+      assert.equal(hits, 0, 'the scanner fetched a URL named by the document');
+      assert.equal(summary?.typedErrorPercent, 0);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    }
   });
 });
 

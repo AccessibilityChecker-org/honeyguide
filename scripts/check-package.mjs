@@ -47,6 +47,7 @@ const FORBIDDEN = [
  * has to change them too, so an unreviewed addition fails here first.
  */
 const DOCUMENTED_DEPENDENCIES = [
+  '@apidevtools/swagger-parser',
   'content-security-policy-parser',
   'dom-accessibility-api',
   'parse5',
