@@ -282,6 +282,8 @@ export interface OpenApiSummary {
   readonly describedPercent: number;
   readonly typedErrorPercent: number;
   readonly scopes: readonly string[];
+  /** The validator's first objection, or null when the document is valid. */
+  readonly validationProblem: string | null;
 }
 
 /** Everything a check may read. Assembled once per scan by `buildContext`. */

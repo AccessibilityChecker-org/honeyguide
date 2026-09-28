@@ -30,13 +30,16 @@ export const ROBOTS_GOOD = [
 
 export const OPENAPI_GOOD = JSON.stringify({
   openapi: '3.1.0',
+  // A well-built store publishes a VALID document: `info` and a description on
+  // every response are required, and the validator now says so.
+  info: { title: 'Store API', version: '1.0.0' },
   paths: {
     '/products': {
       get: {
         operationId: 'listProducts',
         description: 'List products in the catalog with paging.',
         responses: {
-          200: {},
+          200: { description: 'The product page' },
           400: {
             description: 'bad request',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
@@ -47,7 +50,7 @@ export const OPENAPI_GOOD = JSON.stringify({
         operationId: 'createOrder',
         description: 'Create an order from a cart payload.',
         responses: {
-          201: {},
+          201: { description: 'The created order' },
           422: {
             description: 'validation error',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } },
@@ -57,11 +60,13 @@ export const OPENAPI_GOOD = JSON.stringify({
     },
   },
   components: {
+    schemas: { Error: { type: 'object', properties: { code: { type: 'string' } } } },
     securitySchemes: {
       oauth: {
         type: 'oauth2',
         flows: {
           clientCredentials: {
+            tokenUrl: 'https://store.example/oauth/token',
             scopes: { 'orders:write': 'Create orders', 'catalog:read': 'Read catalog' },
           },
         },

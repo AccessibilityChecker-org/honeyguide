@@ -30,9 +30,9 @@ A honeyguide is a real bird (_Indicator indicator_) that leads humans to wild be
 That's roughly the job description of good markup and agent infrastructure: guide a
 traveler that can't see from your homepage to checkout.
 
-Honeyguide is an MIT-licensed engine written in TypeScript, with five dependency-free
-runtime dependencies (the reference parsers, listed under _Design choices_) and types
-generated from the source rather than hand-maintained. Two layers:
+Honeyguide is an MIT-licensed engine written in TypeScript, built on the reference
+parsers for what it reads (listed under _Design choices_), with types generated from the
+source rather than hand-maintained. Two layers:
 
 1. **Readiness audit** (`npx honeyguide`): 37 site-level checks over up to 5 pages. Can an
    agent find, fetch, and read the site, and does the site speak the agent protocols it
@@ -183,15 +183,16 @@ deliberately don't test, see [docs/BENCHMARK.md](./docs/BENCHMARK.md).
 
 ## Design choices you might ask about
 
-- **Five runtime dependencies, and a guard against a sixth.** Each is the reference
-  implementation of a thing this scanner has to get exactly right, each has no dependencies
-  of its own, and `scripts/check-package.mjs` fails the build if the list changes.
+- **Six runtime dependencies, and a guard against a seventh.** Each is the reference
+  implementation of a thing this scanner has to get exactly right -- parse5, robots-parser,
+  dom-accessibility-api, content-security-policy-parser, undici, and swagger-parser for
+  OpenAPI -- and `scripts/check-package.mjs` fails the build if the list changes.
 - **parse5 for HTML**, the reference WHATWG parser that jsdom is built on, rather than
   regexes or a parser of our own. Real markup is malformed in ways only a spec-complete
   parser gets right, and a hand-written one cost more defects than every other module put
   together before it was replaced. The same reasoning picks `robots-parser` for robots.txt,
   `dom-accessibility-api` for accessible names, `content-security-policy-parser` for CSP,
-  and undici for the transport.
+  undici for the transport, and `@apidevtools/swagger-parser` for OpenAPI.
 - **One outbound path.** Every request the readiness audit makes goes through a client
   that validates the destination on every redirect hop, streams bodies against a byte cap,
   and draws on a shared deadline and budget. A scanner that follows the target's redirects

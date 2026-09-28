@@ -9,8 +9,10 @@
  * remote input and must not throw.
  */
 
+import SwaggerParser from '@apidevtools/swagger-parser';
 import robotsParser from 'robots-parser';
 
+import { errorMessage } from '../errors.js';
 import { HtmlDocument } from '../html/document.js';
 import type { HtmlElement } from '../html/document.js';
 import type { HttpResponse } from '../net/http-client.js';
@@ -378,13 +380,62 @@ export function looksLikeOpenApi(response: HttpResponse): boolean {
  * a stranger's server returned: `paths` may be a string, an operation may be a
  * number, and `securitySchemes` may be an array.
  */
-export function parseOpenApi(response: HttpResponse | undefined): OpenApiSummary | null {
+/**
+ * Options that keep a stranger's document from reaching anything.
+ *
+ * A `$ref` may point at any URL or file path, and a dereferencer follows them
+ * by default: a spec published by the site under scan could point the scanner
+ * at a cloud metadata address, or at a file on the machine running it. Only
+ * references inside the document itself are followed; the rest are left as
+ * they are, and a response behind one is simply not credited as typed.
+ */
+const OFFLINE_PARSE = {
+  resolve: { external: false, file: false, http: false },
+  dereference: { circular: 'ignore' },
+} as const;
+
+/**
+ * Parse an OpenAPI document into the quality stats the checks report on.
+ *
+ * Validation and `$ref` resolution are swagger-parser's -- the reference
+ * implementation, validating against the official schemas for Swagger 2.0 and
+ * OpenAPI 3.0/3.1. Honeyguide used to walk the document itself, resolving one
+ * hop of local references by hand, and every review found another case it got
+ * wrong: a pointer to nothing counted as a typed error, a duplicated
+ * operationId went unnoticed, `paths` as a string was read as an object. A
+ * document that fails validation is still a published spec, so it is still
+ * summarised; the first validation problem travels with the summary and the
+ * quality check reports it.
+ */
+export async function parseOpenApi(
+  response: HttpResponse | undefined,
+): Promise<OpenApiSummary | null> {
   if (response === undefined || !looksLikeOpenApi(response)) return null;
   const spec = parseJsonObject(response.body);
   if (spec === null) return null;
 
+  // The library types its result as an OpenAPI document; the checks read it
+  // as the untrusted record it still is, so the value is re-checked, not cast.
+  let result: unknown;
+  let validationProblem: string | null = null;
+  try {
+    result = await SwaggerParser.validate(structuredClone(spec) as never, OFFLINE_PARSE);
+  } catch (error) {
+    validationProblem = describeValidationError(error);
+    try {
+      result = await SwaggerParser.dereference(structuredClone(spec) as never, OFFLINE_PARSE);
+    } catch {
+      // A reference that points nowhere stops dereferencing, but the document
+      // is still a published spec: summarise what was written, with every
+      // `$ref` left bare and therefore uncredited.
+      result = spec;
+    }
+  }
+  const document = asRecord(result);
+  if (document === undefined) return null;
+
   const operations: Readonly<Record<string, unknown>>[] = [];
-  for (const pathItem of recordValues(spec['paths'])) {
+  for (const pathItem of recordValues(document['paths'])) {
     const item = asRecord(pathItem);
     if (item === undefined) continue;
     for (const method of HTTP_METHODS) {
@@ -399,24 +450,33 @@ export function parseOpenApi(response: HttpResponse | undefined): OpenApiSummary
   const operationIds = operations
     .map((operation) => asString(operation['operationId']) ?? '')
     .filter((id) => id !== '');
-  const duplicateIds = findDuplicates(operationIds);
-
   const described = operations.filter((operation) => {
     const text = asString(operation['description']) ?? asString(operation['summary']) ?? '';
     return text.length >= 10;
   }).length;
-  const withTypedErrors = operations.filter((operation) =>
-    hasTypedErrorResponse(operation, spec),
-  ).length;
+  const withTypedErrors = operations.filter(hasTypedErrorResponse).length;
 
   return {
     operationCount: operations.length,
     operationIdPercent: percent(operationIds.length),
-    duplicateOperationIds: duplicateIds,
+    duplicateOperationIds: findDuplicates(operationIds),
     describedPercent: percent(described),
     typedErrorPercent: percent(withTypedErrors),
-    scopes: collectOAuthScopes(spec),
+    scopes: collectOAuthScopes(document),
+    validationProblem,
   };
+}
+
+/** The first thing the validator objected to, in one line. */
+function describeValidationError(error: unknown): string {
+  const details = (error as { details?: unknown }).details;
+  if (Array.isArray(details) && details.length > 0) {
+    const first = asRecord(details[0]);
+    const where = asString(first?.['instancePath']) ?? '';
+    const what = asString(first?.['message']) ?? '';
+    if (what !== '') return `${where === '' ? 'document' : where} ${what}`.trim();
+  }
+  return errorMessage(error).split('\n')[0] ?? 'invalid OpenAPI document';
 }
 
 /** Ids that appear more than once, in first-seen order. */
@@ -431,65 +491,26 @@ function findDuplicates(values: readonly string[]): string[] {
 }
 
 /**
- * Does this operation document the SHAPE of its errors?
+ * Does the operation declare a body schema for any 4xx/5xx response?
  *
- * A `400` key with nothing but a description tells a caller an error exists,
- * not what it will contain. Calling that a typed error contract is the
- * overstatement; a content schema (or a `$ref` to one) is the thing that lets a
- * client handle the failure.
+ * The document is dereferenced by the time this runs, so a response that was a
+ * local `$ref` is the response object itself, and one that pointed outside the
+ * document is still a bare `$ref` -- and is not credited, because nothing was
+ * fetched to know what it says.
  */
-function hasTypedErrorResponse(
-  operation: Readonly<Record<string, unknown>>,
-  spec: Readonly<Record<string, unknown>>,
-): boolean {
+function hasTypedErrorResponse(operation: Readonly<Record<string, unknown>>): boolean {
   const responses = asRecord(operation['responses']);
   if (responses === undefined) return false;
-
   for (const [code, value] of Object.entries(responses)) {
     if (!/^[45]/.test(code)) continue;
-    // A `$ref` is a pointer, not a contract: it counted as typed even when the
-    // response it named had no content and no schema, or did not exist.
-    const response = resolveLocalRef(asRecord(value), spec);
-    if (response === undefined) continue;
-    const content = asRecord(response['content']);
+    const content = asRecord(asRecord(value)?.['content']);
     if (content === undefined) continue;
     for (const media of Object.values(content)) {
-      const mediaType = asRecord(media);
-      if (mediaType === undefined) continue;
-      if (
-        asRecord(mediaType['schema']) !== undefined ||
-        asString(mediaType['schema']) !== undefined
-      ) {
-        return true;
-      }
+      const schema = asRecord(media)?.['schema'];
+      if (asRecord(schema) !== undefined || typeof schema === 'boolean') return true;
     }
   }
   return false;
-}
-
-/**
- * Follow a local `$ref` (`#/components/responses/NotFound`) inside the spec.
- *
- * One hop, local only. A remote reference is a document this scan did not
- * fetch, so it cannot be credited; a reference chain longer than one is rare
- * and would need cycle protection this check does not want to carry.
- */
-function resolveLocalRef(
-  node: Readonly<Record<string, unknown>> | undefined,
-  spec: Readonly<Record<string, unknown>>,
-): Readonly<Record<string, unknown>> | undefined {
-  if (node === undefined) return undefined;
-  const ref = asString(node['$ref']);
-  if (ref === undefined) return node;
-  if (!ref.startsWith('#/')) return undefined;
-  let current: unknown = spec;
-  for (const segment of ref.slice(2).split('/')) {
-    const record = asRecord(current);
-    if (record === undefined) return undefined;
-    current = record[segment.replace(/~1/g, '/').replace(/~0/g, '~')];
-  }
-  const resolved = asRecord(current);
-  return resolved !== undefined && asString(resolved['$ref']) === undefined ? resolved : undefined;
 }
 
 function collectOAuthScopes(spec: Readonly<Record<string, unknown>>): string[] {
