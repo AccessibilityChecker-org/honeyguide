@@ -133,7 +133,7 @@ async function runScan(
     output.error(
       paint(
         DIM,
-        `  scanning ${args.target}: about 45 polite requests plus redirect hops, at most ${seconds}s`,
+        `  scanning ${args.target}: about 40 polite requests plus redirect hops, at most ${seconds}s`,
       ),
     );
   }

@@ -15,7 +15,7 @@ const r = await checkReadiness('https://store.example');
 ```
 
 It is a separate export because, unlike the pure-DOM core, it makes **network
-requests**: about 45 polite GETs per scan plus one per redirect hop, capped at 6 in flight
+requests**: about 40 polite GETs per scan plus one per redirect hop, capped at 6 in flight
 and retried once on a transient network error (full request list in the README's "What the
 scanner sends to your site"). Active probes (a live MCP session) run only with
 `{ probe: true }`. The three fetches that use real AI-agent user-agent strings can be
@@ -24,6 +24,20 @@ disabled with `{ uaProbes: false }` / `--no-ua-probes`.
 Every scan is bounded and every destination is checked before it is contacted. The limits
 and the options that change them are below; what the scanner refuses to do is in
 [SECURITY.md](../SECURITY.md).
+
+## Many pages of one site
+
+`checkReadiness(site)` is two steps: `scanOrigin(site)`, which makes the forty-odd
+requests that are about the site, and `scanPage(url, origin)`, which fetches one page and
+reads it against that material. Call the first once per site and the second per page.
+Page-level checks (`html-lang`, `document-metadata`, `heading-hierarchy`,
+`semantic-landmarks`, `img-alt-coverage`, `link-text-quality`, `json-ld`,
+`high-value-schema`, `org-schema-completeness`, `server-rendered-content`,
+`meta-robots-indexable`, `redirect-hygiene`, `security-headers`, `https-transport`,
+`http-accessibility`) read the page; everything else is the origin's. `probe`, `uaProbes`
+and `interiorPageLimit` are origin-scan options and are fixed for every page scanned
+against it. A page report has a `page` field and reports `coverage.requestsMade` as the
+origin's requests plus its own, so cost is never understated.
 
 ## Bounds and options
 

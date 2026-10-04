@@ -18,6 +18,8 @@ import { wasNeverSent } from '../net/http-client.js';
 import {
   RESOURCE_PATHS,
   type InteriorPage,
+  type McpReport,
+  type OriginProbes,
   type ResourceKey,
   type ResourceAccess,
   type OpenApiSummary,
@@ -26,7 +28,7 @@ import {
   type ScanContext,
   type UaProbe,
 } from './types.js';
-import { firstOk, parseOpenApi, summarizeJsonLd } from './support.js';
+import { parseOpenApi, summarizeJsonLd } from './support.js';
 
 /**
  * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
@@ -103,64 +105,6 @@ const RESOURCE_KINDS: Readonly<Record<ResourceKey, DocumentKind>> = {
 const NON_CONTENT_EXTENSION =
   /\.(?:png|jpe?g|gif|svg|webp|avif|css|js|mjs|ico|woff2?|ttf|pdf|zip|gz|mp4|mp3|xml|json)(?:\?|#|$)/i;
 const NON_HTTP_SCHEME = /^(?:mailto:|tel:|javascript:|sms:|data:)/i;
-
-/**
- * The context for a target that never answered.
- *
- * Shaped like any other context so the caller's reachability check reads one
- * field rather than special-casing a second return type, but built without
- * issuing a single extra request.
- */
-interface UnreachableInput {
-  readonly http: HttpClient;
-  readonly origin: string;
-  readonly options: ResolvedReadinessOptions;
-  readonly home: HttpResponse;
-  readonly warnings: string[];
-}
-
-function unreachableContext(input: UnreachableInput): ScanContext {
-  const { http, origin, options, home, warnings } = input;
-  const empty = HtmlDocument.parse('');
-  const resources = Object.fromEntries(
-    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, home]),
-  ) as ResourceMap;
-
-  return {
-    origin,
-    finalOrigin: origin,
-    http,
-    budget: http.budget,
-    options,
-    home,
-    robots: home,
-    notFound: home,
-    markdown: home,
-    sitemapHead: home,
-    about: home,
-    contact: home,
-    privacy: home,
-    resources,
-    uaProbes: null,
-    interiorPages: [],
-    access: createResourceAccess(),
-    document: empty,
-    html: '',
-    text: '',
-    headings: [],
-    jsonLd: {
-      blocks: 0,
-      types: new Set<string>(),
-      invalid: 0,
-      organization: null,
-      hasDateModified: false,
-    },
-    openapi: null,
-    mcpReport: null,
-    pageProbe: null,
-    warnings,
-  };
-}
 
 /**
  * Turning the user-agent probes off removes a measurement, not a problem.
@@ -281,45 +225,80 @@ function recordGroupReads(
   }
 }
 
-export async function buildContext(
+/**
+ * Everything a scan learns about an ORIGIN, as opposed to a page on it.
+ *
+ * Of the forty-odd requests a scan makes, one is the page under test and the
+ * rest are about the site: robots.txt, the sitemap, the soft-404 probe, the
+ * trust pages, the AI user-agent probes, the well-known documents, a sample of
+ * interior pages. A scanner that audits many pages of one site should fetch
+ * all of that once and reuse it, which is what `scanOrigin` and `scanPage`
+ * expose. This object is that reusable half. Its responses are kept RAW: the
+ * read-recording getters that mark a starved check `unmeasured` are installed
+ * per page context, because each page scan has its own recorder.
+ */
+export interface OriginContext {
+  readonly origin: string;
+  readonly finalOrigin: string;
+  readonly home: HttpResponse;
+  readonly homeDocument: HtmlDocument;
+  readonly resources: ResourceMap;
+  readonly fixedPages: FixedPages;
+  readonly uaProbes: readonly UaProbe[] | null;
+  readonly sampled: readonly InteriorPage[];
+  readonly readable: readonly InteriorPage[];
+  readonly openapi: OpenApiSummary | null;
+  readonly warnings: string[];
+  /** Set by the origin scan when probing is on. Page contexts carry it over. */
+  mcpReport: McpReport | null;
+  readonly probes: OriginProbes;
+}
+
+function freshProbes(): OriginProbes {
+  return { links: new Map(), apiError: null, jsonRpc: null };
+}
+
+/** Bytes an AI user-agent probe reads: status plus enough body to recognise a challenge page. */
+const UA_PROBE_BYTES = 64 * 1024;
+
+/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage is a status-0 `home`. */
+export async function buildOriginContext(
   http: HttpClient,
   origin: string,
   options: ResolvedReadinessOptions,
-): Promise<ScanContext> {
+): Promise<OriginContext> {
   const warnings: string[] = [];
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
 
   // Stop here when the front door did not answer at all. Everything below is a
-  // fan-out of some thirty requests whose results a caller will never see,
+  // fan-out of some forty requests whose results a caller will never see,
   // because the scan is about to be rejected as unreachable.
-  if (home.status === 0) {
-    return unreachableContext({ http, origin, options, home, warnings });
-  }
+  if (home.status === 0) return unreachableOrigin(origin, home, warnings);
+
   const finalOrigin = originOf(home.url) ?? origin;
-
-  const access = createResourceAccess();
-  const [fetchedResources, fetchedPages, uaProbes] = await Promise.all([
-    fetchWellKnownResources(http, origin, caps),
-    fetchFixedPages(http, origin, caps),
-    options.uaProbes ? fetchUaProbes(http, origin, caps.html) : Promise.resolve(null),
-  ]);
-  const resources = fetchedResources;
-  recordReadsOn(resources, resources, access);
-
-  const html = home.ok ? home.body : '';
-  const document = HtmlDocument.parse(html);
-  if (home.truncated) {
+  const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
+  if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
 
-  const sampled = await sampleInteriorPages(http, {
-    document,
-    origin,
-    finalOrigin,
-    limit: options.interiorPageLimit,
-    maxBytes: caps.html,
-  });
+  // One fan-out. Interior pages depend only on the homepage's links, so they
+  // go out alongside the well-known documents rather than in a second wave
+  // after them; two waves cost a whole round of latency on every scan.
+  const [resources, fixedPages, uaProbes, sampled] = await Promise.all([
+    fetchWellKnownResources(http, origin, caps),
+    fetchFixedPages(http, origin, caps),
+    options.uaProbes
+      ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
+      : Promise.resolve(null),
+    sampleInteriorPages(http, {
+      document: homeDocument,
+      origin,
+      finalOrigin,
+      limit: options.interiorPageLimit,
+      maxBytes: caps.html,
+    }),
+  ]);
   const readable = sampled.filter((page) => !wasNeverFetched(page.response));
 
   // Validation runs a JSON-schema validator over a stranger's document, so it
@@ -327,39 +306,118 @@ export async function buildContext(
   // reported as unparseable rather than allowed to hold the scan.
   const openapi = await boundedOpenApi(http, resources, options.timeoutMs, warnings);
 
-  const context: ScanContext = {
+  return {
     origin,
     finalOrigin,
+    home,
+    homeDocument,
+    resources,
+    fixedPages,
+    uaProbes,
+    sampled,
+    readable,
+    openapi,
+    warnings,
+    mcpReport: null,
+    probes: freshProbes(),
+  };
+}
+
+function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[]): OriginContext {
+  const resources = Object.fromEntries(
+    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, home]),
+  ) as ResourceMap;
+  return {
+    origin,
+    finalOrigin: origin,
+    home,
+    homeDocument: HtmlDocument.parse(''),
+    resources,
+    fixedPages: {
+      robots: home,
+      notFound: home,
+      markdown: home,
+      sitemapHead: home,
+      about: home,
+      contact: home,
+      privacy: home,
+    },
+    uaProbes: null,
+    sampled: [],
+    readable: [],
+    openapi: null,
+    warnings,
+    mcpReport: null,
+    probes: freshProbes(),
+  };
+}
+
+/** The page half of a scan: one response, read against an origin's material. */
+export interface PageUnderTest {
+  readonly url: string;
+  readonly response: HttpResponse;
+}
+
+/**
+ * Assemble the context the checks read, for one page on a scanned origin.
+ *
+ * The read-recording getters go on THIS object and on a fresh copy of the
+ * resource map: copying a wrapped object fires every getter once at build
+ * time and hands the checks plain values, which records nothing, so the
+ * origin keeps raw responses and each page wraps its own.
+ */
+export function buildPageContext(
+  http: HttpClient,
+  originContext: OriginContext,
+  page: PageUnderTest,
+  options: ResolvedReadinessOptions,
+): ScanContext {
+  const access = createResourceAccess();
+  const resources: ResourceMap = { ...originContext.resources };
+  recordReadsOn(resources, resources, access);
+
+  const { fixedPages, sampled, readable, uaProbes } = originContext;
+  const html = page.response.ok ? page.response.body : '';
+  const document =
+    page.response === originContext.home ? originContext.homeDocument : HtmlDocument.parse(html);
+  const warnings = [...originContext.warnings];
+  if (page.response !== originContext.home && page.response.ok && page.response.truncated) {
+    warnings.push(`${page.url} was larger than the response cap and was read only in part`);
+  }
+
+  const context: ScanContext = {
+    origin: originContext.origin,
+    finalOrigin: originContext.finalOrigin,
     http,
     budget: http.budget,
     options,
-    home,
-    robots: fetchedPages.robots,
-    notFound: fetchedPages.notFound,
-    markdown: fetchedPages.markdown,
-    sitemapHead: fetchedPages.sitemapHead,
-    about: fetchedPages.about,
-    contact: fetchedPages.contact,
-    privacy: fetchedPages.privacy,
+    home: page.response,
+    robots: fixedPages.robots,
+    notFound: fixedPages.notFound,
+    markdown: fixedPages.markdown,
+    sitemapHead: fixedPages.sitemapHead,
+    about: fixedPages.about,
+    contact: fixedPages.contact,
+    privacy: fixedPages.privacy,
     resources,
     uaProbes,
     interiorPages: readable,
     access,
+    originProbes: originContext.probes,
     document,
     html,
     text: document.text,
     headings: document.headings(),
     jsonLd: summarizeJsonLd(document),
-    openapi,
-    mcpReport: null,
+    openapi: originContext.openapi,
+    mcpReport: originContext.mcpReport,
     pageProbe: null,
     warnings,
   };
 
   // On the context itself, because a check reads `context.robots`, not the
   // object it was copied from.
-  recordReadsOn(context, fetchedPages, access);
-
+  recordReadsOn(context, fixedPages, access);
   // A page the budget refused carries no evidence about the site, so it must
   // not be graded. Dropping it silently was worse than grading it: the check
   // then reported "no same-origin interior links found on the homepage", a
@@ -368,6 +426,21 @@ export async function buildContext(
   // other check starved of a request.
   recordGroupReads(context, access, { sampled, readable, uaProbes });
   return context;
+}
+
+/** The whole scan context for an origin's homepage: the origin half plus the page half. */
+export async function buildContext(
+  http: HttpClient,
+  origin: string,
+  options: ResolvedReadinessOptions,
+): Promise<ScanContext> {
+  const originContext = await buildOriginContext(http, origin, options);
+  return buildPageContext(
+    http,
+    originContext,
+    { url: origin, response: originContext.home },
+    options,
+  );
 }
 
 async function fetchWellKnownResources(
@@ -421,39 +494,39 @@ async function fetchFixedPages(
   caps: Readonly<Record<DocumentKind, number>>,
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
-  const [
-    robots,
-    notFound,
-    markdown,
-    sitemapHead,
-    about,
-    aboutUs,
-    contact,
-    contactUs,
-    privacy,
-    privacyPolicy,
-  ] = await Promise.all([
+  const [robots, notFound, markdown, sitemapHead, about, contact, privacy] = await Promise.all([
     http.get(`${origin}/robots.txt`, { maxBytes: caps.text }),
     http.get(`${origin}${probePath}`, { maxBytes: caps.html }),
     http.get(origin, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
     probeSitemap(http, origin, caps.text),
-    http.get(`${origin}/about`, { maxBytes: caps.html }),
-    http.get(`${origin}/about-us`, { maxBytes: caps.html }),
-    http.get(`${origin}/contact`, { maxBytes: caps.html }),
-    http.get(`${origin}/contact-us`, { maxBytes: caps.html }),
-    http.get(`${origin}/privacy`, { maxBytes: caps.html }),
-    http.get(`${origin}/privacy-policy`, { maxBytes: caps.html }),
+    firstAnswering(http, [`${origin}/about`, `${origin}/about-us`], caps.html),
+    firstAnswering(http, [`${origin}/contact`, `${origin}/contact-us`], caps.html),
+    firstAnswering(http, [`${origin}/privacy`, `${origin}/privacy-policy`], caps.html),
   ]);
 
-  return {
-    robots,
-    notFound,
-    markdown,
-    sitemapHead,
-    about: firstOk(about, aboutUs),
-    contact: firstOk(contact, contactUs),
-    privacy: firstOk(privacy, privacyPolicy),
-  };
+  return { robots, notFound, markdown, sitemapHead, about, contact, privacy };
+}
+
+/**
+ * The first of these paths that answers, trying the next only when one fails.
+ *
+ * The variants used to be fetched in parallel with their primaries and the
+ * first success kept. The result is identical -- the first that answers, else
+ * the primary -- and three requests fewer on every site whose `/about`,
+ * `/contact` and `/privacy` exist, which is most of them.
+ */
+async function firstAnswering(
+  http: HttpClient,
+  urls: readonly [string, ...string[]],
+  maxBytes: number,
+): Promise<HttpResponse> {
+  const primary = await http.get(urls[0], { maxBytes });
+  if (primary.ok) return primary;
+  for (const url of urls.slice(1)) {
+    const variant = await http.get(url, { maxBytes });
+    if (variant.ok) return variant;
+  }
+  return primary;
 }
 
 async function fetchUaProbes(

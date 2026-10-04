@@ -7,6 +7,7 @@ import { HtmlDocument } from '../../html/document.js';
 import type { HttpResponse } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import { describeStatus, hasMeaningfulValue, isCatchAllPage, looksLikeText } from '../support.js';
+import { wasNeverSent } from '../../net/http-client.js';
 
 /** UTF-8 size, since evidence describes these numbers as bytes. */
 function byteLength(text: string): number {
@@ -221,7 +222,17 @@ const LINKED_PAGE_MIN_CHARS = 200;
 async function probeLinks(context: ScanContext, links: readonly string[]): Promise<string[]> {
   const outcomes = await Promise.all(
     links.map(async (href) => {
-      const probe = await context.http.get(href, { maxBytes: probeCap(context) });
+      // Memoised on the origin: the links are llms.txt's, not this page's, and
+      // a second page scanned against the same origin must not probe them again.
+      const memo = context.originProbes.links;
+      let pending = memo.get(href);
+      if (pending === undefined) {
+        pending = context.http.get(href, { maxBytes: probeCap(context) });
+        memo.set(href, pending);
+      }
+      const probe = await pending;
+      // A probe an earlier scan's budget refused is still not evidence here.
+      if (wasNeverSent(probe.failure)) context.access.note();
       if (!probe.ok || probe.body === '') return href;
       const readable = HtmlDocument.parse(probe.body).text.length >= LINKED_PAGE_MIN_CHARS;
       return readable ? null : href;
