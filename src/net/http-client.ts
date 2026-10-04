@@ -362,7 +362,13 @@ export class HttpClient {
       // without six parallel requests each holding a whole `maxResponseBytes`
       // they will not use. A claim that cannot grow to the caller's cap and a
       // body that wanted more is reported below, never read around.
-      const requested = options.maxBytes ?? this.options.defaultMaxBytes;
+      const succeeded = response.status >= 200 && response.status < 300;
+      const asked = options.maxBytes ?? this.options.defaultMaxBytes;
+      // Nothing is graded on the content of a failed response beyond
+      // recognising a bot-challenge page, which reads the first 64 KiB. A 404
+      // is routinely a full 400 KB HTML page on a modern store, and reading
+      // twenty of them was a visible share of a scan's wall time.
+      const requested = succeeded ? asked : Math.min(asked, NON_SUCCESS_BODY_BYTES);
       const allowance = this.allowanceFor(requested);
       let read = { text: '', bytes: 0, truncated: false };
       try {
@@ -396,7 +402,7 @@ export class HttpClient {
         requestedUrl: hop.url,
         url: response.url === '' ? hop.url : response.url,
         status: response.status,
-        ok: response.status >= 200 && response.status < 300,
+        ok: succeeded,
         headers,
         body: read.text,
         byteLength: read.bytes,
@@ -571,6 +577,9 @@ export interface ByteAllowance {
 
 /** How much is claimed at a time. Small enough not to starve siblings. */
 const RESERVATION_SLICE = 64 * 1024;
+
+/** How much of a non-2xx body is worth reading. Challenge detection needs 64 KiB. */
+const NON_SUCCESS_BODY_BYTES = 256 * 1024;
 
 /** Claim more until it covers `needed`, or until the budget will give no more. */
 function growAllowance(allowance: ByteAllowance, needed: number, granted: number): number {

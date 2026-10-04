@@ -206,6 +206,8 @@ export interface ScanCoverage {
 export interface ReadinessReport {
   readonly version: 1;
   readonly site: string;
+  /** The page audited, when it is not the site's homepage (`scanPage`). */
+  readonly page?: string;
   readonly checkedAt: string;
   readonly score: number;
   readonly tier: Tier;
@@ -287,6 +289,20 @@ export interface OpenApiSummary {
 }
 
 /** Everything a check may read. Assembled once per scan by `buildContext`. */
+/**
+ * Requests some checks make at check time that are facts about the ORIGIN:
+ * whether llms.txt's links lead to readable pages, what an unknown API path
+ * returns, whether `/api/mcp` answers JSON-RPC. Memoised on the origin so that
+ * scanning fifty pages of one site probes once, not fifty times, and so that
+ * two checks in one scan never race to make the same request. The promise is
+ * stored, not the result, which is what makes the second property hold.
+ */
+export interface OriginProbes {
+  readonly links: Map<string, Promise<HttpResponse>>;
+  apiError: Promise<HttpResponse> | null;
+  jsonRpc: Promise<boolean> | null;
+}
+
 export interface ScanContext {
   readonly origin: string;
   /** Where the homepage actually landed, which may differ (apex to www). */
@@ -308,6 +324,7 @@ export interface ScanContext {
   readonly uaProbes: readonly UaProbe[] | null;
   readonly interiorPages: readonly InteriorPage[];
   readonly access: ResourceAccess;
+  readonly originProbes: OriginProbes;
 
   readonly document: HtmlDocument;
   readonly html: string;

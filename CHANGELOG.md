@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Semantic Versioning.
 Scoring weights and tier thresholds may be recalibrated in minor versions. The report
 carries its own format version, and any calibration change is listed here.
 
+## Unreleased
+
+### Added
+
+- `scanOrigin(site)` and `scanPage(url, origin)` in `honeyguide/readiness`. The origin
+  scan makes the requests that are about the site; a page scan makes one. A scanner that
+  audits many pages of one site should fetch the origin once and reuse it.
+  `checkReadiness` is the two composed and reports exactly what it did before. A page
+  report carries a `page` field.
+
+### Changed
+
+- Fewer and smaller requests per scan, with no check reading anything different:
+  interior pages are fetched in the same wave as the well-known documents instead of a
+  second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the
+  primary path does not answer; the three AI user-agent probes read 64 KiB, enough to
+  recognise a challenge page; a non-2xx response is read to 256 KB at most. Roughly 40
+  requests per scan rather than 45 and 10-15% less wall time on the sample sites; the
+  large saving is `scanOrigin` + `scanPage` for anyone scanning more than one page.
+- The parsers are the reference libraries: parse5, robots-parser, dom-accessibility-api,
+  content-security-policy-parser, undici and swagger-parser replace the hand-written
+  HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
+  DNS pinning is the default transport on Node.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this

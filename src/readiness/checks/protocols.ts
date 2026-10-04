@@ -21,6 +21,7 @@ import {
   looksLikeOpenApi,
   scopesFromDiscovery,
 } from '../support.js';
+import { wasNeverSent } from '../../net/http-client.js';
 
 /**
  * The fields that make each well-known document usable.
@@ -156,11 +157,17 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
   if (!hasApiSurface(context)) {
     return { status: 'na', evidence: 'no API surface detected: check not applicable' };
   }
-  const probePath = `/api/honeyguide-missing-${Date.now().toString(36)}`;
-  const response = await context.http.get(`${context.origin}${probePath}`, {
-    headers: { accept: 'application/json' },
-    maxBytes: Math.min(PROBE_CAP, context.options.maxResponseBytes),
-  });
+  // One probe per origin, however many pages are scanned against it.
+  const probes = context.originProbes;
+  probes.apiError ??= context.http.get(
+    `${context.origin}/api/honeyguide-missing-${Date.now().toString(36)}`,
+    {
+      headers: { accept: 'application/json' },
+      maxBytes: Math.min(PROBE_CAP, context.options.maxResponseBytes),
+    },
+  );
+  const response = await probes.apiError;
+  if (wasNeverSent(response.failure)) context.access.note();
 
   if (response.status === 0) {
     const reason = response.failure?.message ?? 'network error';
@@ -214,6 +221,12 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
  * controls.
  */
 async function answersJsonRpc(context: ScanContext): Promise<boolean> {
+  const probes = context.originProbes;
+  probes.jsonRpc ??= postsJsonRpc(context);
+  return probes.jsonRpc;
+}
+
+async function postsJsonRpc(context: ScanContext): Promise<boolean> {
   const response = await context.http.postJson(
     `${context.origin}/api/mcp`,
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },

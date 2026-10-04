@@ -92,13 +92,35 @@ Some checks you won't find in a crawler:
 
 ### What the scanner sends to your site
 
-A default scan makes about 45 GET requests, plus one more per redirect hop, capped at 6
+A default scan makes about 40 GET requests, plus one more per redirect hop, capped at 6
 in flight and retried once on a transient network error: the homepage (plus one
-content-negotiation variant and three fetches with real AI agent user-agent strings;
-disable those with `--no-ua-probes`), robots.txt, sitemap (HEAD, then GET only if the server refuses HEAD), one deliberately
-nonexistent path (soft-404 probe), up to 4 interior pages, /about, /contact, /privacy,
-/pricing, /cart and variants, and 19 well-known documents (llms.txt, AGENTS.md, OpenAPI,
-MCP, OAuth, UCP, and friends).
+content-negotiation variant and three fetches with real AI agent user-agent strings,
+each reading only enough to recognise a challenge page; disable those with
+`--no-ua-probes`), robots.txt, sitemap (HEAD, then GET only if the server refuses HEAD),
+one deliberately nonexistent path (soft-404 probe), up to 4 interior pages, /about,
+/contact and /privacy (their `-us` / `-policy` variants only when the first path does
+not answer), /pricing, /cart, and 19 well-known documents (llms.txt, AGENTS.md, OpenAPI,
+MCP, OAuth, UCP, and friends). A failed response is read to 256 KB at most, since
+nothing is graded on a 404 page's content. Everything goes out in one wave, so a scan
+of a responsive site takes a few seconds.
+
+**Scanning many pages of one site?** Almost all of that is about the _origin_, not the
+page. Fetch it once and reuse it:
+
+```js
+import { scanOrigin, scanPage } from 'honeyguide/readiness';
+
+const origin = await scanOrigin('https://store.example'); // the ~40 requests, once
+for (const url of pages) {
+  const report = await scanPage(url, origin); // one request per page
+}
+```
+
+`checkReadiness(site)` is exactly `scanOrigin` followed by `scanPage` on the homepage.
+A page report carries `page` alongside `site`, its page-level checks (metadata, headings,
+landmarks, images, structured data, server-rendered text) read that page, and its
+origin-level checks are the origin scan's. Keep an origin scan for as long as you would
+trust a cached robots.txt.
 
 Nothing is POSTed unless you pass `--probe`, which opens one MCP session (`initialize`,
 `tools/list`, and `resources/list`). Grading the error contract means calling a

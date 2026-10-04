@@ -33,7 +33,7 @@ import {
 } from '../errors.js';
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
-import type { FetchLike } from '../net/http-client.js';
+import type { HttpResponse } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
 import type { DnsResolver } from '../net/url-policy.js';
@@ -48,7 +48,13 @@ import {
   isRecord,
   optionsObject,
 } from '../validate.js';
-import { DEFAULT_USER_AGENT, buildContext, noteDisabledProbes } from './context.js';
+import {
+  DEFAULT_USER_AGENT,
+  buildOriginContext,
+  buildPageContext,
+  noteDisabledProbes,
+} from './context.js';
+import type { OriginContext } from './context.js';
 import { commerceChecks } from './checks/commerce.js';
 import { contentChecks } from './checks/content.js';
 import { discoveryChecks } from './checks/discovery.js';
@@ -76,6 +82,7 @@ import type {
   ReadinessReport,
   ReportBuckets,
   ResolvedReadinessOptions,
+  ScanCoverage,
   ScanContext,
   Tier,
 } from './types.js';
@@ -502,38 +509,136 @@ export async function checkReadiness(
   site: string,
   options?: ReadinessOptions,
 ): Promise<ReadinessReport> {
-  const { resolved, fetchImpl, policy, signal, userAgent, pinResolvedAddress } =
-    validateOptions(options);
+  const validated = validateOptions(options);
   const origin = normalizeSite(site);
-  // The pinned transport holds a connection pool; it is closed however the scan
-  // ends, so a rejected scan does not leave sockets holding the process open.
-  const pinned = pinResolvedAddress ? await createPinnedFetch({ policy }) : null;
-  try {
-    return await scanWithTransport({
-      origin,
-      resolved,
-      policy,
-      signal,
-      userAgent,
-      transport: pinned?.fetch ?? fetchImpl,
+  return withTransport(validated, async (http) => {
+    const originContext = await originPhase(http, origin, validated.resolved);
+    return pageReport(http, {
+      originContext,
+      pageUrl: origin,
+      resolved: validated.resolved,
+      originRequests: 0,
     });
-  } finally {
-    await pinned?.close();
-  }
+  });
 }
 
-interface ScanInputs {
+/**
+ * The origin-level half of a scan, reusable across the pages of one site.
+ *
+ * `checkReadiness` is `scanOrigin` followed by `scanPage` on the homepage,
+ * sharing one budget. A scanner that audits many pages of one site should call
+ * `scanOrigin` once per site and `scanPage` per page: the origin scan makes
+ * the forty-odd requests, a page scan makes one. Hold the result for as long
+ * as the site's robots.txt, well-known documents and trust pages can be
+ * assumed unchanged -- minutes to hours, a product decision, not the library's.
+ *
+ * @throws the same errors as `checkReadiness`.
+ */
+export async function scanOrigin(site: string, options?: ReadinessOptions): Promise<OriginScan> {
+  const validated = validateOptions(options);
+  const origin = normalizeSite(site);
+  return withTransport(validated, async (http) => {
+    const context = await originPhase(http, origin, validated.resolved);
+    assertOriginReachable(context);
+    const snapshot = http.budget.snapshot();
+    return {
+      origin: context.origin,
+      finalOrigin: context.finalOrigin,
+      checkedAt: nowIso(),
+      coverage: {
+        pagesSampled: 1 + context.readable.length,
+        requestsMade: snapshot.requestsMade,
+        bytesRead: snapshot.bytesRead,
+        elapsedMs: http.budget.elapsedMs,
+      },
+      warnings: [...context.warnings],
+      context,
+      resolved: validated.resolved,
+    };
+  });
+}
+
+/**
+ * Audit one page of an origin that `scanOrigin` has already scanned.
+ *
+ * One request for the page itself (none when it is the homepage the origin
+ * scan already fetched), plus whatever the checks probe for that page. The
+ * site-level material -- robots, sitemap, well-known documents, trust pages,
+ * user-agent probes, interior sample, MCP probe -- is the origin scan's, so
+ * the origin-level options that produced it (`probe`, `uaProbes`,
+ * `interiorPageLimit`) are the origin scan's too, whatever is passed here.
+ *
+ * @throws {InvalidArgumentError} when `url` is not on the scanned origin.
+ */
+export async function scanPage(
+  url: string,
+  origin: OriginScan,
+  options?: ReadinessOptions,
+): Promise<ReadinessReport> {
+  const validated = validateOptions(options);
+  const pageUrl = pageOn(url, origin.origin);
+  const resolved: ResolvedReadinessOptions = {
+    ...validated.resolved,
+    probe: origin.resolved.probe,
+    uaProbes: origin.resolved.uaProbes,
+    interiorPageLimit: origin.resolved.interiorPageLimit,
+  };
+  return withTransport(validated, (http) =>
+    pageReport(http, {
+      originContext: origin.context,
+      pageUrl,
+      resolved,
+      originRequests: origin.coverage.requestsMade,
+    }),
+  );
+}
+
+/** What `scanOrigin` returns: the reusable half of a scan, with a little about how it went. */
+export interface OriginScan {
   readonly origin: string;
+  /** Where the homepage actually landed, which may differ (apex to www). */
+  readonly finalOrigin: string;
+  readonly checkedAt: string;
+  readonly coverage: Pick<
+    ScanCoverage,
+    'pagesSampled' | 'requestsMade' | 'bytesRead' | 'elapsedMs'
+  >;
+  readonly warnings: readonly string[];
+  /** @internal The material `scanPage` reads. Treat as opaque. */
+  readonly context: OriginContext;
+  /** @internal */
   readonly resolved: ResolvedReadinessOptions;
-  readonly policy: UrlPolicy;
-  readonly signal: AbortSignal | undefined;
-  readonly userAgent: string;
-  readonly transport: FetchLike;
 }
 
-async function scanWithTransport(input: ScanInputs): Promise<ReadinessReport> {
-  const { origin, resolved, policy, signal, userAgent, transport } = input;
+/** An absolute URL on the scanned origin, or an error that says which origin was expected. */
+function pageOn(url: unknown, origin: string): string {
+  assertNonEmptyString(url, 'scanPage(url)');
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim(), `${origin}/`);
+  } catch {
+    throw new InvalidArgumentError(`scanPage(url) is not a URL: ${JSON.stringify(url)}`);
+  }
+  if (parsed.origin !== origin) {
+    throw new InvalidArgumentError(
+      `scanPage(url) must be on ${origin}; ${parsed.origin} is a different origin, so scan it with scanOrigin first`,
+    );
+  }
+  parsed.hash = '';
+  return parsed.toString().replace(/\/$/, (slash) => (parsed.pathname === '/' ? '' : slash));
+}
 
+/**
+ * Build the transport, budget and client for one call, and close the transport
+ * however the call ends, so a rejected scan does not leave sockets holding the
+ * process open.
+ */
+async function withTransport<T>(
+  validated: ValidatedOptions,
+  work: (http: HttpClient) => Promise<T>,
+): Promise<T> {
+  const { resolved, fetchImpl, policy, signal, userAgent, pinResolvedAddress } = validated;
+  const pinned = pinResolvedAddress ? await createPinnedFetch({ policy }) : null;
   const budget = new ScanBudget({
     deadlineMs: resolved.deadlineMs,
     maxTotalBytes: resolved.maxTotalBytes,
@@ -541,7 +646,7 @@ async function scanWithTransport(input: ScanInputs): Promise<ReadinessReport> {
     ...(signal === undefined ? {} : { signal }),
   });
   const http = new HttpClient({
-    fetchImpl: transport,
+    fetchImpl: pinned?.fetch ?? fetchImpl,
     policy,
     budget,
     userAgent,
@@ -549,12 +654,79 @@ async function scanWithTransport(input: ScanInputs): Promise<ReadinessReport> {
     maxConcurrent: resolved.maxConcurrent,
     defaultMaxBytes: resolved.maxResponseBytes,
   });
+  try {
+    return await work(http);
+  } finally {
+    await pinned?.close();
+  }
+}
 
-  const context = await buildContext(http, origin, resolved);
-  assertReachable(context);
+/** The origin fan-out, plus the MCP probe when asked for: everything a page scan reuses. */
+async function originPhase(
+  http: HttpClient,
+  origin: string,
+  resolved: ResolvedReadinessOptions,
+): Promise<OriginContext> {
+  const context = await buildOriginContext(http, origin, resolved);
+  if (context.home.status === 0) return context;
+  const homepage = buildPageContext(
+    http,
+    context,
+    { url: origin, response: context.home },
+    resolved,
+  );
+
+  // Three checks make requests of their own at check time, and those requests
+  // are about the origin, not the page: whether llms.txt's links resolve, what
+  // an unknown API path returns, whether /api/mcp speaks JSON-RPC. Running them
+  // here fills the origin's memo, so an origin scan really is every
+  // origin-level request and a page scan really is one. The verdicts are
+  // discarded; each page scan recomputes them from the memoised responses.
+  await Promise.all(
+    ORIGIN_PROBING_CHECKS.map(async (id) => {
+      const definition = CHECKS.find((check) => check.id === id);
+      try {
+        await definition?.run(homepage);
+      } catch {
+        // The real run reports it; this pass only warms the memo.
+      }
+    }),
+  );
+
+  if (!resolved.probe) return context;
+  // The MCP suite is score-neutral except for the single mcp-quality emerging
+  // signal, so a scan scores the same with and without --probe.
+  try {
+    context.mcpReport = await probeMcpQuality(homepage);
+  } catch (error) {
+    context.warnings.push(`the MCP probe did not complete: ${errorMessage(error)}`);
+  }
+  return context;
+}
+
+/** Checks whose check-time requests are origin facts. See `originPhase`. */
+const ORIGIN_PROBING_CHECKS = ['llms-quality', 'json-error-responses', 'mcp-discovery'] as const;
+
+interface PageScan {
+  readonly originContext: OriginContext;
+  readonly pageUrl: string;
+  readonly resolved: ResolvedReadinessOptions;
+  /** Requests the origin scan already made, so a page report never understates cost. */
+  readonly originRequests: number;
+}
+
+/** Audit one page against an origin's material and score it. */
+async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessReport> {
+  const { originContext, pageUrl, resolved, originRequests } = scan;
+  const isHomepage = pageUrl === originContext.origin;
+  const response = isHomepage
+    ? originContext.home
+    : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
+  const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
+  assertReachable(context, pageUrl);
 
   const checks = await runChecks(context);
-  await runProbes(context);
+  await runPageProbe(context);
 
   noteExhaustedBudget(context);
   noteRefusedRequests(context);
@@ -569,10 +741,12 @@ async function scanWithTransport(input: ScanInputs): Promise<ReadinessReport> {
     roundToTenth(buckets.core.earned + buckets.extended.earned + buckets.emerging.points),
   );
   const { tier, label, tierNote } = applyTier(score, checks);
+  const snapshot = http.budget.snapshot();
 
   return {
     version: 1,
-    site: origin,
+    site: originContext.origin,
+    ...(isHomepage ? {} : { page: pageUrl }),
     checkedAt: nowIso(),
     score,
     tier,
@@ -583,9 +757,9 @@ async function scanWithTransport(input: ScanInputs): Promise<ReadinessReport> {
       checks: CHECKS.length,
       pagesSampled: 1 + context.interiorPages.length,
       unmeasured: checks.filter((check) => check.unmeasured === true).length,
-      requestsMade: budget.snapshot().requestsMade,
-      bytesRead: budget.snapshot().bytesRead,
-      elapsedMs: budget.elapsedMs,
+      requestsMade: snapshot.requestsMade + originRequests,
+      bytesRead: snapshot.bytesRead,
+      elapsedMs: http.budget.elapsedMs,
     },
     buckets,
     checks,
@@ -679,9 +853,18 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
  * A destination the URL policy refused keeps its own error code, so a caller
  * can tell "your scanner would not go there" apart from "that site is down".
  */
-function assertReachable(context: ScanContext): void {
+function assertReachable(context: ScanContext, pageUrl = context.origin): void {
   if (context.home.status !== 0) return;
-  const failure = context.home.failure;
+  assertResponseReachable(context.home, pageUrl);
+}
+
+function assertOriginReachable(context: OriginContext): void {
+  if (context.home.status !== 0) return;
+  assertResponseReachable(context.home, context.origin);
+}
+
+function assertResponseReachable(home: HttpResponse, target: string): void {
+  const failure = home.failure;
   const reason = failure?.message ?? 'network error';
 
   if (failure?.kind === 'budget') {
@@ -691,23 +874,21 @@ function assertReachable(context: ScanContext): void {
     // the first request, and `affordableResponseCap` keeps its cap inside what
     // the budget can grant, so this should not be reachable.
     throw new BudgetExceededError(
-      `could not read the homepage of ${context.origin} within the scan budget (${reason}). ` +
+      `could not read ${target} within the scan budget (${reason}). ` +
         'Raise maxTotalBytes/maxResponseBytes, or scan again.',
-      { details: { origin: context.origin } },
+      { details: { origin: target } },
     );
   }
 
   if (failure?.kind === 'blocked') {
     // A refusal is not a broken site, so it must not read like one.
-    throw new UrlBlockedError(
-      failure.reason ?? 'refused',
-      `will not scan ${context.origin}: ${reason}`,
-      { details: { origin: context.origin } },
-    );
+    throw new UrlBlockedError(failure.reason ?? 'refused', `will not scan ${target}: ${reason}`, {
+      details: { origin: target },
+    });
   }
-  const message = `could not reach ${context.origin} (${reason}): check the domain and try again`;
+  const message = `could not reach ${target} (${reason}): check the domain and try again`;
   throw new TargetUnreachableError(message, {
-    details: { origin: context.origin, kind: failure?.kind ?? 'network' },
+    details: { origin: target, kind: failure?.kind ?? 'network' },
   });
 }
 
@@ -848,17 +1029,8 @@ function fixSteps(guidance: GuidanceEntry): CheckGuidance {
   };
 }
 
-async function runProbes(context: ScanContext): Promise<void> {
-  // The MCP suite is score-neutral except for the single mcp-quality emerging
-  // signal, so a scan scores the same with and without --probe.
-  if (context.options.probe) {
-    try {
-      context.mcpReport = await probeMcpQuality(context);
-    } catch (error) {
-      context.warnings.push(`the MCP probe did not complete: ${errorMessage(error)}`);
-    }
-  }
-
+/** The caller's browser hook, bounded by what is left of the deadline. */
+async function runPageProbe(context: ScanContext): Promise<void> {
   const hook = context.options.probePage;
   if (hook === null) return;
   try {
@@ -866,17 +1038,12 @@ async function runProbes(context: ScanContext): Promise<void> {
     // here by what is left of the scan deadline: without this a hung hook
     // outlived both the deadline and the caller's abort signal.
     const limitMs = Math.max(1, Math.min(context.budget.remainingMs, context.options.timeoutMs));
-    const { signal, dispose } = context.budget.signalForRequest(limitMs);
-    try {
-      const probed = await context.budget.race(
-        hook(context.origin, { signal }),
-        'probePage hook',
-        limitMs,
-      );
-      context.pageProbe = asPageProbe(probed, context.warnings);
-    } finally {
-      dispose();
-    }
+    const probed = await context.budget.race(
+      hook(context.origin, { signal: context.budget.signalForRequest(limitMs).signal }),
+      'probePage hook',
+      limitMs,
+    );
+    context.pageProbe = asPageProbe(probed, context.warnings);
   } catch (error) {
     // A caller's browser failing is not a scan failure: fall back to the
     // fetch-only view, which then says it cannot see runtime registrations.
