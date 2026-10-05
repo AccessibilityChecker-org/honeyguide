@@ -26,6 +26,7 @@
  * assumption about someone else's server, so it needs to be asked for.
  */
 
+import { storefrontMcp } from './support.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { asRecord, asString, isRecord, parseJsonValue } from '../validate.js';
 import type {
@@ -162,6 +163,9 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
   if (llms.ok) {
     for (const url of mcpUrlsIn(llms.body)) add(url, 'target-supplied');
   }
+  // What the storefront platform wrote into the page, with the same trust as
+  // anything else the target's documents name.
+  add(storefrontMcp(context)?.endpoint ?? undefined, 'target-supplied');
 
   add(`${context.origin}/api/mcp`, 'origin-derived');
   add(`${context.origin}/mcp`, 'origin-derived');

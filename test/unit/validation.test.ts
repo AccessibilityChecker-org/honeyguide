@@ -59,7 +59,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     origin: 'https://x.example',
     openapi: null,
     text: '',
-    document: { links: (): [] => [] },
+    document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
     jsonLd: { types: new Set<string>() },
     resources: all,
   } as unknown as ScanContext;

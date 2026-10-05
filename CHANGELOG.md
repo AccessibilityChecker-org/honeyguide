@@ -15,6 +15,11 @@ carries its own format version, and any calibration change is listed here.
   `checkReadiness` is the two composed and reports exactly what it did before. A page
   report carries a `page` field.
 
+- WebMCP and MCP as a storefront platform declares them. Shopify switches WebMCP on for
+  every store with an inline `window.Shopify.MCP` block; the `webmcp` signal now reports
+  the declared tools, `mcp-discovery` credits the declared endpoint as partial evidence,
+  and `--probe` tries it. Every Shopify store previously read as having neither.
+
 ### Changed
 
 - Fewer and smaller requests per scan, with no check reading anything different:
