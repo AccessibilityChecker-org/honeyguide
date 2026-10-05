@@ -125,6 +125,7 @@ describe('sweep: URL extraction does not shift either', () => {
     const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
     const context = {
       origin: 'https://example.com',
+      document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
       resources: { llms, mcpJson: llms, mcpCard: llms },
     } as unknown as ScanContext;
     return discoverMcpEndpoints(context)

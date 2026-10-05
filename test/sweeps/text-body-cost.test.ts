@@ -104,7 +104,7 @@ function contextFor(body: string): ScanContext {
     origin: 'https://sweep.example',
     openapi: null,
     text: '',
-    document: { links: (): [] => [] },
+    document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
     resources,
   } as unknown as ScanContext;
 }

@@ -20,6 +20,7 @@ import {
   isUsefulJsonDocument,
   looksLikeOpenApi,
   scopesFromDiscovery,
+  storefrontMcp,
 } from '../support.js';
 import { wasNeverSent } from '../../net/http-client.js';
 
@@ -204,6 +205,18 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
     return {
       status: 'partial',
       evidence: 'MCP referenced in llms.txt but no well-known discovery document',
+    };
+  }
+  const platform = storefrontMcp(context);
+  if (platform !== null && platform.endpoint !== null) {
+    // The storefront names its endpoint in markup an agent can read; what is
+    // missing is the standard discovery document, so this is partial, like an
+    // llms.txt reference, not a pass.
+    return {
+      status: 'partial',
+      evidence: `${platform.platform} storefront declares an MCP endpoint (${platform.endpoint}) but no well-known discovery document`,
+      problem:
+        'The MCP endpoint is only declared in page script, not at a discovery path agents look up',
     };
   }
   if (context.options.probe && (await answersJsonRpc(context))) {

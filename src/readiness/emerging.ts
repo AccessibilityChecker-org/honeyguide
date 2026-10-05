@@ -16,6 +16,7 @@ import {
   isUsefulJsonDocument,
   looksLikeCommerce,
   looksLikeText,
+  storefrontMcp,
 } from './support.js';
 
 /**
@@ -132,8 +133,8 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
 // WebMCP
 //
 // WebMCP lets a page register named tools with typed schemas so an agent can
-// call them instead of reading the DOM and guessing. A site can expose it four
-// ways, and a fetch-based scan can see three:
+// call them instead of reading the DOM and guessing. A site can expose it five
+// ways, and a fetch-based scan can see four:
 //
 //   1. runtime registration through document.modelContext (navigator.
 //      modelContext on the origin trial). Visible only when the caller supplies
@@ -142,7 +143,10 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
 //      browser turns into a tool schema. Plain markup, plainly visible.
 //   3. an in-page script that registers tools. The call is visible; the tools
 //      it registers are not.
-//   4. a /.well-known/webmcp.json manifest. Not in the spec: a convention some
+//   4. a platform's inline declaration -- Shopify writes `window.Shopify.MCP =
+//      { enabled, mcpEndpoint, tools }` on every storefront and loads an
+//      adapter that registers those tools. The declaration names the tools.
+//   5. a /.well-known/webmcp.json manifest. Not in the spec: a convention some
 //      edge platforms publish when they stamp WebMCP onto a site.
 //
 // Precision matters more than recall here. Sites that WRITE ABOUT WebMCP put
@@ -162,16 +166,8 @@ const MODEL_CONTEXT_CALL =
 function detectWebMcp(context: ScanContext): string | null {
   const routes: string[] = [];
 
-  const probedTools = context.pageProbe?.tools ?? null;
-  if (probedTools !== null && probedTools.length > 0) {
-    const names = probedTools
-      .map((tool) => tool.name)
-      .filter((name): name is string => name !== undefined && name !== '');
-    const shown = names.slice(0, 4).join(', ');
-    const ellipsis = names.length > 4 ? ', …' : '';
-    const detail = shown === '' ? '' : ` (${shown}${ellipsis})`;
-    routes.push(`${probedTools.length} tool(s) registered at runtime${detail}`);
-  }
+  const runtimeRoute = runtimeRegistrationRoute(context);
+  if (runtimeRoute !== null) routes.push(runtimeRoute);
 
   // `toolname=""` declares nothing.
   const declarative = elementsWithAttribute(context.document, 'toolname', CODE_CONTAINERS).filter(
@@ -182,6 +178,8 @@ function detectWebMcp(context: ScanContext): string | null {
   }
 
   if (hasImperativeRegistration(context)) routes.push('in-page script registration');
+  const platformRoute = storefrontRoute(context);
+  if (platformRoute !== null) routes.push(platformRoute);
   if (isUsefulJsonDocument(context.resources.webmcp, WEBMCP_FIELDS)) {
     routes.push('manifest at /.well-known/webmcp.json');
   }
@@ -195,6 +193,29 @@ function detectWebMcp(context: ScanContext): string | null {
       ? '; tools registered by JavaScript at runtime are not visible to a fetch-based scan'
       : '';
   return `WebMCP: ${routes.join('; ')}${blindSpot}`;
+}
+
+/** Tools a caller's browser saw registered after the page's JavaScript ran. */
+function runtimeRegistrationRoute(context: ScanContext): string | null {
+  const probedTools = context.pageProbe?.tools ?? null;
+  if (probedTools === null || probedTools.length === 0) return null;
+  const names = probedTools
+    .map((tool) => tool.name)
+    .filter((name): name is string => name !== undefined && name !== '');
+  const shown = names.slice(0, 4).join(', ');
+  const ellipsis = names.length > 4 ? ', …' : '';
+  const detail = shown === '' ? '' : ` (${shown}${ellipsis})`;
+  return `${probedTools.length} tool(s) registered at runtime${detail}`;
+}
+
+/** The storefront platform's inline declaration, as one WebMCP route. */
+function storefrontRoute(context: ScanContext): string | null {
+  const platform = storefrontMcp(context);
+  if (platform === null) return null;
+  const count = platform.tools.length;
+  const shown = platform.tools.slice(0, 3).join(', ');
+  const named = count === 0 ? '' : ` (${shown}${count > 3 ? ', …' : ''})`;
+  return `${platform.platform} storefront adapter declaring ${count} tool(s)${named}`;
 }
 
 function hasImperativeRegistration(context: ScanContext): boolean {

@@ -236,3 +236,55 @@ describe('WebMCP: the runtime blind spot is stated, not hidden', () => {
     );
   });
 });
+
+describe('WebMCP: a storefront platform that switches it on for everyone', () => {
+  // Shopify writes this block on every storefront, then loads an adapter that
+  // registers the declared tools at runtime. The registration is invisible to a
+  // fetch-based scan; the declaration is plain markup and names the tools.
+  const SHOPIFY_HOME = `<html lang="en"><head><title>Shop</title>
+<script>
+  window.Shopify = window.Shopify || {};
+  window.Shopify.MCP = window.Shopify.MCP || {};
+  window.Shopify.MCP.enabled = true;
+  window.Shopify.MCP.shop = "demo.myshopify.com";
+  window.Shopify.MCP.mcpEndpoint = "https:\\/\\/shop.example\\/api\\/mcp";
+  window.Shopify.MCP.tools = [{"name":"search_shop_catalog","description":"Search products","inputSchema":{"type":"object","properties":{"query":{"type":"string","description":"a ] bracket in a string"}},"required":["query"]}},{"name":"search_shop_policies_and_faqs","description":"Policies","inputSchema":{"type":"object"}}];
+</script>
+<script>(()=>{var d="shopify:webmcp_adapter_loaded";function u(){return typeof(document.modelContext||navigator?.modelContext)?.registerTool=="function"}})();</script>
+</head><body><main><h1>Shop</h1><p>${'Real copy. '.repeat(60)}</p></main></body></html>`;
+
+  it('reports the declared tools as a WebMCP route and the endpoint as MCP evidence', async () => {
+    const report = await scanRoutes(
+      'https://shop.example',
+      { '/': { headers: { 'content-type': 'text/html' }, chunks: [SHOPIFY_HOME] } },
+      { uaProbes: false },
+    );
+    const webmcp = report.buckets.emerging.signals.find((signal) => signal.id === 'webmcp');
+    assert.ok(webmcp !== undefined, 'the webmcp signal should fire');
+    assert.match(
+      webmcp.evidence,
+      /Shopify storefront adapter declaring 2 tool\(s\) \(search_shop_catalog, search_shop_policies_and_faqs\)/,
+    );
+
+    const mcp = report.checks.find((check) => check.id === 'mcp-discovery');
+    assert.equal(mcp?.status, 'partial');
+    assert.match(mcp?.evidence ?? '', /https:\/\/shop\.example\/api\/mcp/);
+  });
+
+  it('declares nothing when the flag is off or the block is only mentioned', async () => {
+    for (const variant of [
+      SHOPIFY_HOME.replace('MCP.enabled = true', 'MCP.enabled = false'),
+      `<html><body><p>Set window.Shopify.MCP.enabled = true in your theme to turn on WebMCP.</p></body></html>`,
+    ]) {
+      const report = await scanRoutes(
+        'https://shop.example',
+        { '/': { headers: { 'content-type': 'text/html' }, chunks: [variant] } },
+        { uaProbes: false },
+      );
+      assert.equal(
+        report.buckets.emerging.signals.some((signal) => signal.id === 'webmcp'),
+        false,
+      );
+    }
+  });
+});

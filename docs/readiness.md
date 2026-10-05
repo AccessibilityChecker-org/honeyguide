@@ -253,6 +253,13 @@ const report = await checkReadiness(url, {
 See [examples/webmcp-probe.js](../examples/webmcp-probe.js) for a Playwright version.
 Honeyguide never launches a browser itself.
 
+A storefront platform's own declaration counts too. Shopify writes
+`window.Shopify.MCP = { enabled, mcpEndpoint, tools }` on every storefront and loads an
+adapter that registers those tools at runtime; the registration is invisible to a
+fetch-based scan, the declaration is not, and the signal names the declared tools. The
+declared endpoint is also fed to `mcp-discovery` (partial: declared in page script, not at a
+discovery path) and to `--probe`.
+
 ## Probe mode: live MCP server quality (`--probe`)
 
 Passive scans never POST. With `--probe`, Honeyguide discovers the MCP endpoint
