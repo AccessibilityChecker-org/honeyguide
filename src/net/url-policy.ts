@@ -28,7 +28,7 @@
 
 import { UnsupportedEnvironmentError, UrlBlockedError, errorMessage } from '../errors.js';
 import type { AddressClass } from './ip.js';
-import { classifyAddressText } from './ip.js';
+import { classifyAddressText, stripBrackets } from './ip.js';
 
 /** Resolves a hostname to its addresses. Injectable so the policy is testable. */
 export type DnsResolver = (hostname: string) => Promise<readonly string[]>;
@@ -272,10 +272,6 @@ function matchesAllowlist(hostname: string, allowlist: readonly string[]): boole
     }
     return hostname === normalised;
   });
-}
-
-function stripBrackets(hostname: string): string {
-  return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
 }
 
 function truncate(value: string): string {

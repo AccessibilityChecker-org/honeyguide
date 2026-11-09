@@ -506,7 +506,8 @@ function isPermittedOrigin(url: string, allowedOrigins: readonly string[] | unde
   return origin !== null && allowedOrigins.includes(origin);
 }
 
-function originOf(url: string): string | null {
+/** The origin of a URL, or `null` when the text is not a URL. */
+export function originOf(url: string): string | null {
   try {
     return new URL(url).origin;
   } catch {

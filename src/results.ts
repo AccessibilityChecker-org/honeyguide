@@ -7,7 +7,7 @@ import type { EnrichedNodeResult, NodeResult, RuleResult } from './core/engine.j
 import { metaById } from './registry.js';
 import type { AgentImpact } from './severity.js';
 import { AGENT_IMPACT, worstImpact } from './severity.js';
-import { isRecord } from './validate.js';
+import { isRecord, stringsOf } from './validate.js';
 
 export type ImpactTally = Record<AgentImpact, number>;
 
@@ -115,10 +115,6 @@ function textOr(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
 }
 
-function stringArray(value: unknown): readonly string[] {
-  return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : [];
-}
-
 /**
  * The metadata block for one finding, with EVERY declared field checked.
  *
@@ -137,7 +133,7 @@ function metaFor(finding: Record<string, unknown>): EnrichedFindingMeta {
       failureCode: optionalText(carried['failureCode']),
       rationale: optionalText(carried['rationale']),
       remediation: optionalText(carried['remediation']),
-      references: stringArray(carried['references']),
+      references: stringsOf(carried['references']),
     };
   }
   const known = metaById.get(String(finding['id']));
@@ -206,7 +202,7 @@ function toFinding(finding: Record<string, unknown>): EnrichedFinding {
     ...finding,
     id: String(finding['id']),
     impact: axeImpact(finding['impact']),
-    tags: stringArray(finding['tags']),
+    tags: stringsOf(finding['tags']),
     description: textOr(finding['description'], ''),
     help: textOr(finding['help'], ''),
     helpUrl: textOr(finding['helpUrl'], ''),

@@ -298,3 +298,8 @@ export function formatAddress(address: ParsedAddress): string {
   }
   return groups.join(':');
 }
+
+/** `[::1]` as written in a URL is `::1` as an address. */
+export function stripBrackets(address: string): string {
+  return address.startsWith('[') && address.endsWith(']') ? address.slice(1, -1) : address;
+}

@@ -8,6 +8,7 @@ import type { HttpResponse } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import { describeStatus, hasMeaningfulValue, isCatchAllPage, looksLikeText } from '../support.js';
 import { wasNeverSent } from '../../net/http-client.js';
+import { isRecord } from '../../validate.js';
 
 /** UTF-8 size, since evidence describes these numbers as bytes. */
 function byteLength(text: string): number {
@@ -336,12 +337,9 @@ function highValueSchema(context: ScanContext): CheckResult {
   return { status: 'fail', evidence: 'no JSON-LD on homepage' };
 }
 
-const isObject = (value: unknown): boolean =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 /** A string, or JSON-LD's language-tagged form of one: `{ "@value": "Acme", "@language": "en" }`. */
 const isText = (value: unknown): boolean =>
-  typeof value === 'string' ||
-  (isObject(value) && typeof (value as Record<string, unknown>)['@value'] === 'string');
+  typeof value === 'string' || (isRecord(value) && typeof value['@value'] === 'string');
 
 /**
  * schema.org's expected type for each Organization property this check credits.
@@ -354,10 +352,10 @@ const ORGANIZATION_FIELD_TYPES: Readonly<Record<string, readonly ((value: unknow
   {
     name: [isText],
     url: [isText],
-    logo: [isText, isObject],
+    logo: [isText, isRecord],
     sameAs: [isText],
-    contactPoint: [isObject],
-    address: [isText, isObject],
+    contactPoint: [isRecord],
+    address: [isText, isRecord],
   };
 
 function organizationFieldIsTyped(key: string, value: unknown): boolean {

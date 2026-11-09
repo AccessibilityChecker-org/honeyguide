@@ -28,6 +28,7 @@
 
 import { storefrontMcp } from './support.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
+import { originOf } from '../net/http-client.js';
 import { asRecord, asString, isRecord, parseJsonValue } from '../validate.js';
 import type {
   CheckStatus,
@@ -230,14 +231,6 @@ export function allowedEndpoints(
       return host !== null && allowlist.includes(host);
     })
     .slice(0, MAX_ENDPOINTS);
-}
-
-function originOf(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
 }
 
 function hostOf(url: string): string | null {
