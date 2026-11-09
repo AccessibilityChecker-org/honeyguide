@@ -53,7 +53,7 @@ npm run test:coverage    # the tests with a coverage report in coverage/
 npm run build     # compile src/ to dist/
 npm run docs      # regenerate docs/rules/ from the registry
 npm run lint:fix  # fix what the linter can fix
-npm run format    # apply Prettier
+npm run format    # apply oxfmt
 ```
 
 Tests are TypeScript and run against the real sources, so they exercise what ships.
@@ -78,7 +78,7 @@ The linter enforces most of this, so CI will tell you before a reviewer does.
   and `v` are not names; `response`, `headers` and `value` are.
 - Functions stay under the complexity, nesting and parameter budgets. If one does not, it
   usually wants splitting rather than an exemption. An exemption needs a comment saying why.
-- One statement per line. Prettier decides the rest; do not argue with it.
+- One statement per line. oxfmt decides the rest; do not argue with it.
 - Validate at trust boundaries: assert on caller input, narrow on remote data.
 - Comment the _why_ (the agent-behavior reasoning), not the _what_.
 
