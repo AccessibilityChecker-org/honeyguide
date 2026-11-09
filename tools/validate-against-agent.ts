@@ -16,11 +16,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { agentOutputDir, parseScanOutput } from './validate-support.js';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The compiled file runs from `build/tools/`, two levels below the repository. */
 const REPO_ROOT = path.resolve(here, '../..');
-const AGENT_OUT =
-  process.argv[2] ?? path.resolve(REPO_ROOT, '../agent-accessibility/study/checkout-agent/output');
+const AGENT_OUT = agentOutputDir(process.argv[2], REPO_ROOT);
 const OUT_DIR = path.resolve(REPO_ROOT, 'validation');
 const NAV_DEADEND = new Set(['CHECKOUT_UNAVAILABLE', 'BLOCKED_A11Y']);
 const COMPLETED = new Set(['SUCCESS_REACHED_PAYMENT', 'SUCCESS_PAYMENT_SUBMITTED']);
@@ -119,9 +120,9 @@ const failureReason = (error: unknown): string => {
 
 /**
  * Scan one run in a child process. A `Failure` holds the reason the scan failed.
- * `null` means the child printed no usable JSON.
+ * A string is the progress mark for a run that gave no result.
  */
-const scanRun = (runDir: string): RunResult | Failure | null => {
+const scanRun = (runDir: string): RunResult | Failure | string => {
   let out: string;
   try {
     out = execFileSync(process.execPath, [path.join(here, 'scan-one-run.js'), runDir], {
@@ -134,13 +135,9 @@ const scanRun = (runDir: string): RunResult | Failure | null => {
     // reporting success is worse than one that fails.
     return { runDir, reason: failureReason(error) };
   }
-  let scanned: ScannedRun | null;
-  try {
-    scanned = JSON.parse(out) as ScannedRun | null;
-  } catch {
-    return null;
-  }
-  if (scanned === null) return null;
+  const parsed = parseScanOutput<ScannedRun>(out);
+  if (!parsed.ok) return parsed.mark;
+  const scanned = parsed.value;
   return {
     ...scanned,
     completed: COMPLETED.has(scanned.outcome),
@@ -154,8 +151,8 @@ const scanAll = (runs: readonly string[]): { perRun: RunResult[]; failures: Fail
   process.stdout.write(`scanning ${runs.length} runs`);
   for (const runDir of runs) {
     const result = scanRun(runDir);
-    if (result === null) {
-      process.stdout.write('?');
+    if (typeof result === 'string') {
+      process.stdout.write(result);
     } else if ('reason' in result) {
       failures.push(result);
       process.stdout.write('x');
