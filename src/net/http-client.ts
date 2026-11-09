@@ -611,8 +611,6 @@ export async function readBodyCapped(
   if (stream === null) {
     // A fetch stand-in without a stream. Read it, then enforce the cap on the
     // decoded result: the best that can be done once buffering already happened.
-    // A failed read throws to the caller, which reports a network failure. An
-    // empty body here read as a real, empty page with status 200.
     const whole = await response.text();
     const bytes = byteLengthOf(whole);
     // Grow the claim to cover what arrived, exactly as the streaming path
@@ -652,9 +650,7 @@ export async function readBodyCapped(
     parts.push(decoder.decode());
     return { text: parts.join(''), bytes, truncated: false };
   } catch (error) {
-    // Stop the transfer rather than leaving it open behind us. The error goes
-    // to the caller: a body cut short by a reset is not the page the site
-    // serves, and `truncated` means the cap, not a broken connection.
+    // Stop the transfer rather than leaving it open behind us.
     await reader.cancel().catch(() => undefined);
     throw error;
   } finally {

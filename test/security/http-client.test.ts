@@ -261,7 +261,6 @@ describe('HTTP client: a body read error', () => {
     assert.equal(response.failure?.kind, 'network');
     assert.match(response.failure?.message ?? '', /ECONNRESET/);
     assert.equal(response.body, '');
-    // The bytes that arrived before the reset are still charged to the scan.
     assert.equal(budget.bytesRemaining, 1000 - '<html><body>partial'.length);
   });
 
