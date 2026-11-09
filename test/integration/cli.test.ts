@@ -30,7 +30,9 @@ interface Captured {
   readonly err: string[];
 }
 
-function collector(): { output: { log(m: string): void; error(m: string): void } } & Captured {
+function collector(): {
+  output: { log(message: string): void; error(message: string): void };
+} & Captured {
   const out: string[] = [];
   const err: string[] = [];
   return {

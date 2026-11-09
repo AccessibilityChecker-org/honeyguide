@@ -76,6 +76,11 @@ function splitGroups(section: string): string[] {
   return section === '' ? [] : section.split(':');
 }
 
+/** `count` zero bytes, for the runs that `::` and the fixed prefixes stand for. */
+function zeroBytes(count: number): number[] {
+  return Array.from({ length: count }, () => 0);
+}
+
 /** Join the two halves, filling the `::` gap with zeroes when one is present. */
 function assembleIpv6(
   headBytes: readonly number[],
@@ -89,7 +94,7 @@ function assembleIpv6(
   if (gap < 0) return null;
   return {
     version: 6,
-    bytes: [...headBytes, ...new Array<number>(gap).fill(0), ...tailBytes],
+    bytes: [...headBytes, ...zeroBytes(gap), ...tailBytes],
   };
 }
 
@@ -163,8 +168,8 @@ const IPV4_RANGES: readonly AddressRange[] = [
 ];
 
 const IPV6_RANGES: readonly AddressRange[] = [
-  { prefix: new Array<number>(16).fill(0), bits: 128, addressClass: 'unspecified' },
-  { prefix: [...new Array<number>(15).fill(0), 1], bits: 128, addressClass: 'loopback' },
+  { prefix: zeroBytes(16), bits: 128, addressClass: 'unspecified' },
+  { prefix: [...zeroBytes(15), 1], bits: 128, addressClass: 'loopback' },
   { prefix: [0x01, 0x00, 0, 0, 0, 0, 0, 0], bits: 64, addressClass: 'reserved' },
   { prefix: [0x20, 0x01, 0x0d, 0xb8], bits: 32, addressClass: 'documentation' },
   // 6to4: the second and third 16-bit groups are an embedded IPv4 address.
@@ -219,7 +224,7 @@ const IPV4_TRANSLATED: AddressRange = {
   addressClass: 'public',
 };
 const IPV4_COMPATIBLE: AddressRange = {
-  prefix: new Array<number>(12).fill(0),
+  prefix: zeroBytes(12),
   bits: 96,
   addressClass: 'public',
 };
@@ -244,8 +249,8 @@ const V4_IN_V6 = [IPV4_MAPPED, IPV4_TRANSLATED, IPV4_COMPATIBLE];
  * was correctly refused.
  */
 const UNSPECIFIED_OR_LOOPBACK: readonly (readonly number[])[] = [
-  new Array<number>(16).fill(0),
-  [...new Array<number>(15).fill(0), 1],
+  zeroBytes(16),
+  [...zeroBytes(15), 1],
 ];
 
 function isWholeAddress(bytes: readonly number[], candidate: readonly number[]): boolean {

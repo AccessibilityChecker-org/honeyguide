@@ -84,6 +84,8 @@ async function nodeResolver(): Promise<DnsResolver | null> {
   try {
     const dns = await import('node:dns/promises');
     cachedNodeResolver = async (hostname: string): Promise<readonly string[]> => {
+      // `order` replaces `verbatim` only from Node 20.13, and Honeyguide supports Node 18.
+      // oxlint-disable-next-line typescript/no-deprecated
       const answers = await dns.lookup(hostname, { all: true, verbatim: true });
       return answers.map((answer) => answer.address);
     };

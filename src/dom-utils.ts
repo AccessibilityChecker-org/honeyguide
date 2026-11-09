@@ -11,7 +11,7 @@
  * for a document with no body, which the app-shell fixtures produce, and a
  * detached node can have no `ownerDocument`. These helpers run against
  * documents Honeyguide did not build, so the runtime guards stay; the lint rule
- * that calls them redundant is switched off for this module in eslint.config.js.
+ * that calls them redundant is switched off for this module in .oxlintrc.json.
  */
 
 import { computeAccessibleName, isSubtreeInaccessible } from 'dom-accessibility-api';

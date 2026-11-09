@@ -79,8 +79,8 @@
     "build": "tsc -p tsconfig.build.json && node scripts/build-browser.mjs",
     "clean": "rm -rf dist build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "lint": "oxlint --type-aware",
+    "lint:fix": "oxlint --type-aware --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "pretest": "node scripts/sync-version.mjs && tsc -p tsconfig.test.json && node scripts/build-browser.mjs && node scripts/prepare-tests.mjs",
@@ -108,16 +108,15 @@
     }
   },
   "devDependencies": {
-    "@eslint/js": "^9.17.0",
     "@types/jsdom": "^21.1.7",
     "@types/node": "^22.10.2",
     "axe-core": "^4.10.0",
     "esbuild": "^0.28.2",
-    "eslint": "^9.17.0",
     "jsdom": "^25.0.0",
+    "oxlint": "^1.92.0",
+    "oxlint-tsgolint": "^7.0.2005",
     "prettier": "^3.4.0",
-    "typescript": "^5.7.0",
-    "typescript-eslint": "^8.19.0"
+    "typescript": "^5.7.0"
   },
   "engines": {
     "node": ">=18.18"

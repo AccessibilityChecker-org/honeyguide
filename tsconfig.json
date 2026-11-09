@@ -4,7 +4,6 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "baseUrl": ".",
     "paths": { "robots-parser": ["./src/types/robots-parser.d.ts"] },
 
     /* Every strictness switch TypeScript offers. The point of moving to

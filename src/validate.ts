@@ -80,7 +80,7 @@ export function assertNumberInRange(
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- the assertion is deliberately about callability alone; the call site knows the signature.
+// oxlint-disable-next-line typescript/no-unsafe-function-type -- the assertion is deliberately about callability alone; the call site knows the signature.
 export function assertFunction(value: unknown, path: string): asserts value is Function {
   if (typeof value !== 'function') fail(path, 'a function', value);
 }
