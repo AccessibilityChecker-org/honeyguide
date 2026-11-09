@@ -1,5 +1,5 @@
 /**
- * Tests for the argument handling of the validation tools in `tools/`.
+ * The helpers that the validation tools in `tools/` share.
  */
 
 import assert from 'node:assert/strict';

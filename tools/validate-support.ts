@@ -13,10 +13,18 @@ export const agentOutputDir = (arg: string | undefined, repoRoot: string): strin
   return arg;
 };
 
+/** A count per key, for example the number of nodes per rule id. */
+export type Counts = Record<string, number>;
+
+/** Add `amount` to the count of `key`. */
+export const add = (counts: Counts, key: string, amount = 1): void => {
+  counts[key] = (counts[key] ?? 0) + amount;
+};
+
 /** The progress mark for a child that printed JSON `null`: no result for that run. */
-export const EMPTY_MARK = '-';
+const EMPTY_MARK = '-';
 /** The progress mark for a child whose output is not JSON. */
-export const UNPARSABLE_MARK = '?';
+const UNPARSABLE_MARK = '?';
 
 /** What the child printed for one run: a result, or the progress mark for no result. */
 export type ScanOutput<T> =

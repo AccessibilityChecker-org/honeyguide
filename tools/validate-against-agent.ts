@@ -16,7 +16,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { agentOutputDir, parseScanOutput } from './validate-support.js';
+import { add, agentOutputDir, parseScanOutput } from './validate-support.js';
+import type { Counts } from './validate-support.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The compiled file runs from `build/tools/`, two levels below the repository. */
@@ -30,8 +31,6 @@ const STAGES = ['home', 'product', 'cart', 'checkout_entry', 'forms_filled', 'pa
 const CHILD_OUTPUT_LIMIT = 64 * 1024 * 1024;
 /** The number of failures that the summary file keeps. */
 const FAILURES_KEPT = 20;
-
-type Counts = Record<string, number>;
 
 /** One line of scan-one-run output. */
 interface ScannedRun {
@@ -83,10 +82,6 @@ interface Summary {
   readonly failures: readonly Failure[];
 }
 
-const add = (counts: Counts, key: string, amount = 1): void => {
-  counts[key] = (counts[key] ?? 0) + amount;
-};
-
 const tally = (values: readonly string[]): Counts => {
   const counts: Counts = {};
   for (const value of values) add(counts, value);
@@ -130,9 +125,6 @@ const scanRun = (runDir: string): RunResult | Failure | string => {
       stdio: ['ignore', 'pipe', 'pipe'],
     }).toString();
   } catch (error) {
-    // Record why, rather than swallowing it: a run that could not be scanned is
-    // missing evidence, and a validation that silently analyses nothing while
-    // reporting success is worse than one that fails.
     return { runDir, reason: failureReason(error) };
   }
   const parsed = parseScanOutput<ScannedRun>(out);

@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM, VirtualConsole } from 'jsdom';
 
 import { meta, scan } from '../src/index.js';
+import { add } from './validate-support.js';
+import type { Counts } from './validate-support.js';
 
 /** The compiled file runs from `build/tools/`, two levels below the repository. */
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -29,8 +31,6 @@ const PERCENT = 100;
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
 const silent = new VirtualConsole();
-
-type Counts = Record<string, number>;
 
 interface FetchResult {
   readonly status: number;
@@ -98,7 +98,7 @@ const honeyguideOn = (html: string): Counts => {
     const results = scan(dom.window.document);
     const byRule: Counts = {};
     for (const finding of [...results.violations, ...results.incomplete]) {
-      byRule[finding.id] = (byRule[finding.id] ?? 0) + finding.nodes.length;
+      add(byRule, finding.id, finding.nodes.length);
     }
     return byRule;
   } finally {
@@ -165,31 +165,27 @@ const summarize = (
     fetched: scanned.length,
     fetchBlocked: results.filter((result) => !result.fetched).length,
     prevalence,
-    precisionRedFlags: meta
-      .map((rule) => rule.id)
-      .filter((id) => (prevalence[id]?.avgPerFiringSite ?? 0) >= RED_FLAG_AVERAGE),
+    precisionRedFlags: Object.entries(prevalence)
+      .filter(([, entry]) => entry.avgPerFiringSite >= RED_FLAG_AVERAGE)
+      .map(([id]) => id),
   };
 };
 
-const pctOf = (summary: Summary, id: string): number => summary.prevalence[id]?.pctSites ?? 0;
-
-const byPrevalence = (summary: Summary): string[] =>
-  meta.map((rule) => rule.id).sort((left, right) => pctOf(summary, right) - pctOf(summary, left));
+const byPrevalence = (summary: Summary): [string, Prevalence][] =>
+  Object.entries(summary.prevalence).sort(([, left], [, right]) => right.pctSites - left.pctSites);
 
 const printSummary = (summary: Summary): void => {
   console.log(
     `\nHoneyguide corpus scan. ${summary.fetched}/${summary.sitesListed} stores fetched (${summary.fetchBlocked} blocked fetch)`,
   );
-  for (const id of byPrevalence(summary)) {
-    const entry = summary.prevalence[id];
-    if (!entry) continue;
+  for (const [id, entry] of byPrevalence(summary)) {
     console.log(
       `  ${entry.pctSites.toString().padStart(3)}%  ${id.padEnd(34)} avg ${String(entry.avgPerFiringSite).padStart(3)}/site  max ${entry.maxPerSite}`,
     );
   }
   if (summary.precisionRedFlags.length > 0) {
     console.log(
-      `\n  ⚠ precision red flags (avg ≥40 findings/site: investigate): ${summary.precisionRedFlags.join(', ')}`,
+      `\n  ⚠ precision red flags (avg ≥${RED_FLAG_AVERAGE} findings/site: investigate): ${summary.precisionRedFlags.join(', ')}`,
     );
   } else {
     console.log(
@@ -201,15 +197,14 @@ const printSummary = (summary: Summary): void => {
 
 const renderMd = (summary: Summary): string => {
   const rows = byPrevalence(summary)
-    .map((id) => {
-      const entry = summary.prevalence[id];
+    .map(([id, entry]) => {
       const impact = meta.find((rule) => rule.id === id)?.agentImpact ?? '';
-      return `| \`${id}\` | ${impact} | ${entry?.pctSites ?? 0}% | ${entry?.avgPerFiringSite ?? 0} | ${entry?.maxPerSite ?? 0} |`;
+      return `| \`${id}\` | ${impact} | ${entry.pctSites}% | ${entry.avgPerFiringSite} | ${entry.maxPerSite} |`;
     })
     .join('\n');
   const overFiring =
     summary.precisionRedFlags.length > 0
-      ? `⚠ Rules averaging ≥40 findings/store (likely over-firing: investigate): **${summary.precisionRedFlags.join(', ')}**`
+      ? `⚠ Rules averaging ≥${RED_FLAG_AVERAGE} findings/store (likely over-firing: investigate): **${summary.precisionRedFlags.join(', ')}**`
       : '✓ No rule shows runaway per-store counts. This is a heuristic for over-firing, not a precision measurement: nothing here is labelled, so it says nothing about how many findings are correct.';
   return `# Honeyguide corpus scan. ${summary.corpus}
 

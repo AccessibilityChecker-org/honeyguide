@@ -19,15 +19,14 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 
 import { metaById, scan } from '../src/index.js';
 import type { EnrichedResults } from '../src/index.js';
+import { add } from './validate-support.js';
+import type { Counts } from './validate-support.js';
 
 /** Exit code for a call with a missing or unusable argument. */
 const USAGE_ERROR = 2;
 
 /** Barrier codes the agent harness records that are agent-specific, not WCAG. */
 const CUSTOM_CODE = /^(F\d+|BLOCKED_|CHECKOUT_|NAV_)/;
-
-/** Node counts per rule id. */
-type RuleCounts = Record<string, number>;
 
 /** The fields of the agent harness `report.json` that this tool reads. */
 interface AgentReport {
@@ -44,14 +43,10 @@ interface Snapshot {
 }
 
 interface Tallies {
-  readonly honeyguideRules: RuleCounts;
-  readonly violationRules: RuleCounts;
-  readonly byStage: Record<string, RuleCounts>;
+  readonly honeyguideRules: Counts;
+  readonly violationRules: Counts;
+  readonly byStage: Record<string, Counts>;
 }
-
-const add = (counts: RuleCounts, id: string, amount: number): void => {
-  counts[id] = (counts[id] ?? 0) + amount;
-};
 
 /** Captured DOM snapshots, with the funnel stage each belongs to. */
 const findSnapshots = (directory: string): Snapshot[] => {
@@ -94,10 +89,10 @@ const tallySnapshots = (snapshots: readonly Snapshot[]): Tallies => {
   return tallies;
 };
 
-const countAgentCodes = (report: AgentReport): RuleCounts => {
-  const agentCodes: RuleCounts = {};
+const countAgentCodes = (report: AgentReport): Counts => {
+  const agentCodes: Counts = {};
   for (const code of report.barrierCodes ?? report.codes ?? []) {
-    if (CUSTOM_CODE.test(code)) add(agentCodes, code, 1);
+    if (CUSTOM_CODE.test(code)) add(agentCodes, code);
   }
   return agentCodes;
 };
