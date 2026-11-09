@@ -247,7 +247,8 @@ export class ScanBudget {
    * and Honeyguide supports 18.
    *
    * Bind the result with `using`. Disposal clears the timer and removes the
-   * listener from the caller's signal.
+   * listener from the caller's signal. A `using` binding needs `Symbol.dispose`
+   * at runtime, which Node defines from 18.18. Do not lower `engines` below it.
    */
   signalForRequest(timeoutMs: number): RequestSignal {
     const controller = new AbortController();
