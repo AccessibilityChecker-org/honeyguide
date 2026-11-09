@@ -20,7 +20,8 @@ most rules fastest.
 - [ ] Candidate new rules (evidence-gated): custom `role=listbox`/`combobox` operability,
       focus-trap / no-escape modals, iframe interaction without title, infinite-scroll with
       no paginated fallback, shadow-DOM labeling gaps
-- [ ] ESLint + Prettier + type-checking via JSDoc; published API reference
+- [x] oxlint, oxfmt and TypeScript type checks, run together by `npm run check`
+- [ ] Published API reference
 
 ## Later
 

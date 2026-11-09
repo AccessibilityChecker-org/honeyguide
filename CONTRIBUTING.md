@@ -30,7 +30,8 @@ Everything for a rule lives in one file, authored through the `defineRule` facto
 2. Register it in `src/registry.ts` (import + add to `rules`).
 3. Add tests in `test/unit/rules.test.ts`: at minimum one **violating**, one **passing**, and
    (if the rule uses needs-review) one **incomplete** fixture. Isolate with `{ only: '<rule-id>' }`.
-4. Run `npm run check` (types, lint, format, tests) and `npm run docs` (regenerates `docs/rules/`).
+4. Run `npm run check` (types, lint, format, unused code, tests) and `npm run docs`
+   (regenerates `docs/rules/`).
 5. Open a PR describing the agent behavior it addresses and your evidence.
 
 That's it, no separate metadata file, no doc to hand-write. The factory produces the axe
@@ -46,7 +47,7 @@ rule, the axe check, the extended metadata, and the docs are generated from it.
 
 ```bash
 npm ci
-npm run check     # typecheck, lint, format check, tests. Run this before opening a PR.
+npm run check     # typecheck, oxlint, oxfmt check, fallow, tests. Run this before opening a PR.
 npm test          # Vitest + jsdom + real axe-core
 npm run test:properties  # the class-of-defect property tests alone; what they cover is in docs/testing.md
 npm run test:coverage    # the tests with a coverage report in coverage/
@@ -54,10 +55,33 @@ npm run build     # compile src/ to dist/
 npm run docs      # regenerate docs/rules/ from the registry
 npm run lint:fix  # fix what the linter can fix
 npm run format    # apply oxfmt
+npm run dead-code # fallow: unused files, exports and dependencies
 ```
 
 The package supports Node 18.18 and later. The formatter, oxfmt, does not support Node 18.
 Use Node 20.19 or later, or 22.12 or later, to run `npm run format` and `npm run check`.
+
+### Git hooks
+
+`npm ci` installs a pre-commit hook with [lefthook](https://lefthook.dev). The hook formats
+the staged files with oxfmt and lints them with oxlint. If your npm config sets
+`ignore-scripts`, npm does not run the install step. Then run `npx lefthook install` once.
+To skip the hook for one commit, set `LEFTHOOK=0`.
+
+### Pull request titles
+
+Pull requests are squash-merged, so the title becomes the commit message on `main`. The
+title must be a [Conventional Commit](https://www.conventionalcommits.org), for example
+`fix: report a missing label on a search field`. A CI job checks the title with commitlint.
+To check a title before you open the PR, run `echo "fix: your title" | npx commitlint`
+(commitlint needs Node 22.12 or later).
+
+### Validation tools
+
+`tools/` holds the tools that check Honeyguide against real sites. They are not part of the
+package. `npm run scan:corpus -- <sites.csv>` and `npm run validate -- [agent-output-dir]`
+compile them to `build/tools/` first, so they run on every supported Node version.
+[docs/validation.md](docs/validation.md) describes what they measure.
 
 Tests are TypeScript and run against the real sources, so they exercise what ships.
 

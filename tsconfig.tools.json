@@ -1,0 +1,15 @@
+{
+  // Compiles tools/ to build/tools/. The tools import src/ directly, so tsc
+  // compiles the part of src/ that they use to build/src/ as well. The plain
+  // JavaScript output runs on every Node version that the package supports.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "build",
+    "noEmit": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": ["tools", "src/types"]
+}
