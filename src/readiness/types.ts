@@ -296,7 +296,6 @@ export interface OpenApiSummary {
   readonly validationProblem: string | null;
 }
 
-/** Everything a check may read. Assembled once per page by `buildPageContext`. */
 /**
  * Requests some checks make at check time that are facts about the ORIGIN:
  * whether llms.txt's links lead to readable pages, what an unknown API path
@@ -311,6 +310,7 @@ export interface OriginProbes {
   jsonRpc: Promise<boolean> | null;
 }
 
+/** Everything a check may read. Assembled once per page by `buildPageContext`. */
 export interface ScanContext {
   readonly origin: string;
   /** Where the homepage actually landed, which may differ (apex to www). */

@@ -69,8 +69,6 @@ class ResponseHeaders {
   }
 }
 
-export type { ResponseHeaders };
-
 export type FailureKind = 'blocked' | 'network' | 'timeout' | 'budget' | 'aborted' | 'circuit-open';
 
 /**
