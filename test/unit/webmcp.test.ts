@@ -254,8 +254,6 @@ describe('WebMCP: the browser hook leaves nothing running after the scan', () =>
         probePage: async () => ({ tools: [] }),
       },
     );
-    // The timer kept the Node process open for up to the scan timeout after
-    // the report, and the listener stayed on the signal of the caller.
     assert.equal(openTimers(), before, 'no timer outlives the scan');
     assert.equal(getEventListeners(caller.signal, 'abort').length, 0, 'no listener outlives it');
   });
