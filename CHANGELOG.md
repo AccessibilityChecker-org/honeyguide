@@ -34,6 +34,13 @@ carries its own format version, and any calibration change is listed here.
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
 
+### Fixed
+
+- A response body that a connection reset cuts short is now a `network` failure. Before,
+  a streamed body gave the partial content as a complete page (or a false `budget`
+  failure), and a fetch without a stream gave an empty page with status 200. The client
+  retries the failure, and the failure counts toward the circuit breaker of the origin.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this

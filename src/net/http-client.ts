@@ -76,8 +76,8 @@ export type FailureKind = 'blocked' | 'network' | 'timeout' | 'budget' | 'aborte
  * about the site.
  *
  * Declared here, next to the kinds themselves, and exported so every consumer
- * reads the same list. Two places independently decided which kinds count —
- * `noteRefusal` in this file and `wasNeverFetched` in the readiness context —
+ * reads the same list. Two places independently decided which kinds count
+ * (`noteRefusal` in this file and `wasNeverFetched` in the readiness context),
  * and both forgot `circuit-open`, so once the breaker opened every remaining
  * resource was graded as a measured absence: a 37-check report built from
  * seven requests, `unmeasured: 0`, no warning. A kind added to the union above
@@ -617,8 +617,8 @@ export async function readBodyCapped(
     const bytes = byteLengthOf(whole);
     // Grow the claim to cover what arrived, exactly as the streaming path
     // does. Without this, the first 64 KiB slice was the whole allowance here,
-    // so every page over 64 KiB came back as a budget failure — with 31.9 MiB
-    // of a 32 MiB budget unspent — for any caller passing a `text()`-only fetch.
+    // so every page over 64 KiB came back as a budget failure (with 31.9 MiB
+    // of a 32 MiB budget unspent) for any caller passing a `text()`-only fetch.
     maxBytes = growAllowance(allowance, bytes, maxBytes);
     if (bytes <= maxBytes) return { text: whole, bytes, truncated: false };
     return { text: whole.slice(0, maxBytes), bytes: maxBytes, truncated: true };
