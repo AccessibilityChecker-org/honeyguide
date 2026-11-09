@@ -145,19 +145,6 @@ export function createResourceAccess(): ResourceAccess {
 }
 
 /**
- * Did this response come back because nothing was sent to the target?
- *
- * Delegated to `carriesNoEvidence`, which reads the single exported list of failure
- * kinds. This function used to name the kinds itself and, like the refusal
- * counter in the HTTP client, it forgot `circuit-open`: once the breaker
- * abandoned an origin, every remaining resource was graded as a measured
- * absence instead of being marked unmeasured.
- */
-function wasNeverFetched(response: HttpResponse): boolean {
-  return carriesNoEvidence(response.failure);
-}
-
-/**
  * Put a recording getter on the refused responses, and only on those.
  *
  * The getters go on the object a check will actually read. Copying a wrapped
@@ -171,7 +158,7 @@ function recordReadsOn<T extends Readonly<Record<keyof T, HttpResponse>>>(
 ): void {
   for (const key of Object.keys(responses) as (keyof T)[]) {
     const response = responses[key];
-    if (!wasNeverFetched(response)) continue;
+    if (!carriesNoEvidence(response.failure)) continue;
     Object.defineProperty(target, key, {
       enumerable: true,
       configurable: true,
@@ -207,13 +194,13 @@ function recordGroupReads(
 ): void {
   const { sampled, readable, uaProbes } = groups;
 
-  if (readable.length < sampled.length) {
-    const starvedPage = sampled.find((page) => carriesNoEvidence(page.response.failure));
+  const starvedPage = sampled.find((page) => carriesNoEvidence(page.response.failure));
+  if (starvedPage !== undefined) {
     Object.defineProperty(context, 'interiorPages', {
       enumerable: true,
       configurable: true,
       get: (): readonly InteriorPage[] => {
-        access.note(starvedPage?.response.failure?.message);
+        access.note(starvedPage.response.failure?.message);
         return readable;
       },
     });
@@ -274,7 +261,7 @@ function freshProbes(): OriginProbes {
 /** Bytes an AI user-agent probe reads: status plus enough body to recognise a challenge page. */
 const UA_PROBE_BYTES = 64 * 1024;
 
-/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage is a status-0 `home`. */
+/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage is a `home` with a `failure`. */
 export async function buildOriginContext(
   http: HttpClient,
   origin: string,
@@ -283,13 +270,13 @@ export async function buildOriginContext(
   const warnings: string[] = [];
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
-  const rateLimitedBefore = http.rateLimited;
 
   // Stop here when the front door did not answer at all, or stayed rate
   // limited. Everything below is a fan-out of some forty requests whose results
   // a caller will never see, because the scan is about to be rejected.
   if (home.failure !== null) return unreachableOrigin(origin, home, warnings);
 
+  const rateLimitedBefore = http.rateLimited;
   const finalOrigin = originOf(home.url) ?? origin;
   const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
   if (home.ok && home.truncated) {
@@ -313,7 +300,7 @@ export async function buildOriginContext(
       maxBytes: caps.html,
     }),
   ]);
-  const readable = sampled.filter((page) => !wasNeverFetched(page.response));
+  const readable = sampled.filter((page) => !carriesNoEvidence(page.response.failure));
   const graded = gradeUaProbeRateLimits(uaProbes, http.rateLimited - rateLimitedBefore);
 
   // Validation runs a JSON-schema validator over a stranger's document, so it
@@ -354,11 +341,12 @@ function gradeUaProbeRateLimits(
   uaProbes: readonly UaProbe[] | null,
   fanOutRateLimited: number,
 ): { uaProbes: readonly UaProbe[] | null; rateLimited: number } {
+  if (uaProbes === null) return { uaProbes, rateLimited: fanOutRateLimited };
   const isRateLimited = (probe: UaProbe): boolean =>
     probe.response.failure?.kind === 'rate-limited';
-  const probeCount = uaProbes?.filter(isRateLimited).length ?? 0;
+  const probeCount = uaProbes.filter(isRateLimited).length;
   const baselineRateLimited = fanOutRateLimited > probeCount;
-  if (uaProbes === null || probeCount === 0 || baselineRateLimited) {
+  if (probeCount === 0 || baselineRateLimited) {
     return { uaProbes, rateLimited: fanOutRateLimited };
   }
   return {

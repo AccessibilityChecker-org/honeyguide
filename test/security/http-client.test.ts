@@ -447,13 +447,20 @@ describe('HTTP client: HTTP 429 rate limiting', () => {
   });
 
   it('retries a 429 without Retry-After after the normal backoff', async () => {
+    const waits: number[] = [];
     const server = counting((call) =>
       call === 1 ? { status: 429 } : { status: 200, chunks: ['ok'] },
     );
-    const { client } = harness(server.route);
+    const { client } = harness(server.route, {
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
     const response = await client.get('https://example.com/');
     assert.equal(response.status, 200);
     assert.equal(server.calls(), 2);
+    // The first backoff window is 200 ms; `random: () => 0` takes its lower half.
+    assert.deepEqual(waits, [100]);
   });
 
   it('does not retry a 429 for a request that asks for no retry', async () => {

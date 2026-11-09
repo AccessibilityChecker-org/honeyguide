@@ -173,10 +173,10 @@ function agentUaReachability(context: ScanContext): CheckResult {
   // `runOneCheck` can compare its counter — so a spent request budget or an
   // abandoned origin produced "all AI agent user-agents blocked", weight 7,
   // with a remediation blaming the operator's WAF.
-  const unsent = probes.filter((probe) => carriesNoEvidence(probe.response.failure));
-  if (unsent.length > 0) {
-    const names = unsent.map((probe) => probe.name).join(', ');
-    const reason = unsent[0]?.response.failure?.message ?? 'no request was sent';
+  const unmeasured = probes.filter((probe) => carriesNoEvidence(probe.response.failure));
+  if (unmeasured.length > 0) {
+    const names = unmeasured.map((probe) => probe.name).join(', ');
+    const reason = unmeasured[0]?.response.failure?.message ?? 'no request was sent';
     return { status: 'na', evidence: `not measured for ${names}: ${reason}` };
   }
 
