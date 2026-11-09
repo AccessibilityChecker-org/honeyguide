@@ -1,0 +1,7 @@
+# Commits that only reformat code. git blame skips them with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Each entry must be a SHA on main. A squash or rebase merge gives new SHAs,
+# so merge a PR that adds an entry with a merge commit.
+
+# style: format the repo with oxfmt
+5e197094de895344d000b768a9dc6c33d037e951
