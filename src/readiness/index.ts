@@ -984,11 +984,8 @@ function buildCheck(
 }
 
 /**
- * The parts of a check that only exist when there is work to do.
- *
- * `problem`, `remediation` and `guidance` all tell the user what to fix, so
- * they ride only on `fail` and `partial`. A check that did not apply or was
- * not measured has nothing to fix. An unmeasured check is always `na`.
+ * The parts of a check that tell the user what to fix. A check that did not
+ * apply or was not measured (both `na`) has nothing to fix.
  */
 function advice(
   definition: CheckDefinition,

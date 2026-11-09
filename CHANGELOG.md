@@ -36,9 +36,9 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
-- A check with the status `na` no longer carries `remediation` or `guidance`. A check
-  that did not apply has nothing to fix. A check that was not measured is also `na`, and
-  the report gave fix steps for a thing that the scanner did not see.
+- A check with the status `na` (not applicable or not measured) no longer carries
+  `remediation` or `guidance`. The report gave fix steps for things the scanner did not
+  see.
 
 ## 1.0.0
 
