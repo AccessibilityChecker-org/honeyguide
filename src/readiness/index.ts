@@ -987,8 +987,9 @@ function buildCheck(
  * The parts of a check that only exist when there is work to do.
  *
  * `problem` asserts something about this site, so it is attached only on a
- * genuine problem, never on `na`. `guidance` is reference material and rides
- * along with `remediation` whenever the check is not passing.
+ * genuine problem, never on `na`. `guidance` is fix advice, so it also rides
+ * only on open work: a check that did not apply or was not measured has
+ * nothing for the user to fix. An unmeasured check is always `na`.
  */
 function advice(
   definition: CheckDefinition,
@@ -1002,7 +1003,7 @@ function advice(
   return {
     ...(heading === undefined ? {} : { problem: heading }),
     remediation: definition.remediation,
-    ...(guidance === undefined ? {} : { guidance: fixSteps(guidance) }),
+    ...(openWork && guidance !== undefined ? { guidance: fixSteps(guidance) } : {}),
   };
 }
 

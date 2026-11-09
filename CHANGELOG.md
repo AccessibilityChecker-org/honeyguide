@@ -34,6 +34,11 @@ carries its own format version, and any calibration change is listed here.
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
 
+### Fixed
+
+- A check with the status `na` no longer carries `guidance`. This includes a check that
+  was not measured. The report gave fix steps for things the scanner did not measure.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this

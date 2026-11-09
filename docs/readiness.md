@@ -110,7 +110,7 @@ Every check in the report carries the same shape:
 | `standards`   | The published specs the check measures against.                                                                                                                                                                                                                                       |
 | `wcag`        | Set on the few checks that restate an accessibility criterion, `null` otherwise.                                                                                                                                                                                                      |
 | `remediation` | The one-line fix.                                                                                                                                                                                                                                                                     |
-| `guidance`    | The long form: `meaning`, ordered `steps`, and `good` / `bad` / `docs` where they help. Present whenever the check is not passing.                                                                                                                                                    |
+| `guidance`    | The long form: `meaning`, ordered `steps`, and `good` / `bad` / `docs` where they help. Present on `fail` and `partial` only, never on `na`.                                                                                                                                          |
 
 The full guidance catalog is importable without running a scan, for building a
 reference table:

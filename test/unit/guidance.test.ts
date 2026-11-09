@@ -19,7 +19,7 @@ import {
   checkImpact,
 } from '../../src/readiness/index.js';
 import type { Impact } from '../../src/readiness/types.js';
-import { GOOD_ROUTES } from '../support/fixtures.js';
+import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
 
 describe('guidance catalog', () => {
@@ -142,15 +142,38 @@ describe('guidance on a real report', () => {
       if (check.status === 'pass') {
         assert.equal(check.guidance, undefined, `${check.id} passes and needs no fix guidance`);
         assert.equal(check.problem, undefined, `${check.id} passes; asserting a problem is wrong`);
-      } else {
-        assert.ok((check.guidance?.steps.length ?? 0) >= 2, `${check.id} should carry fix steps`);
       }
       if (check.status === 'na') {
         assert.equal(check.problem, undefined, `${check.id} is n/a and has no problem`);
+        assert.equal(check.guidance, undefined, `${check.id} is n/a and needs no fix guidance`);
       }
       if (check.status === 'fail' || check.status === 'partial') {
         assert.ok(check.problem, `${check.id} needs a problem sentence`);
+        assert.ok((check.guidance?.steps.length ?? 0) >= 2, `${check.id} should carry fix steps`);
       }
+    }
+  });
+
+  it('is withheld from checks that did not apply', async () => {
+    const report = await scanRoutes('https://plain.example', {
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [MINIMAL_HOME] },
+    });
+    const skipped = report.checks.filter((check) => check.status === 'na' && !check.unmeasured);
+    assert.ok(skipped.length > 0, 'the fixture must contain at least one n/a check');
+    for (const check of skipped) {
+      assert.equal(check.guidance, undefined, `${check.id} is n/a and needs no fix guidance`);
+    }
+  });
+
+  it('is withheld from checks that were not measured', async () => {
+    const report = await scanRoutes('https://store.example', GOOD_ROUTES, {
+      maxRequests: 6,
+      uaProbes: false,
+    });
+    const unmeasured = report.checks.filter((check) => check.unmeasured === true);
+    assert.ok(unmeasured.length > 0, 'a spent budget must leave checks unmeasured');
+    for (const check of unmeasured) {
+      assert.equal(check.guidance, undefined, `${check.id} was not measured and needs no guidance`);
     }
   });
 });
