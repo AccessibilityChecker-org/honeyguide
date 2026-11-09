@@ -47,15 +47,16 @@ rule, the axe check, the extended metadata, and the docs are generated from it.
 ```bash
 npm ci
 npm run check     # typecheck, lint, format check, tests. Run this before opening a PR.
-npm test          # node:test + jsdom + real axe-core
-npm run sweeps    # the class-of-defect sweeps alone; what they cover is in docs/testing.md
+npm test          # Vitest + jsdom + real axe-core
+npm run test:properties  # the class-of-defect property tests alone; what they cover is in docs/testing.md
+npm run test:coverage    # the tests with a coverage report in coverage/
 npm run build     # compile src/ to dist/
 npm run docs      # regenerate docs/rules/ from the registry
 npm run lint:fix  # fix what the linter can fix
 npm run format    # apply Prettier
 ```
 
-Tests are TypeScript and compile against the real sources, so they exercise what ships.
+Tests are TypeScript and run against the real sources, so they exercise what ships.
 
 ## Adding a readiness check
 

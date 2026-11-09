@@ -3,19 +3,19 @@
  *
  * `regex-cost` finds regular expressions. That is the wrong key. When a ReDoS
  * in `/\]\([^)\n]{0,2048}\bapi\b/i` was fixed by replacing it with a
- * hand-rolled scan, the regex sweep stopped watching the code the moment the
+ * hand-rolled scan, the regex property test stopped watching the code the moment the
  * regex was deleted — and the scan that replaced it was quadratic in both time
  * and allocation, three times SLOWER on the very input that condemned the
- * regex. The remediation moved the code out of the sweep's reach.
+ * regex. The remediation moved the code out of the property test's reach.
  *
- * So this sweep keys on the input instead: llms.txt, robots.txt, AGENTS.md and
+ * So this property test keys on the input instead: llms.txt, robots.txt, AGENTS.md and
  * the well-known JSON documents are all fetched from the scanned site and all
  * capped at a megabyte. Whatever technique reads them, reading them has to stay
  * cheap, and a rewrite cannot escape a ceiling that is attached to the file.
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { checkReadiness } from '../../src/readiness/index.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
@@ -31,7 +31,7 @@ import type { ScanContext } from '../../src/readiness/types.js';
 import { stubResolver } from '../support/net.js';
 import { RICH_HOME } from '../support/fixtures.js';
 
-/** Matches the sweeps' standard stress size; the real cap is a megabyte. */
+/** Matches the property tests' standard stress size; the real cap is a megabyte. */
 const STRESS_CHARS = 150_000;
 const CEILING_MS = 250;
 
@@ -122,7 +122,7 @@ const READERS: readonly { readonly what: string; readonly read: (body: string) =
   { what: 'discoverMcpEndpoints', read: (body) => discoverMcpEndpoints(contextFor(body)) },
 ];
 
-describe('sweep: reading a site-controlled text body stays cheap', () => {
+describe('property: reading a site-controlled text body stays cheap', () => {
   for (const reader of READERS) {
     it(reader.what, () => {
       const slow: string[] = [];
@@ -144,7 +144,7 @@ describe('sweep: reading a site-controlled text body stays cheap', () => {
   }
 });
 
-describe('sweep: a whole scan stays cheap when every text resource is hostile', () => {
+describe('property: a whole scan stays cheap when every text resource is hostile', () => {
   /**
    * The end-to-end form, which no per-function ceiling can stand in for: a
    * check may read a resource through several layers, and the cost that matters

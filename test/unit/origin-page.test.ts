@@ -10,7 +10,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { InvalidArgumentError } from '../../src/errors.js';
 import { checkReadiness, scanOrigin, scanPage } from '../../src/readiness/index.js';

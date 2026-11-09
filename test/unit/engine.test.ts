@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { InvalidArgumentError } from '../../src/errors.js';
 import { enrich, getRule, meta, rules, scan } from '../../src/index.js';

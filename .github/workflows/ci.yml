@@ -41,7 +41,20 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
-      - run: npm test
+      - if: matrix.node-version != 22
+        run: npm test
+      # One Node version measures the coverage and shows it on the run summary.
+      - if: matrix.node-version == 22
+        run: npm run test:coverage
+      - name: Coverage summary
+        if: matrix.node-version == 22
+        run: |
+          {
+            echo '## Coverage'
+            echo '```'
+            cat coverage/coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   package:
     name: Package contents and generated docs

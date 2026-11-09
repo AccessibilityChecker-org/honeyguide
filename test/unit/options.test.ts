@@ -10,7 +10,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { HoneyguideError } from '../../src/errors.js';
 import { checkReadiness } from '../../src/readiness/index.js';

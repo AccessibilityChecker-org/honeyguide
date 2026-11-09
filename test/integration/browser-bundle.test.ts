@@ -11,14 +11,13 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, it, before } from 'node:test';
+import { beforeAll, describe, it } from 'vitest';
 
 import { JSDOM } from 'jsdom';
 
 /**
- * Walk up to the package root. Tests run from `build/`, at a different depth
- * from their source, so a fixed number of `..` segments is wrong in one of the
- * two layouts.
+ * Walk up to the package root, so the path does not depend on how deep this
+ * file sits in the test tree.
  */
 function packageRoot(): string {
   let current = dirname(fileURLToPath(import.meta.url));
@@ -65,7 +64,7 @@ interface HoneyguideGlobal {
 describe('browser bundle', () => {
   let bundle: string;
 
-  before(() => {
+  beforeAll(() => {
     assert.ok(
       existsSync(BUNDLE_PATH),
       'dist/browser/honeyguide.js is missing. Run `npm run build` before the tests.',

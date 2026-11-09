@@ -50,7 +50,7 @@ export function assertSameBehaviour<TInput, TOutput>(
   // (`(x) => f(x)` against `(y) => f(y)`), and no amount of source inspection
   // fixes that. What actually establishes a differential case is MUTATION —
   // change the function under test and watch the case fail — which is why the
-  // protocol requires it for every sweep, and why at least one side of the
+  // protocol requires it for every property test, and why at least one side of the
   // pair has to reach production code rather than a second reimplementation.
   assert.notEqual(
     options.before,

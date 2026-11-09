@@ -15,7 +15,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { classifyAddressText } from '../../src/net/ip.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
@@ -85,7 +85,7 @@ const WRAPPINGS: readonly Wrapping[] = [
   },
 ];
 
-describe('sweep: an IPv4 address classifies the same however it is wrapped', () => {
+describe('property: an IPv4 address classifies the same however it is wrapped', () => {
   for (const wrapping of WRAPPINGS) {
     it(wrapping.what, () => {
       const wrong: string[] = [];

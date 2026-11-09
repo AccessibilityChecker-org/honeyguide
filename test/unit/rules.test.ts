@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { scan } from '../../src/index.js';
 import { needsReview, scanHtml, violated } from '../support/dom.js';

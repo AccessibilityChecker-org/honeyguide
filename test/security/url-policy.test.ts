@@ -8,7 +8,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { UrlBlockedError, UnsupportedEnvironmentError } from '../../src/errors.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';

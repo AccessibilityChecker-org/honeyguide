@@ -1,15 +1,15 @@
 # How Honeyguide is tested
 
 The unit and integration suites under `test/unit`, `test/integration` and
-`test/security` test features. The suites under `test/sweeps` test **classes of
+`test/security` test features. The suites under `test/properties` test **classes of
 defect**: each enumerates every place a kind of bug could live and asserts the
 property that rules it out, so a new instance fails the moment it is written,
 whether or not anyone thinks to look for it.
 
-This document explains why the sweeps exist, what each one covers, and the two
+This document explains why the property tests exist, what each one covers, and the two
 rules that govern changes to hot paths and parsers.
 
-## Why sweeps
+## Why property tests
 
 Review found the same bugs repeatedly in different places. Catastrophic regular
 expression backtracking was fixed in one pattern and then found in three more;
@@ -24,17 +24,17 @@ mechanical prevents the next one. In order of preference:
 1. **Make it impossible.** Change the shape of the code so the class cannot
    recur — a bounded scan instead of a backtracking pattern, a permit handed
    over instead of a counter re-checked.
-2. **Make it fail automatically.** A sweep that enumerates every site of the
+2. **Make it fail automatically.** A property test that enumerates every site of the
    class and asserts the property.
 3. **Make it visible.** A comment stating the invariant and the incident that
    produced it, so the next reader knows what the shape is for.
 
-## The sweeps
+## The property tests
 
-`npm run sweeps` runs them alone; `npm test` includes them. They are keyed on
+`npm run test:properties` runs them alone; `npm test` includes them. They are keyed on
 **what a defect depends on**, not on the feature it lives in:
 
-| sweep                | property                                                                                                                                                                                                                                                                                                         |
+| test                 | property                                                                                                                                                                                                                                                                                                         |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `regex-cost`         | Every regular expression literal in `src/` — read out with the TypeScript parser, not a regex — stays under a ceiling on 150 KB of adversarial filler, including every contiguous join of the pattern's own literal runs (the killer input for `/Access denied \| .*/` is its own prefix, repeated).             |
 | `text-body-cost`     | Everything that reads a site-controlled text body (`llms.txt`, `robots.txt`, `AGENTS.md`, the well-known JSON documents) stays under a ceiling, plus whole scans where every such document is hostile. Keyed on the _file_ so that replacing a regex with a hand-written scan cannot move the code out of reach. |
@@ -49,7 +49,7 @@ mechanical prevents the next one. In order of preference:
 
 ### Calibration
 
-Two things about the cost sweeps are deliberate and easy to undo by accident.
+Two things about the cost property tests are deliberate and easy to undo by accident.
 
 Input sizes are calibrated, not maximal. A test-runner timeout cannot interrupt
 synchronous work, so the only way a regression fails _fast_ is for the input to
@@ -62,13 +62,13 @@ The work under test must be inside the ceiling. `HtmlDocument.parse` is eager;
 measuring only the reads that follow it once left the parser entirely
 unmeasured while the case named for the parser stayed green.
 
-## Validating a sweep
+## Validating a property test
 
-A sweep that passes because it tests nothing is worse than none, because it also
-stops people looking. Every sweep here was validated by reintroducing the defect
+A property test that passes because it tests nothing is worse than none, because it also
+stops people looking. Every property test here was validated by reintroducing the defect
 it was written for and confirming it goes red:
 
-| sweep                | defect reintroduced                                  | result         |
+| test                 | defect reintroduced                                  | result         |
 | -------------------- | ---------------------------------------------------- | -------------- |
 | `regex-cost`         | `/Access denied \| .* used Cloudflare/`              | 711ms          |
 | `regex-cost`         | `/(?:^\|\n)\s*#{1,6}\s.*\bapi\b/`                    | 13.6s          |
@@ -93,14 +93,13 @@ it was written for and confirming it goes red:
 | `evidence`           | `parseJsonBody` ignoring `response.ok`               | 1 body         |
 | `score-monotonicity` | unmeasured checks dropped from the divisor           | 3 site shapes  |
 
-Do this for any new sweep, and when a reintroduction does **not** turn the sweep
-red, the sweep is the thing that is wrong. The first version of `concurrency`
+Do this for any new property test, and when a reintroduction does **not** turn the property test
+red, the property test is the thing that is wrong. The first version of `concurrency`
 passed against the very gate it was written for, because its interleaving was
 three microtasks deep and the defect needed twenty.
 
-The test runner refuses to run against a build older than its sources — TypeScript,
-fixtures, or a deleted file — because a sweep validating stale output reports
-green for code that is not there.
+Vitest runs the TypeScript sources and the fixtures directly. There is no compiled
+copy of the tests, so a property test cannot report on stale output.
 
 ## Two rules for changes
 

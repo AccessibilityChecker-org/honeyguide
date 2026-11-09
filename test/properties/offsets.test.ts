@@ -15,7 +15,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { HtmlDocument } from '../../src/html/document.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
@@ -64,7 +64,7 @@ const TEMPLATE = [
   '</body></html>',
 ].join('');
 
-describe('sweep: parsing does not shift when a character changes length in lower case', () => {
+describe('property: parsing does not shift when a character changes length in lower case', () => {
   const baseline = fingerprint(TEMPLATE.replaceAll('@', 'x'));
 
   for (const { char, why } of AWKWARD_CHARACTERS) {
@@ -118,7 +118,7 @@ describe('sweep: parsing does not shift when a character changes length in lower
   });
 });
 
-describe('sweep: URL extraction does not shift either', () => {
+describe('property: URL extraction does not shift either', () => {
   const headers = { text: (): string => 'text/plain' };
 
   function endpointsIn(body: string): string[] {

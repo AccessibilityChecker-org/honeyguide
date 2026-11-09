@@ -15,7 +15,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
@@ -98,7 +98,7 @@ const SETTLERS: readonly {
   },
 ];
 
-describe('sweep: maxConcurrent is never exceeded, and never deadlocks', () => {
+describe('property: maxConcurrent is never exceeded, and never deadlocks', () => {
   for (const limit of [1, 2, 6]) {
     for (const settler of SETTLERS) {
       it(`limit ${limit}, ${settler.what}, launched together`, async () => {

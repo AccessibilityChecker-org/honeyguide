@@ -5,7 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';

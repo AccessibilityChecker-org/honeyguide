@@ -503,7 +503,7 @@ export class HtmlDocument {
     // `scriptingEnabled: false`: a fetch-based agent runs no JavaScript, so it
     // sees what a browser with scripting off sees -- `<noscript>` contents are
     // markup, not text. That is also what jsdom parses by default, which is
-    // what the parity sweep compares against.
+    // what the parity property test compares against.
     buildTree(parse(source, { scriptingEnabled: false }), root, byTagName);
     return new HtmlDocument(root, byTagName);
   }

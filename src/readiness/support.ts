@@ -671,7 +671,7 @@ const API_WORD = /\bapi\b/i;
  * The link target is sliced out and tested on its own rather than matched with
  * `/\]\([^)\n]{0,2048}\bapi\b/`. A bounded negated class followed by a literal
  * the class can also match is the backtracking shape this codebase keeps
- * reinventing: `](` repeated cost 320ms over 150 KB, and the regex sweep
+ * reinventing: `](` repeated cost 320ms over 150 KB, and the regex property test
  * caught it where five reviews had not.
  */
 function linkTargetMentionsApi(line: string): boolean {

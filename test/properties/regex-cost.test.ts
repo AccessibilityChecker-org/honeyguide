@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 import ts from 'typescript';
 
 /** Input size every pattern is measured at. Large enough that O(n²) is obvious. */
@@ -128,7 +128,7 @@ function literalRuns(source: string): string[] {
  *
  * Joining only the first pair missed a pattern that took ninety seconds on a
  * one-megabyte input: `/\]\((https?:\/\/[^)\s]+)\)/g` needs
- * `](https://` — the first THREE runs — and the sweep tried `/](https` and
+ * `](https://` (the first THREE runs) and the property test tried `/](https` and
  * reported 1ms. The number of joins is quadratic in the run count, which for
  * a regular expression is small, so this is exhaustive rather than sampled.
  */
@@ -154,12 +154,12 @@ function stress(regex: RegExp, filler: string): number {
   return Number(process.hrtime.bigint() - started) / 1e6;
 }
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const patterns = collectPatterns(repoRoot);
 
-describe('sweep: no regular expression in src/ backtracks catastrophically', () => {
+describe('property: no regular expression in src/ backtracks catastrophically', () => {
   it('found patterns to test', () => {
-    // If the extractor silently stops working, this sweep would pass by
+    // If the extractor silently stops working, this property test would pass by
     // testing nothing at all — the exact failure mode it is here to prevent.
     assert.ok(patterns.length > 50, `only ${patterns.length} patterns found in src/`);
   });

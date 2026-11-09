@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import axe from 'axe-core';
 import { JSDOM } from 'jsdom';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { InvalidArgumentError } from '../../src/errors.js';
 import { configure, run, toAxePayload } from '../../src/adapters/axe.js';

@@ -8,7 +8,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'vitest';
 
 import { main } from '../../src/cli/main.js';
 import { RICH_HOME } from '../support/fixtures.js';

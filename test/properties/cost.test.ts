@@ -15,7 +15,7 @@
 
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { HtmlDocument } from '../../src/html/document.js';
 import { scan } from '../../src/index.js';
@@ -41,7 +41,7 @@ const CEILING_MS = 2_500;
  * historical broken code takes five to fifteen seconds: far enough apart to
  * fail unambiguously, close enough that a red suite still returns promptly.
  * Reintroducing a bug with the sizes set to "obviously catastrophic" ran past
- * ten minutes on one case, and a sweep nobody waits for is a sweep nobody runs.
+ * ten minutes on one case, and a property test nobody waits for is a property test nobody runs.
  */
 
 function timed(what: string, work: () => void): void {
@@ -80,13 +80,13 @@ const PATHOLOGICAL_PAGES: readonly { readonly what: string; readonly html: strin
   { what: '50k unclosed paragraphs', html: '<p>text'.repeat(50_000) },
 ];
 
-describe('sweep: the HTML parser stays cheap on hostile markup', () => {
+describe('property: the HTML parser stays cheap on hostile markup', () => {
   for (const { what, html } of PATHOLOGICAL_PAGES) {
     it(what, () => {
       // `parse` is eager — it tokenizes and builds the tree — so it has to be
       // INSIDE the ceiling. Calling it outside meant the first case here,
       // named for the historical tokenizer quadratic, could not fail: 38ms
-      // became 3,437ms and the sweep stayed green.
+      // became 3,437ms and the property test stayed green.
       timed(what, () => {
         const doc = HtmlDocument.parse(html);
         const read = [
@@ -134,7 +134,7 @@ const PATHOLOGICAL_DOMS: readonly { readonly what: string; readonly body: string
   },
 ];
 
-describe('sweep: scan() stays cheap on hostile DOMs', () => {
+describe('property: scan() stays cheap on hostile DOMs', () => {
   for (const { what, body } of PATHOLOGICAL_DOMS) {
     it(what, () => {
       const dom = new JSDOM(`<!doctype html><html lang="en"><body>${body}</body></html>`);
@@ -150,7 +150,7 @@ describe('sweep: scan() stays cheap on hostile DOMs', () => {
   }
 });
 
-describe('sweep: the inline-script stripper stays linear', () => {
+describe('property: the inline-script stripper stays linear', () => {
   const shapes: readonly { readonly what: string; readonly unit: string }[] = [
     {
       what: 'regex literals and divisions',

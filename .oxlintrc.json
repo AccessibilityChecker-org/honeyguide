@@ -8,7 +8,14 @@
     "builtin": true,
     "es2024": true
   },
-  "ignorePatterns": ["dist/**", "build/**", "node_modules/**", "docs/**", "validation/**"],
+  "ignorePatterns": [
+    "dist/**",
+    "build/**",
+    "coverage/**",
+    "node_modules/**",
+    "docs/**",
+    "validation/**"
+  ],
   // The base rules apply to the plain JavaScript examples, scripts and bin shim:
   // the recommended correctness rules only. They are read by users who copy a
   // snippet, not compiled into the package.
@@ -323,8 +330,8 @@
       }
     },
     {
-      // Tests name fixtures freely and run long table-driven bodies. node:test's
-      // describe and it return promises that the runner owns.
+      // Tests name fixtures freely and run long table-driven bodies. Test helpers
+      // may return promises that the test runner owns.
       "files": ["test/**/*.ts"],
       "rules": {
         "typescript/no-floating-promises": "off",

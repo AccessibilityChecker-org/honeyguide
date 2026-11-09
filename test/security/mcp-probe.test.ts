@@ -7,7 +7,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { allowedEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { EndpointCandidate } from '../../src/readiness/mcp-probe.js';

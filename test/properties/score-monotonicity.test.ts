@@ -16,7 +16,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { TIERS, checkReadiness } from '../../src/readiness/index.js';
 import type { ReadinessReport } from '../../src/readiness/types.js';
@@ -76,7 +76,7 @@ async function scanAt(routes: Routes, maxRequests: number): Promise<ReadinessRep
   }
 }
 
-describe('sweep: a partial scan never scores higher than a complete one', () => {
+describe('property: a partial scan never scores higher than a complete one', () => {
   for (const site of SITES) {
     it(site.what, async () => {
       const full = await scanAt(site.routes, 250);

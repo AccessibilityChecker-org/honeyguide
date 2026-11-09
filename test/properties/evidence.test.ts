@@ -13,7 +13,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { checkReadiness } from '../../src/readiness/index.js';
 import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
@@ -59,7 +59,7 @@ function loneHomepage(home: string): Routes {
  * This shape was missing, and its absence hid two defects at once: five checks
  * rendered the "no response received" sentinel as `HTTP 0`, and an origin the
  * circuit breaker abandoned was graded as a measured absence — a 37-check
- * report built from seven requests with `unmeasured: 0`. A sweep whose every
+ * report built from seven requests with `unmeasured: 0`. A property test whose every
  * site answers every request cannot see either.
  */
 /**
@@ -100,7 +100,7 @@ const SITES: readonly { readonly what: string; readonly report: () => Promise<Re
   [
     { what: 'a well-built store', report: async () => scanWith(GOOD_ROUTES) },
     {
-      // Every whole-scan sweep passed `uaProbes: false`, so the heaviest core
+      // Every whole-scan property test passed `uaProbes: false`, so the heaviest core
       // check -- weight 7, one clause of the readable floor -- was never
       // exercised end to end, and a defect that made it report "all AI agent
       // user-agents blocked" from probes that were never sent went unseen.
@@ -210,7 +210,7 @@ function assertUnmeasuredIsHonest(check: ReadinessCheck, site: string): void {
   );
 }
 
-describe('sweep: evidence strings are readable and honest', () => {
+describe('property: evidence strings are readable and honest', () => {
   for (const site of SITES) {
     it(site.what, async () => {
       const report = await site.report();

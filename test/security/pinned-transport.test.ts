@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import { after, before, describe, it } from 'node:test';
+import { afterAll, beforeAll, describe, it } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
 import { createPinnedFetch } from '../../src/net/pinned-fetch.js';
@@ -23,7 +23,7 @@ let server: Server;
 let origin = '';
 let pinned: PinnedFetch;
 
-before(async () => {
+beforeAll(async () => {
   server = createServer((request, response) => {
     switch (request.url) {
       case '/gzip': {
@@ -59,7 +59,7 @@ before(async () => {
   pinned = await createPinnedFetch({ policy: new UrlPolicy({ allowPrivateAddresses: true }) });
 });
 
-after(async () => {
+afterAll(async () => {
   await pinned.close();
   await new Promise<void>((resolve) => {
     server.close(() => {

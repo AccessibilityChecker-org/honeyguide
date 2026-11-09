@@ -66,7 +66,7 @@ quadratic raw-text scanning, offsets shifted by a Turkish `İ`, `</script/>` lef
 solved problem in a spec-complete parser, and each fix produced a regression the next review
 found. So `src/html/document.ts` now decides only what to READ out of the tree — which
 elements render text, which are chrome, what counts as the page's own copy — and
-`test/sweeps/browser-parity.test.ts` holds that reading to what a browser renders. The
+`test/properties/browser-parity.test.ts` holds that reading to what a browser renders. The
 same reasoning picks `robots-parser` for robots.txt, `dom-accessibility-api` for accessible
 names, `content-security-policy-parser` for CSP, and undici for the transport: none of them
 has dependencies of its own, and every one replaces a class of bug this project had.
@@ -162,9 +162,9 @@ is the whole point of the network layer.
 npm ci
 npm run check     # typecheck, lint, format check, tests
 npm run build     # tsc to dist/
-npm test          # compiles src + test to build/, then runs node:test
+npm test          # runs the TypeScript tests with Vitest
 ```
 
-Tests are TypeScript and compile against the real sources, so they exercise what ships.
+Tests are TypeScript and run against the real sources, so they exercise what ships.
 Lint enforces readability as well as correctness: identifiers of one character, functions
 past a complexity budget and several statements on a line are build failures.

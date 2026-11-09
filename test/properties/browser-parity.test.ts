@@ -24,7 +24,7 @@
 
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { HtmlDocument } from '../../src/html/document.js';
 
@@ -84,7 +84,7 @@ function squashed(text: string): string {
  * `body.textContent` includes `<script>` and `<style>` SOURCE, which
  * `HtmlDocument.text` deliberately excludes — that source is not page copy,
  * and a check measuring "content without JavaScript" must not count it. The
- * reference has to exclude the same things, or the sweep measures the gap
+ * reference has to exclude the same things, or the property test measures the gap
  * between two definitions instead of a defect.
  */
 function browserText(dom: JSDOM): string {
@@ -95,7 +95,7 @@ function browserText(dom: JSDOM): string {
   return clone.textContent ?? '';
 }
 
-describe('sweep: rendered text matches a browser parser on malformed markup', () => {
+describe('property: rendered text matches a browser parser on malformed markup', () => {
   for (const { what, html } of MALFORMED) {
     it(what, () => {
       const dom = new JSDOM(`<!doctype html><html><body>${html}</body></html>`);
