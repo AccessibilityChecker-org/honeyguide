@@ -74,4 +74,7 @@ jobs:
       # fallow-baseline.json lists the findings that exist today, so this job
       # fails only on a new finding. After you remove a finding, run
       # `npm run dead-code:baseline` and commit the smaller baseline.
+      # The baseline also stores a hash of tsconfig.json. When you change
+      # tsconfig.json, the job stops with "baseline analysis identity is
+      # incompatible". Run the same command and commit the result.
       - run: npm run dead-code

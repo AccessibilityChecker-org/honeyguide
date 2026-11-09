@@ -4,7 +4,8 @@
     "mode": "type-aware",
     "semantic_schema_version": 3,
     "capabilities": [
-      "symbol-use"
+      "symbol-use",
+      "api-surface"
     ],
     "project_config_hash": "sha256:e9e67a56cef1763ccf39cd51b487a367b23ec31a7586228cc91b5fd4bd7251a4",
     "backend_family": "typescript-go",
@@ -57,7 +58,29 @@
     "unused-type:src/readiness/mcp-probe.ts:QualityFinding",
     "unused-type:src/readiness/mcp-probe.ts:ResolvedReadinessOptions"
   ],
-  "private_type_leaks": [],
+  "private_type_leaks": [
+    "private-type-leak:src/adapters/axe.ts:AxeCheck:RuleOptions",
+    "private-type-leak:src/cli/main.ts:MainDependencies:OutputStream",
+    "private-type-leak:src/core/engine.ts:RuleResult:HoneyguideFindingMeta",
+    "private-type-leak:src/define-rule.ts:Rule:RuleMessages",
+    "private-type-leak:src/define-rule.ts:Rule:RuleOptions",
+    "private-type-leak:src/errors.ts:HoneyguideError:HoneyguideErrorOptions",
+    "private-type-leak:src/errors.ts:InvalidArgumentError:HoneyguideErrorOptions",
+    "private-type-leak:src/net/pinned-fetch.ts:PinnedFetch:FetchLike",
+    "private-type-leak:src/net/pinned-fetch.ts:PinnedFetchOptions:UrlPolicy",
+    "private-type-leak:src/readiness/context.ts:OriginContext:FixedPages",
+    "private-type-leak:src/readiness/emerging.ts:EMERGING_SIGNALS:EmergingDefinition",
+    "private-type-leak:src/readiness/index.ts:OriginScan:OriginContext",
+    "private-type-leak:src/readiness/types.ts:InteriorPage:HttpResponse",
+    "private-type-leak:src/readiness/types.ts:OriginProbes:HttpResponse",
+    "private-type-leak:src/readiness/types.ts:ResourceMap:HttpResponse",
+    "private-type-leak:src/readiness/types.ts:ScanContext:HttpClient",
+    "private-type-leak:src/readiness/types.ts:ScanContext:HttpResponse",
+    "private-type-leak:src/readiness/types.ts:ScanContext:ScanBudget",
+    "private-type-leak:src/readiness/types.ts:UaProbe:HttpResponse",
+    "private-type-leak:src/results.ts:EnrichedResults:EnrichedFinding",
+    "private-type-leak:src/results.ts:enrich:EnrichableResults"
+  ],
   "deprecated_exports_in_use": [],
   "unused_dependencies": [],
   "unused_dev_dependencies": [],

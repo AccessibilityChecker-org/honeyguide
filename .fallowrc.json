@@ -5,8 +5,5 @@
   "typeAware": {
     "enabled": true,
     "projects": ["tsconfig.json"]
-  },
-  "rules": {
-    "private-type-leak": "off"
   }
 }
