@@ -986,10 +986,9 @@ function buildCheck(
 /**
  * The parts of a check that only exist when there is work to do.
  *
- * `problem` asserts something about this site, so it is attached only on a
- * genuine problem, never on `na`. `guidance` is fix advice, so it also rides
- * only on open work: a check that did not apply or was not measured has
- * nothing for the user to fix. An unmeasured check is always `na`.
+ * `problem`, `remediation` and `guidance` all tell the user what to fix, so
+ * they ride only on `fail` and `partial`. A check that did not apply or was
+ * not measured has nothing to fix. An unmeasured check is always `na`.
  */
 function advice(
   definition: CheckDefinition,
@@ -997,13 +996,12 @@ function advice(
   guidance: GuidanceEntry | undefined,
 ): Partial<Pick<ReadinessCheck, 'problem' | 'remediation' | 'guidance'>> {
   const { status } = result;
-  if (status === 'pass') return {};
-  const openWork = status === 'fail' || status === 'partial';
-  const heading = openWork ? (result.problem ?? problemFor(status, guidance)) : undefined;
+  if (status !== 'fail' && status !== 'partial') return {};
+  const heading = result.problem ?? problemFor(status, guidance);
   return {
     ...(heading === undefined ? {} : { problem: heading }),
     remediation: definition.remediation,
-    ...(openWork && guidance !== undefined ? { guidance: fixSteps(guidance) } : {}),
+    ...(guidance === undefined ? {} : { guidance: fixSteps(guidance) }),
   };
 }
 

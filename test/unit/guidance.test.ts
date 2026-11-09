@@ -145,7 +145,6 @@ describe('guidance on a real report', () => {
       }
       if (check.status === 'na') {
         assert.equal(check.problem, undefined, `${check.id} is n/a and has no problem`);
-        assert.equal(check.guidance, undefined, `${check.id} is n/a and needs no fix guidance`);
       }
       if (check.status === 'fail' || check.status === 'partial') {
         assert.ok(check.problem, `${check.id} needs a problem sentence`);
@@ -162,6 +161,7 @@ describe('guidance on a real report', () => {
     assert.ok(skipped.length > 0, 'the fixture must contain at least one n/a check');
     for (const check of skipped) {
       assert.equal(check.guidance, undefined, `${check.id} is n/a and needs no fix guidance`);
+      assert.equal(check.remediation, undefined, `${check.id} is n/a and needs no fix`);
     }
   });
 
@@ -174,6 +174,7 @@ describe('guidance on a real report', () => {
     assert.ok(unmeasured.length > 0, 'a spent budget must leave checks unmeasured');
     for (const check of unmeasured) {
       assert.equal(check.guidance, undefined, `${check.id} was not measured and needs no guidance`);
+      assert.equal(check.remediation, undefined, `${check.id} was not measured and needs no fix`);
     }
   });
 });
