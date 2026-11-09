@@ -56,6 +56,9 @@ npm run lint:fix  # fix what the linter can fix
 npm run format    # apply oxfmt
 ```
 
+The package supports Node 18.18 and later. The formatter, oxfmt, does not support Node 18.
+Use Node 20.19 or later, or 22.12 or later, to run `npm run format` and `npm run check`.
+
 Tests are TypeScript and run against the real sources, so they exercise what ships.
 
 ## Adding a readiness check
