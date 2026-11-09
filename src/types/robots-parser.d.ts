@@ -5,8 +5,9 @@
  * module is CommonJS and assigns the function to `module.exports`, so at run
  * time the default import IS the function and `.default` does not exist. Under
  * `module: NodeNext` the correct declaration for that shape is `export =`,
- * which is what this file says; `paths` in tsconfig.json points the compiler
- * here instead of at the package's copy.
+ * which is what this file says. It is an ambient declaration: `include` in
+ * tsconfig.json loads it, and the compiler uses an ambient module before the
+ * package's own copy.
  */
 declare module 'robots-parser' {
   interface Robot {

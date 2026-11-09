@@ -95,6 +95,8 @@
     "test:watch": "node scripts/watch-tests.mjs",
     "build:browser": "node scripts/build-browser.mjs",
     "validate": "npm run build && node scripts/validate-against-agent.js",
+    "dead-code": "fallow dead-code --baseline fallow-baseline.json",
+    "dead-code:baseline": "fallow dead-code --save-baseline fallow-baseline.json",
     "scan:corpus": "npm run build && node scripts/scan-corpus.js",
     "prebuild": "node scripts/sync-version.mjs && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
   },
@@ -112,6 +114,7 @@
     "@types/node": "^22.10.2",
     "axe-core": "^4.10.0",
     "esbuild": "^0.28.2",
+    "fallow": "3.41.0",
     "jsdom": "^25.0.0",
     "oxlint": "^1.92.0",
     "oxlint-tsgolint": "^7.0.2005",

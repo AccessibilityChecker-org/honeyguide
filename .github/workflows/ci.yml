@@ -60,3 +60,18 @@ jobs:
             || (echo "::error::docs/ is out of date, run 'npm run docs' and commit." && exit 1)
       - name: The published package contains what it should, and nothing else
         run: node scripts/check-package.mjs
+
+  dead-code:
+    name: Unused code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # fallow-baseline.json lists the findings that exist today, so this job
+      # fails only on a new finding. After you remove a finding, run
+      # `npm run dead-code:baseline` and commit the smaller baseline.
+      - run: npm run dead-code
