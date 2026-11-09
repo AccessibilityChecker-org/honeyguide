@@ -38,6 +38,11 @@ export interface BudgetSnapshot {
   readonly exhausted: boolean;
 }
 
+/** The abort signal of one request. Disposal clears its timer and its listener. */
+export interface RequestSignal extends Disposable {
+  readonly signal: AbortSignal;
+}
+
 export class ScanBudget {
   private readonly deadlineMs: number;
   private readonly maxTotalBytes: number;
@@ -197,12 +202,8 @@ export class ScanBudget {
    */
   async race<T>(work: Promise<T>, label: string, limitMs = this.remainingMs): Promise<T> {
     const budgetedMs = Math.max(1, Math.min(limitMs, this.remainingMs));
-    const { signal, dispose } = this.signalForRequest(budgetedMs);
-    try {
-      return await Promise.race([work, this.rejectWhenAborted(signal, label, budgetedMs)]);
-    } finally {
-      dispose();
-    }
+    using request = this.signalForRequest(budgetedMs);
+    return await Promise.race([work, this.rejectWhenAborted(request.signal, label, budgetedMs)]);
   }
 
   private async rejectWhenAborted(
@@ -244,15 +245,18 @@ export class ScanBudget {
    *
    * `AbortSignal.any` would do this in one line but only exists from Node 20,
    * and Honeyguide supports 18.
+   *
+   * Bind the result with `using`. Disposal clears the timer and removes the
+   * listener from the caller's signal.
    */
-  signalForRequest(timeoutMs: number): { signal: AbortSignal; dispose: () => void } {
+  signalForRequest(timeoutMs: number): RequestSignal {
     const controller = new AbortController();
     const effective = this.timeoutFor(timeoutMs);
     // The timer is deliberately NOT unref'd. An unref'd timer does not hold the
     // event loop open, so if the request itself is not holding it either, Node
     // drains the loop and this timeout never fires: the promise waiting on it
-    // hangs forever. `dispose()` clears it in a finally block, so it cannot
-    // outlive the request either way.
+    // hangs forever. Disposal at the end of the `using` scope clears it, so it
+    // cannot outlive the request either way.
     const timer = setTimeout(() => {
       controller.abort(new DeadlineExceededError(`request exceeded ${effective}ms`));
     }, effective);
@@ -267,7 +271,7 @@ export class ScanBudget {
 
     return {
       signal: controller.signal,
-      dispose: (): void => {
+      [Symbol.dispose]: (): void => {
         clearTimeout(timer);
         this.signal?.removeEventListener('abort', onAbort);
       },

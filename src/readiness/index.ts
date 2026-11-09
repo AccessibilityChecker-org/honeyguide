@@ -1038,8 +1038,9 @@ async function runPageProbe(context: ScanContext): Promise<void> {
     // here by what is left of the scan deadline: without this a hung hook
     // outlived both the deadline and the caller's abort signal.
     const limitMs = Math.max(1, Math.min(context.budget.remainingMs, context.options.timeoutMs));
+    using request = context.budget.signalForRequest(limitMs);
     const probed = await context.budget.race(
-      hook(context.origin, { signal: context.budget.signalForRequest(limitMs).signal }),
+      hook(context.origin, { signal: request.signal }),
       'probePage hook',
       limitMs,
     );

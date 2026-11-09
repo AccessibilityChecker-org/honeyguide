@@ -8,6 +8,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'vitest';
 
@@ -234,6 +235,29 @@ describe('WebMCP: the runtime blind spot is stated, not hidden', () => {
       report.warnings.some((warning) => warning.includes('probePage')),
       'and the failure is reported rather than swallowed',
     );
+  });
+});
+
+describe('WebMCP: the browser hook leaves nothing running after the scan', () => {
+  const openTimers = (): number =>
+    process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length;
+
+  it('clears the timer and the abort listener of the hook signal', async () => {
+    const caller = new AbortController();
+    const before = openTimers();
+    await scanRoutes(
+      'https://site.example',
+      { '/': { headers: { 'content-type': 'text/html' }, chunks: [MINIMAL_HOME] } },
+      {
+        uaProbes: false,
+        signal: caller.signal,
+        probePage: async () => ({ tools: [] }),
+      },
+    );
+    // The timer kept the Node process open for up to the scan timeout after
+    // the report, and the listener stayed on the signal of the caller.
+    assert.equal(openTimers(), before, 'no timer outlives the scan');
+    assert.equal(getEventListeners(caller.signal, 'abort').length, 0, 'no listener outlives it');
   });
 });
 

@@ -344,7 +344,8 @@ export class HttpClient {
   }
 
   private async send(hop: Hop, options: RequestOptions): Promise<HttpResponse> {
-    const { signal, dispose } = this.options.budget.signalForRequest(this.options.requestTimeoutMs);
+    using request = this.options.budget.signalForRequest(this.options.requestTimeoutMs);
+    const { signal } = request;
     try {
       const response = await this.options.fetchImpl(hop.url, {
         method: hop.method,
@@ -412,8 +413,6 @@ export class HttpClient {
       };
     } catch (error) {
       return failed(hop.url, classifyThrow(error));
-    } finally {
-      dispose();
     }
   }
 
