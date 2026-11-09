@@ -123,7 +123,7 @@ export function noteDisabledProbes(context: ScanContext): void {
 }
 
 /** A fresh recorder. Behaviour rather than a flag, so a reader cannot narrow it away. */
-export function createResourceAccess(): ResourceAccess {
+function createResourceAccess(): ResourceAccess {
   let touchedUnfetched = false;
   return {
     reset(): void {
@@ -136,19 +136,6 @@ export function createResourceAccess(): ResourceAccess {
       return touchedUnfetched;
     },
   };
-}
-
-/**
- * Did this response come back because nothing was sent to the target?
- *
- * Delegated to `wasNeverSent`, which reads the single exported list of failure
- * kinds. This function used to name the kinds itself and, like the refusal
- * counter in the HTTP client, it forgot `circuit-open`: once the breaker
- * abandoned an origin, every remaining resource was graded as a measured
- * absence instead of being marked unmeasured.
- */
-function wasNeverFetched(response: HttpResponse): boolean {
-  return wasNeverSent(response.failure);
 }
 
 /**
@@ -165,7 +152,7 @@ function recordReadsOn<T extends Readonly<Record<keyof T, HttpResponse>>>(
 ): void {
   for (const key of Object.keys(responses) as (keyof T)[]) {
     const response = responses[key];
-    if (!wasNeverFetched(response)) continue;
+    if (!wasNeverSent(response.failure)) continue;
     Object.defineProperty(target, key, {
       enumerable: true,
       configurable: true,
@@ -299,7 +286,7 @@ export async function buildOriginContext(
       maxBytes: caps.html,
     }),
   ]);
-  const readable = sampled.filter((page) => !wasNeverFetched(page.response));
+  const readable = sampled.filter((page) => !wasNeverSent(page.response.failure));
 
   // Validation runs a JSON-schema validator over a stranger's document, so it
   // is bounded like a request is; a document that takes longer than one is
@@ -428,21 +415,6 @@ export function buildPageContext(
   return context;
 }
 
-/** The whole scan context for an origin's homepage: the origin half plus the page half. */
-export async function buildContext(
-  http: HttpClient,
-  origin: string,
-  options: ResolvedReadinessOptions,
-): Promise<ScanContext> {
-  const originContext = await buildOriginContext(http, origin, options);
-  return buildPageContext(
-    http,
-    originContext,
-    { url: origin, response: originContext.home },
-    options,
-  );
-}
-
 async function fetchWellKnownResources(
   http: HttpClient,
   origin: string,
@@ -460,7 +432,7 @@ async function fetchWellKnownResources(
   return Object.fromEntries(settled) as ResourceMap;
 }
 
-interface FixedPages {
+export interface FixedPages {
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
   readonly markdown: HttpResponse;
@@ -575,7 +547,7 @@ async function sampleInteriorPages(
  * Links are matched against the FINAL origin too: an apex that redirects to www
  * has links pointing at where it landed.
  */
-export function sampleInternalLinks(
+function sampleInternalLinks(
   document: HtmlDocument,
   origin: string,
   finalOrigin: string,

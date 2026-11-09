@@ -95,11 +95,6 @@ async function nodeResolver(): Promise<DnsResolver | null> {
   return cachedNodeResolver;
 }
 
-/** Reset the memoised resolver. Tests only. */
-export function resetResolverCache(): void {
-  cachedNodeResolver = undefined;
-}
-
 /** "an unspecified address", not "a unspecified address". */
 function article(word: string): string {
   return /^[aeiou]/i.test(word) ? 'an' : 'a';

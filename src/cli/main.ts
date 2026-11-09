@@ -62,7 +62,7 @@ const DEFAULT_TIMEOUT_MS = 12_000;
 /** Below this there is no point starting a request, so `--dom` is skipped. */
 const MIN_DOM_DEADLINE_MS = 500;
 
-interface OutputStream {
+export interface OutputStream {
   log(message: string): void;
   error(message: string): void;
 }
@@ -160,7 +160,7 @@ interface Renderer {
   readonly paint: (code: string, text: string) => string;
 }
 
-export interface DomSummary {
+interface DomSummary {
   readonly error?: string;
   readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
   readonly incomplete?: readonly { id: string; nodes: number }[];

@@ -296,7 +296,7 @@ export interface OpenApiSummary {
   readonly validationProblem: string | null;
 }
 
-/** Everything a check may read. Assembled once per scan by `buildContext`. */
+/** Everything a check may read. Assembled once per page by `buildPageContext`. */
 /**
  * Requests some checks make at check time that are facts about the ORIGIN:
  * whether llms.txt's links lead to readable pages, what an unknown API path

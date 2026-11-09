@@ -35,7 +35,7 @@ function fail(path: string, expected: string, value: unknown): never {
 // Assertions for public entry points
 // ---------------------------------------------------------------------------
 
-export function assertString(value: unknown, path: string): asserts value is string {
+function assertString(value: unknown, path: string): asserts value is string {
   if (typeof value !== 'string') fail(path, 'a string', value);
 }
 
@@ -85,7 +85,7 @@ export function assertFunction(value: unknown, path: string): asserts value is F
   if (typeof value !== 'function') fail(path, 'a function', value);
 }
 
-export function assertPlainObject(value: unknown, path: string): asserts value is JsonRecord {
+function assertPlainObject(value: unknown, path: string): asserts value is JsonRecord {
   if (!isRecord(value)) fail(path, 'an object', value);
 }
 
@@ -156,18 +156,13 @@ export function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** A record's property as a finite number, or `undefined`. */
-export function asNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
 /** A record's property as a record, or `undefined`. */
 export function asRecord(value: unknown): JsonRecord | undefined {
   return isRecord(value) ? value : undefined;
 }
 
 /** A record's property as an array, or an empty array. Never throws. */
-export function asArray(value: unknown): readonly unknown[] {
+function asArray(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 

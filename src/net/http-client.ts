@@ -31,7 +31,7 @@ import { UrlBlockedError } from '../errors.js';
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 /** Case-insensitive read-only view of response headers. */
-export class ResponseHeaders {
+class ResponseHeaders {
   private readonly entries: ReadonlyMap<string, string>;
 
   constructor(source: Iterable<readonly [string, string]> = []) {
@@ -69,24 +69,25 @@ export class ResponseHeaders {
   }
 }
 
+export type { ResponseHeaders };
+
 export type FailureKind = 'blocked' | 'network' | 'timeout' | 'budget' | 'aborted' | 'circuit-open';
 
 /**
  * The failure kinds that mean NOTHING WAS SENT, so the response says nothing
  * about the site.
  *
- * Declared here, next to the kinds themselves, and exported so every consumer
- * reads the same list. Two places independently decided which kinds count —
- * `noteRefusal` in this file and `wasNeverFetched` in the readiness context —
- * and both forgot `circuit-open`, so once the breaker opened every remaining
- * resource was graded as a measured absence: a 37-check report built from
- * seven requests, `unmeasured: 0`, no warning. A kind added to the union above
- * and not to one of these sets is a compile error now, not a silent gap.
+ * Declared here, next to the kinds themselves. Every consumer reads it through
+ * `wasNeverSent`. Two places once decided on their own which kinds count, and
+ * both forgot `circuit-open`. Once the breaker opened, every remaining resource
+ * was graded as a measured absence: a 37-check report built from seven
+ * requests, `unmeasured: 0`, no warning. A kind added to the union above and
+ * not to this record is a compile error now, not a silent gap.
  *
  * `network` and `timeout` are deliberately NOT here: the request was made and
  * the target really did fail to answer, which is a fact about the target.
  */
-export const UNSENT_FAILURE_KINDS = {
+const UNSENT_FAILURE_KINDS = {
   budget: true,
   aborted: true,
   'circuit-open': true,
@@ -559,7 +560,7 @@ function failed(
  * that may never end.
  */
 /** A claim on the scan's byte budget that can be grown while reading. */
-export interface ByteAllowance {
+interface ByteAllowance {
   /** Bytes claimed so far, and therefore safe to accept. */
   readonly granted: number;
   /** Claim another slice, up to the caller's own cap. Returns the new total. */
@@ -592,7 +593,7 @@ function growAllowance(allowance: ByteAllowance, needed: number, granted: number
   return current;
 }
 
-export async function readBodyCapped(
+async function readBodyCapped(
   response: Response,
   allowance: ByteAllowance,
   headers: ResponseHeaders,

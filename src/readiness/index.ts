@@ -90,7 +90,20 @@ import type {
 export type * from './types.js';
 export { GUIDANCE } from './guidance.js';
 export { EMERGING_CAP, EMERGING_SIGNALS } from './emerging.js';
+export type { EmergingDefinition } from './emerging.js';
 export { PROBE_USER_AGENTS, DEFAULT_USER_AGENT } from './context.js';
+export type { FixedPages, OriginContext } from './context.js';
+export type { BudgetSnapshot, ScanBudget, ScanBudgetOptions } from '../net/budget.js';
+export type {
+  FailureKind,
+  HttpClient,
+  HttpClientOptions,
+  HttpResponse,
+  RequestFailure,
+  RequestOptions,
+  ResponseHeaders,
+} from '../net/http-client.js';
+export type { UrlBlockedError } from '../errors.js';
 
 /** The full check registry. To add a check, add it to the matching category file. */
 export const CHECKS: readonly CheckDefinition[] = [

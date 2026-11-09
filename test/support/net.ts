@@ -26,7 +26,7 @@ function toBytes(chunk: string | Uint8Array): Uint8Array {
   return typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
 }
 
-export function stubResponse(spec: StubResponseSpec, url: string): Response {
+function stubResponse(spec: StubResponseSpec, url: string): Response {
   const chunks = (spec.chunks ?? []).map(toBytes);
   let index = 0;
   const stream = new ReadableStream<Uint8Array>({

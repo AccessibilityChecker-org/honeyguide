@@ -4,15 +4,8 @@
  * Core-bucket weights across all check files sum to 75, which a test enforces.
  */
 
-import { wasNeverSent } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import {
-  AI_BOTS,
-  describeStatus,
-  isChallengePage,
-  isRootDisallowed,
-  parseRobots,
-} from '../support.js';
+import { AI_BOTS, describeStatus, isChallengePage, parseRobots } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
@@ -167,18 +160,6 @@ function agentUaReachability(context: ScanContext): CheckResult {
     };
   }
 
-  // A probe that was never sent says nothing about the site. The recording
-  // getters that guard the other fan-out groups were never applied to
-  // `uaProbes`, and the refusals happen during `buildContext`, before
-  // `runOneCheck` can compare its counter — so a spent request budget or an
-  // abandoned origin produced "all AI agent user-agents blocked", weight 7,
-  // with a remediation blaming the operator's WAF.
-  const unsent = probes.filter((probe) => wasNeverSent(probe.response.failure));
-  if (unsent.length > 0) {
-    const names = unsent.map((probe) => probe.name).join(', ');
-    return { status: 'na', evidence: `not measured: no request was sent as ${names}` };
-  }
-
   // A probe that never received an HTTP response cannot support a claim about
   // what the server did with it. The check used to fold these into `blocked`,
   // so a transport failure produced "all AI agent user-agents blocked" with a
@@ -235,7 +216,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
     };
   }
   const groups = parseRobots(robots.body, context.origin);
-  const blocked = AI_BOTS.filter((bot) => isRootDisallowed(groups, bot));
+  const blocked = AI_BOTS.filter((bot) => groups.isRootDisallowed(bot));
   if (blocked.length === 0) {
     return {
       status: 'pass',
@@ -243,7 +224,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
     };
   }
   const listed = blocked.slice(0, 6).join(', ');
-  if (blocked.length >= AI_BOTS.length * 0.75 || isRootDisallowed(groups, '*')) {
+  if (blocked.length >= AI_BOTS.length * 0.75 || groups.isRootDisallowed('*')) {
     return {
       status: 'fail',
       evidence: `blocks ${blocked.length}/${AI_BOTS.length} AI agents from /: ${listed}…`,

@@ -17,7 +17,7 @@ import { rules as allRules } from '../registry.js';
 import type { AgentImpact, AxeImpact } from '../severity.js';
 import { assertKnownKeys, assertStringArray, isRecord, optionsObject } from '../validate.js';
 
-export type ResultKind = 'pass' | 'fail' | 'incomplete';
+type ResultKind = 'pass' | 'fail' | 'incomplete';
 
 export interface NodeResult {
   /** A short, human-readable CSS path to the offending node. */

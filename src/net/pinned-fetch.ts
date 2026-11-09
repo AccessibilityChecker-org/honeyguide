@@ -59,7 +59,23 @@ async function loadUndici(): Promise<UndiciModule> {
 
 import { UnsupportedEnvironmentError } from '../errors.js';
 import type { FetchLike } from './http-client.js';
-import type { UrlPolicy } from './url-policy.js';
+import type {
+  AllowedDestination,
+  DnsResolver,
+  ResolvedAddress,
+  UrlPolicy,
+  UrlPolicyOptions,
+} from './url-policy.js';
+
+export type { AddressClass } from './ip.js';
+export type {
+  AllowedDestination,
+  DnsResolver,
+  FetchLike,
+  ResolvedAddress,
+  UrlPolicy,
+  UrlPolicyOptions,
+};
 
 export interface PinnedFetchOptions {
   /** The policy whose approved addresses this fetch is allowed to reach. */
