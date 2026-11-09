@@ -18,6 +18,8 @@ export interface StubResponseSpec {
   readonly infinite?: boolean;
   /** Throw instead of answering, simulating a transport failure. */
   readonly throws?: Error;
+  /** Error the body stream after the chunks, simulating a connection reset mid-body. */
+  readonly bodyError?: Error;
 }
 
 const encoder = new TextEncoder();
@@ -37,8 +39,9 @@ export function stubResponse(spec: StubResponseSpec, url: string): Response {
       }
       const next = chunks[index];
       index += 1;
-      if (next === undefined) controller.close();
-      else controller.enqueue(next);
+      if (next !== undefined) controller.enqueue(next);
+      else if (spec.bodyError === undefined) controller.close();
+      else controller.error(spec.bodyError);
     },
   });
   const status = spec.status ?? 200;

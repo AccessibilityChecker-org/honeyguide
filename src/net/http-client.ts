@@ -611,7 +611,9 @@ export async function readBodyCapped(
   if (stream === null) {
     // A fetch stand-in without a stream. Read it, then enforce the cap on the
     // decoded result: the best that can be done once buffering already happened.
-    const whole = await response.text().catch(() => '');
+    // A failed read throws to the caller, which reports a network failure. An
+    // empty body here read as a real, empty page with status 200.
+    const whole = await response.text();
     const bytes = byteLengthOf(whole);
     // Grow the claim to cover what arrived, exactly as the streaming path
     // does. Without this, the first 64 KiB slice was the whole allowance here,
@@ -650,11 +652,11 @@ export async function readBodyCapped(
     parts.push(decoder.decode());
     return { text: parts.join(''), bytes, truncated: false };
   } catch (error) {
-    // Stop the transfer rather than leaving it open behind us.
+    // Stop the transfer rather than leaving it open behind us. The error goes
+    // to the caller: a body cut short by a reset is not the page the site
+    // serves, and `truncated` means the cap, not a broken connection.
     await reader.cancel().catch(() => undefined);
-    if (isAbort(error)) throw error;
-    // A stream that errors mid-read still yields whatever arrived.
-    return { text: parts.join(''), bytes, truncated: true };
+    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -701,13 +703,6 @@ async function cancelBody(response: Response): Promise<void> {
   } catch {
     // Nothing useful to do if the body will not cancel.
   }
-}
-
-function isAbort(error: unknown): boolean {
-  if (isHoneyguideError(error)) {
-    return error.code === 'ABORTED' || error.code === 'DEADLINE_EXCEEDED';
-  }
-  return error instanceof Error && error.name === 'AbortError';
 }
 
 function decoderFor(headers: ResponseHeaders): TextDecoder {
