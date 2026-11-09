@@ -4,7 +4,7 @@
  * Core-bucket weights across all check files sum to 75, which a test enforces.
  */
 
-import { wasNeverSent } from '../../net/http-client.js';
+import { carriesNoEvidence } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import {
   AI_BOTS,
@@ -173,10 +173,11 @@ function agentUaReachability(context: ScanContext): CheckResult {
   // `runOneCheck` can compare its counter — so a spent request budget or an
   // abandoned origin produced "all AI agent user-agents blocked", weight 7,
   // with a remediation blaming the operator's WAF.
-  const unsent = probes.filter((probe) => wasNeverSent(probe.response.failure));
+  const unsent = probes.filter((probe) => carriesNoEvidence(probe.response.failure));
   if (unsent.length > 0) {
     const names = unsent.map((probe) => probe.name).join(', ');
-    return { status: 'na', evidence: `not measured: no request was sent as ${names}` };
+    const reason = unsent[0]?.response.failure?.message ?? 'no request was sent';
+    return { status: 'na', evidence: `not measured for ${names}: ${reason}` };
   }
 
   // A probe that never received an HTTP response cannot support a claim about

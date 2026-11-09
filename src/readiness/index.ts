@@ -668,7 +668,7 @@ async function originPhase(
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
-  if (context.home.status === 0) return context;
+  if (context.home.failure !== null) return context;
   const homepage = buildPageContext(
     http,
     context,
@@ -730,6 +730,7 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
 
   noteExhaustedBudget(context);
   noteRefusedRequests(context);
+  noteRateLimitedRequests(context);
   noteDisabledProbes(context);
   assertSomethingMeasured(context, checks);
   assertEnoughMeasured(context, checks);
@@ -854,12 +855,12 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
  * can tell "your scanner would not go there" apart from "that site is down".
  */
 function assertReachable(context: ScanContext, pageUrl = context.origin): void {
-  if (context.home.status !== 0) return;
+  if (context.home.failure === null) return;
   assertResponseReachable(context.home, pageUrl);
 }
 
 function assertOriginReachable(context: OriginContext): void {
-  if (context.home.status !== 0) return;
+  if (context.home.failure === null) return;
   assertResponseReachable(context.home, context.origin);
 }
 
@@ -884,6 +885,12 @@ function assertResponseReachable(home: HttpResponse, target: string): void {
     // A refusal is not a broken site, so it must not read like one.
     throw new UrlBlockedError(failure.reason ?? 'refused', `will not scan ${target}: ${reason}`, {
       details: { origin: target },
+    });
+  }
+  if (failure?.kind === 'rate-limited') {
+    // The site answered, so "check the domain" is the wrong advice.
+    throw new TargetUnreachableError(`could not scan ${target}: ${reason}. Scan again later.`, {
+      details: { origin: target, kind: failure.kind },
     });
   }
   const message = `could not reach ${target} (${reason}): check the domain and try again`;
@@ -954,7 +961,10 @@ async function runOneCheck(
   }
 
   if (context.access.touched() || context.budget.refusals > refusalsBefore) {
-    const reason = context.budget.exhaustionReason ?? 'a request this check needed was not sent';
+    const reason =
+      context.budget.exhaustionReason ??
+      context.access.reason() ??
+      'a request this check needed was not sent';
     return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
   }
   return buildCheck(definition, result, false);
@@ -1114,6 +1124,19 @@ function noteRefusedRequests(context: ScanContext): void {
   context.warnings.push(
     `${context.budget.refusals} request(s) were not sent (an unreachable origin, ` +
       'or a destination the URL policy refused): the checks that needed them are unmeasured',
+  );
+}
+
+/**
+ * A site that answered HTTP 429 left checks unmeasured, and the report has to
+ * say why. Without this the reader sees `na` and no cause.
+ */
+function noteRateLimitedRequests(context: ScanContext): void {
+  const count = context.http.rateLimited;
+  if (count === 0) return;
+  context.warnings.push(
+    `${count} request(s) were rate limited (HTTP 429) and got no answer within the retry ` +
+      'policy: the checks that needed them are unmeasured',
   );
 }
 

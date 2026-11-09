@@ -34,6 +34,15 @@ carries its own format version, and any calibration change is listed here.
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
 
+### Fixed
+
+- A site that answers HTTP 429 no longer reads as a site without the resource. The HTTP
+  client retries a 429 once, after the `Retry-After` time when that time is at most 5 s
+  and inside the scan deadline. When the retry also gets 429, or the wait is too long,
+  the checks that need the response are `unmeasured`, and the report adds a "rate
+  limited" warning. A homepage that stays rate
+  limited stops the scan with `TARGET_UNREACHABLE`.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this

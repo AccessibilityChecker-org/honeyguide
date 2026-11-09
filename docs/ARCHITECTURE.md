@@ -108,11 +108,14 @@ So every outbound request goes through `HttpClient`, which:
   buffering first and measuring afterwards
 - draws on a shared `ScanBudget` for deadline, total bytes and total requests
 - retries only genuinely transient failures, with capped jittered backoff
+- retries an HTTP 429 once, after its `Retry-After` time when that time is at most 5 s
+  and inside the scan deadline; a second 429 becomes a `rate-limited` failure
 - gives up on an origin that keeps failing, instead of hammering it
 
 Failures are values, not exceptions: a check needs to say "the homepage answered 503"
 without a try/catch around every call. `HttpResponse.failure` is non-null when no usable
-HTTP response was obtained, and `status` is 0.
+HTTP response was obtained, and `status` is 0. The one exception is `rate-limited`: it
+keeps the 429 status, and the checks that read it are reported unmeasured.
 
 The limits of this design, in particular DNS rebinding between validation and connection,
 are written down in [SECURITY.md](../SECURITY.md) rather than left to be discovered.

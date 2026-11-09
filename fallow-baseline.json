@@ -20,7 +20,6 @@
     "unused-export:src/dom-utils.ts:hasInteractiveRole",
     "unused-export:src/dom-utils.ts:isNativelyInteractive",
     "unused-export:src/net/http-client.ts:ResponseHeaders",
-    "unused-export:src/net/http-client.ts:UNSENT_FAILURE_KINDS",
     "unused-export:src/net/http-client.ts:readBodyCapped",
     "unused-export:src/net/ip.ts:PUBLIC_ADDRESS",
     "unused-export:src/net/ip.ts:classifyAddress",

@@ -195,10 +195,12 @@ export interface McpReport {
 export interface ResourceAccess {
   /** Forget any read recorded so far. Called before each check runs. */
   reset(): void;
-  /** Record that an unfetched response was read. */
-  note(): void;
+  /** Record that an unfetched response was read, with the failure message that left it so. */
+  note(reason?: string): void;
   /** Has an unfetched response been read since the last `reset`? */
   touched(): boolean;
+  /** The failure message of the first unfetched response read since the last `reset`. */
+  reason(): string | null;
 }
 
 export interface ScanCoverage {

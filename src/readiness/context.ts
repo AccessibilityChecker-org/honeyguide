@@ -14,7 +14,7 @@
 import { errorMessage } from '../errors.js';
 import { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
-import { wasNeverSent } from '../net/http-client.js';
+import { carriesNoEvidence } from '../net/http-client.js';
 import {
   RESOURCE_PATHS,
   type InteriorPage,
@@ -125,15 +125,21 @@ export function noteDisabledProbes(context: ScanContext): void {
 /** A fresh recorder. Behaviour rather than a flag, so a reader cannot narrow it away. */
 export function createResourceAccess(): ResourceAccess {
   let touchedUnfetched = false;
+  let firstReason: string | null = null;
   return {
     reset(): void {
       touchedUnfetched = false;
+      firstReason = null;
     },
-    note(): void {
+    note(reason?: string): void {
       touchedUnfetched = true;
+      firstReason ??= reason ?? null;
     },
     touched(): boolean {
       return touchedUnfetched;
+    },
+    reason(): string | null {
+      return firstReason;
     },
   };
 }
@@ -141,14 +147,14 @@ export function createResourceAccess(): ResourceAccess {
 /**
  * Did this response come back because nothing was sent to the target?
  *
- * Delegated to `wasNeverSent`, which reads the single exported list of failure
+ * Delegated to `carriesNoEvidence`, which reads the single exported list of failure
  * kinds. This function used to name the kinds itself and, like the refusal
  * counter in the HTTP client, it forgot `circuit-open`: once the breaker
  * abandoned an origin, every remaining resource was graded as a measured
  * absence instead of being marked unmeasured.
  */
 function wasNeverFetched(response: HttpResponse): boolean {
-  return wasNeverSent(response.failure);
+  return carriesNoEvidence(response.failure);
 }
 
 /**
@@ -170,7 +176,7 @@ function recordReadsOn<T extends Readonly<Record<keyof T, HttpResponse>>>(
       enumerable: true,
       configurable: true,
       get: (): HttpResponse => {
-        access.note();
+        access.note(response.failure?.message);
         return response;
       },
     });
@@ -202,23 +208,24 @@ function recordGroupReads(
   const { sampled, readable, uaProbes } = groups;
 
   if (readable.length < sampled.length) {
+    const starvedPage = sampled.find((page) => carriesNoEvidence(page.response.failure));
     Object.defineProperty(context, 'interiorPages', {
       enumerable: true,
       configurable: true,
       get: (): readonly InteriorPage[] => {
-        access.note();
+        access.note(starvedPage?.response.failure?.message);
         return readable;
       },
     });
   }
 
-  const starvedProbe = uaProbes?.some((probe) => wasNeverSent(probe.response.failure)) ?? false;
-  if (starvedProbe) {
+  const starvedProbe = uaProbes?.find((probe) => carriesNoEvidence(probe.response.failure));
+  if (starvedProbe !== undefined) {
     Object.defineProperty(context, 'uaProbes', {
       enumerable: true,
       configurable: true,
       get: (): readonly UaProbe[] | null => {
-        access.note();
+        access.note(starvedProbe.response.failure?.message);
         return uaProbes;
       },
     });
@@ -271,10 +278,10 @@ export async function buildOriginContext(
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
 
-  // Stop here when the front door did not answer at all. Everything below is a
-  // fan-out of some forty requests whose results a caller will never see,
-  // because the scan is about to be rejected as unreachable.
-  if (home.status === 0) return unreachableOrigin(origin, home, warnings);
+  // Stop here when the front door did not answer at all, or stayed rate
+  // limited. Everything below is a fan-out of some forty requests whose results
+  // a caller will never see, because the scan is about to be rejected.
+  if (home.failure !== null) return unreachableOrigin(origin, home, warnings);
 
   const finalOrigin = originOf(home.url) ?? origin;
   const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');

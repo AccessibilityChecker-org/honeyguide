@@ -32,6 +32,7 @@ function harness(
     circuitBreakerThreshold?: number;
     now?: () => number;
     signal?: AbortSignal;
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   } = {},
 ): Harness {
   const budget = new ScanBudget({
@@ -51,7 +52,8 @@ function harness(
     maxRetries: overrides.maxRetries ?? 1,
     circuitBreakerThreshold: overrides.circuitBreakerThreshold ?? 5,
     random: () => 0,
-    sleep: async () => undefined,
+    sleep: overrides.sleep ?? (async () => undefined),
+    ...(overrides.now === undefined ? {} : { now: overrides.now }),
   });
   return { client, budget, requests: stub.requests };
 }
@@ -330,5 +332,148 @@ describe('HTTP client: deadlines, retries and breakers', () => {
     const response = await client.get('https://example.com/');
     assert.equal(response.failure?.kind, 'aborted');
     assert.equal(requests.length, 0);
+  });
+});
+
+describe('HTTP client: HTTP 429 rate limiting', () => {
+  function counting(route: (call: number) => StubResponseSpec): {
+    route: () => StubResponseSpec;
+    calls: () => number;
+  } {
+    let calls = 0;
+    return {
+      route: () => {
+        calls += 1;
+        return route(calls);
+      },
+      calls: () => calls,
+    };
+  }
+
+  it('retries a 429 once after its Retry-After time and returns the real answer', async () => {
+    const waits: number[] = [];
+    const server = counting((call) =>
+      call === 1
+        ? { status: 429, headers: { 'retry-after': '2' } }
+        : { status: 200, chunks: ['# llms.txt'] },
+    );
+    const { client } = harness(server.route, {
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/llms.txt');
+    assert.equal(response.status, 200);
+    assert.equal(response.body, '# llms.txt');
+    assert.equal(response.failure, null);
+    assert.equal(server.calls(), 2);
+    assert.deepEqual(waits, [2_000]);
+  });
+
+  it('reads a Retry-After HTTP date', async () => {
+    const clock = new FakeClock();
+    const waits: number[] = [];
+    const retryAt = new Date(clock.now() + 3_000).toUTCString();
+    const server = counting((call) =>
+      call === 1
+        ? { status: 429, headers: { 'retry-after': retryAt } }
+        : { status: 200, chunks: ['ok'] },
+    );
+    const { client } = harness(server.route, {
+      now: clock.now,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 200);
+    assert.equal(waits.length, 1);
+    assert.ok(waits[0] !== undefined && waits[0] > 2_000 && waits[0] <= 3_000, String(waits[0]));
+  });
+
+  it('marks a second 429 as a rate-limited failure and keeps the status', async () => {
+    const server = counting(() => ({ status: 429, chunks: ['slow down'] }));
+    const { client } = harness(server.route);
+    const response = await client.get('https://example.com/llms.txt');
+    assert.equal(response.status, 429);
+    assert.equal(response.ok, false);
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 2, 'one attempt plus one retry');
+    assert.equal(client.rateLimited, 1);
+  });
+
+  it('retries a 429 only once, even when more retries are allowed', async () => {
+    const server = counting(() => ({ status: 429 }));
+    const { client } = harness(server.route, { maxRetries: 3 });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 2);
+  });
+
+  it('does not wait for a Retry-After longer than the cap', async () => {
+    const waits: number[] = [];
+    const server = counting(() => ({ status: 429, headers: { 'retry-after': '3600' } }));
+    const { client } = harness(server.route, {
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 1, 'no retry when the wait is too long');
+    assert.deepEqual(waits, []);
+  });
+
+  it('does not wait for a Retry-After past the scan deadline', async () => {
+    const clock = new FakeClock();
+    const waits: number[] = [];
+    const server = counting(() => {
+      clock.advance(9_000);
+      return { status: 429, headers: { 'retry-after': '2' } };
+    });
+    const { client } = harness(server.route, {
+      deadlineMs: 10_000,
+      now: clock.now,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 1);
+    assert.deepEqual(waits, []);
+  });
+
+  it('retries a 429 without Retry-After after the normal backoff', async () => {
+    const server = counting((call) =>
+      call === 1 ? { status: 429 } : { status: 200, chunks: ['ok'] },
+    );
+    const { client } = harness(server.route);
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 200);
+    assert.equal(server.calls(), 2);
+  });
+
+  it('does not retry a 429 for a request that asks for no retry', async () => {
+    const server = counting(() => ({ status: 429 }));
+    const { client } = harness(server.route);
+    const response = await client.get('https://example.com/', { noRetry: true });
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 1);
+  });
+
+  it('stops the Retry-After wait when the caller aborts', async () => {
+    const controller = new AbortController();
+    const server = counting(() => ({ status: 429, headers: { 'retry-after': '2' } }));
+    const { client } = harness(server.route, {
+      signal: controller.signal,
+      sleep: async (_ms, signal) => {
+        controller.abort();
+        assert.equal(signal?.aborted, true, 'the wait receives the scan signal');
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(server.calls(), 1, 'nothing is sent after the abort');
+    assert.equal(response.failure?.kind, 'aborted');
   });
 });

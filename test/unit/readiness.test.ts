@@ -16,6 +16,7 @@ import {
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
+import type { StubResponseSpec } from '../support/net.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
@@ -1049,5 +1050,57 @@ describe('readiness: trust pages that are nothing but navigation', () => {
     const report = await scanRoutes('https://chrome.example', routes, { uaProbes: false });
     const trust = report.checks.find((check) => check.id === 'trust-pages');
     assert.notEqual(trust?.status, 'pass', trust?.evidence);
+  });
+});
+
+describe('readiness: a site that answers HTTP 429', () => {
+  const llms = GOOD_ROUTES['/llms.txt'] as StubResponseSpec;
+
+  it('marks llms.txt unmeasured, with a rate-limit warning, when the retry also gets 429', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/llms.txt': { status: 429, headers: { 'retry-after': '0' } } },
+      { uaProbes: false },
+    );
+    const checks = checksById(report);
+    assert.equal(checks['llms-txt']?.status, 'na', checks['llms-txt']?.evidence);
+    assert.equal(checks['llms-txt']?.unmeasured, true);
+    assert.match(checks['llms-txt']?.evidence ?? '', /rate limited/);
+    assert.ok(
+      report.warnings.some((warning) => warning.includes('rate limited')),
+      report.warnings.join('\n'),
+    );
+  });
+
+  it('gives the real llms.txt result after a short Retry-After', async () => {
+    let calls = 0;
+    const report = await scanRoutes(
+      'https://busy.example',
+      {
+        ...GOOD_ROUTES,
+        '/llms.txt': () => {
+          calls += 1;
+          return calls === 1 ? { status: 429, headers: { 'retry-after': '1' } } : llms;
+        },
+      },
+      { uaProbes: false },
+    );
+    const checks = checksById(report);
+    assert.equal(calls, 2);
+    assert.equal(checks['llms-txt']?.status, 'pass', checks['llms-txt']?.evidence);
+    assert.equal(checks['llms-txt']?.unmeasured, undefined);
+    assert.ok(!report.warnings.some((warning) => warning.includes('rate limited')));
+  });
+
+  it('refuses a scan whose homepage stays rate limited', async () => {
+    await assert.rejects(
+      scanRoutes(
+        'https://busy.example',
+        { ...GOOD_ROUTES, '/': { status: 429, headers: { 'retry-after': '0' } } },
+        { uaProbes: false },
+      ),
+      (error: Error) =>
+        error.name === 'TargetUnreachableError' && error.message.includes('rate limited'),
+    );
   });
 });

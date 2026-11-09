@@ -22,7 +22,7 @@ import {
   scopesFromDiscovery,
   storefrontMcp,
 } from '../support.js';
-import { wasNeverSent } from '../../net/http-client.js';
+import { carriesNoEvidence } from '../../net/http-client.js';
 
 /**
  * The fields that make each well-known document usable.
@@ -168,7 +168,7 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
     },
   );
   const response = await probes.apiError;
-  if (wasNeverSent(response.failure)) context.access.note();
+  if (carriesNoEvidence(response.failure)) context.access.note(response.failure?.message);
 
   if (response.status === 0) {
     const reason = response.failure?.message ?? 'network error';
