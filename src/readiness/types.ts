@@ -310,7 +310,7 @@ export interface OpenApiSummary {
 export interface OriginProbes {
   readonly links: Map<string, Promise<HttpResponse>>;
   apiError: Promise<HttpResponse> | null;
-  jsonRpc: Promise<boolean> | null;
+  jsonRpc: Promise<HttpResponse> | null;
 }
 
 export interface ScanContext {

@@ -551,7 +551,7 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
         bytesRead: snapshot.bytesRead,
         elapsedMs: http.budget.elapsedMs,
       },
-      warnings: [...context.warnings],
+      warnings: [...context.warnings, ...rateLimitWarnings(context.rateLimited)],
       context,
       resolved: validated.resolved,
     };
@@ -669,10 +669,22 @@ async function originPhase(
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
   if (context.home.failure !== null) return context;
+  const rateLimitedBefore = http.rateLimited;
+  await probeOrigin(http, context, resolved);
+  context.rateLimited += http.rateLimited - rateLimitedBefore;
+  return context;
+}
+
+/** The origin-level requests that checks and the MCP probe make after the fan-out. */
+async function probeOrigin(
+  http: HttpClient,
+  context: OriginContext,
+  resolved: ResolvedReadinessOptions,
+): Promise<void> {
   const homepage = buildPageContext(
     http,
     context,
-    { url: origin, response: context.home },
+    { url: context.origin, response: context.home },
     resolved,
   );
 
@@ -693,7 +705,7 @@ async function originPhase(
     }),
   );
 
-  if (!resolved.probe) return context;
+  if (!resolved.probe) return;
   // The MCP suite is score-neutral except for the single mcp-quality emerging
   // signal, so a scan scores the same with and without --probe.
   try {
@@ -701,7 +713,6 @@ async function originPhase(
   } catch (error) {
     context.warnings.push(`the MCP probe did not complete: ${errorMessage(error)}`);
   }
-  return context;
 }
 
 /** Checks whose check-time requests are origin facts. See `originPhase`. */
@@ -719,6 +730,9 @@ interface PageScan {
 async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessReport> {
   const { originContext, pageUrl, resolved, originRequests } = scan;
   const isHomepage = pageUrl === originContext.origin;
+  // `checkReadiness` runs both phases on this client, so its counter already
+  // holds the origin's 429s. Count only what this page scan adds.
+  const rateLimitedBefore = http.rateLimited;
   const response = isHomepage
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
@@ -730,7 +744,9 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
 
   noteExhaustedBudget(context);
   noteRefusedRequests(context);
-  noteRateLimitedRequests(context);
+  context.warnings.push(
+    ...rateLimitWarnings(originContext.rateLimited + http.rateLimited - rateLimitedBefore),
+  );
   noteDisabledProbes(context);
   assertSomethingMeasured(context, checks);
   assertEnoughMeasured(context, checks);
@@ -1131,13 +1147,12 @@ function noteRefusedRequests(context: ScanContext): void {
  * A site that answered HTTP 429 left checks unmeasured, and the report has to
  * say why. Without this the reader sees `na` and no cause.
  */
-function noteRateLimitedRequests(context: ScanContext): void {
-  const count = context.http.rateLimited;
-  if (count === 0) return;
-  context.warnings.push(
+function rateLimitWarnings(count: number): string[] {
+  if (count === 0) return [];
+  return [
     `${count} request(s) were rate limited (HTTP 429) and got no answer within the retry ` +
       'policy: the checks that needed them are unmeasured',
-  );
+  ];
 }
 
 function creditFor(check: ReadinessCheck): number {

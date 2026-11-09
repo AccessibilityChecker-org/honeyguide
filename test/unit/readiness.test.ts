@@ -6,7 +6,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { CHECKS, CORE_POINTS, checkReadiness } from '../../src/readiness/index.js';
+import {
+  CHECKS,
+  CORE_POINTS,
+  checkReadiness,
+  scanOrigin,
+  scanPage,
+} from '../../src/readiness/index.js';
 import {
   hasApiSurface,
   isChallengePage,
@@ -19,6 +25,7 @@ import type { ScanContext } from '../../src/readiness/types.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
+import type { Routes } from '../support/readiness.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
 
 describe('readiness: a well-built store', () => {
@@ -1102,5 +1109,89 @@ describe('readiness: a site that answers HTTP 429', () => {
       (error: Error) =>
         error.name === 'TargetUnreachableError' && error.message.includes('rate limited'),
     );
+  });
+});
+
+describe('readiness: HTTP 429 across the split API and the probes', () => {
+  const busy = { status: 429, headers: { 'retry-after': '0' } } as const;
+  const AI_AGENTS = /ClaudeBot|GPTBot|PerplexityBot/i;
+
+  /** A fetch that answers HTTP 429 to the AI user agents and serves the routes to all else. */
+  function throttleAiAgents(routes: Routes): typeof fetch {
+    const { fetch: routed } = routedFetch(routes);
+    return (async (url: string, init: RequestInit) => {
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      if (AI_AGENTS.test(headers['user-agent'] ?? '')) {
+        return new Response('Too many', { status: 429, headers: { 'retry-after': '0' } });
+      }
+      return routed(url, init);
+    }) as unknown as typeof fetch;
+  }
+
+  const isRateLimitWarning = (warning: string): boolean => warning.includes('rate limited');
+
+  it('keeps the rate-limit warning when scanOrigin and scanPage use separate clients', async () => {
+    const routes = { ...GOOD_ROUTES, '/llms.txt': busy };
+    const options = { resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://busy.example', {
+      ...options,
+      fetch: routedFetch(routes).fetch,
+    });
+    const report = await scanPage('https://busy.example/', origin, {
+      ...options,
+      fetch: routedFetch(routes).fetch,
+    });
+    assert.equal(origin.warnings.filter(isRateLimitWarning).length, 1, origin.warnings.join('\n'));
+    assert.equal(report.warnings.filter(isRateLimitWarning).length, 1, report.warnings.join('\n'));
+    assert.equal(checksById(report)['llms-txt']?.unmeasured, true);
+  });
+
+  it('gives one rate-limit warning when checkReadiness runs both phases on one client', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/llms.txt': busy },
+      { uaProbes: false },
+    );
+    const warnings = report.warnings.filter(isRateLimitWarning);
+    assert.equal(warnings.length, 1, report.warnings.join('\n'));
+    assert.match(warnings[0] ?? '', /^1 request/);
+  });
+
+  it('grades a 429 that only the AI user agents get as a block', async () => {
+    const report = await scanWithFetch(
+      'https://waf.example',
+      throttleAiAgents({
+        '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
+        '/robots.txt': { chunks: ['User-agent: *\nAllow: /\n'] },
+      }),
+    );
+    const check = checksById(report)['agent-ua-reachability'];
+    assert.equal(check?.status, 'fail', check?.evidence);
+    assert.equal(check?.unmeasured, undefined);
+    assert.match(check?.evidence ?? '', /ClaudeBot \(HTTP 429\)/);
+    assert.ok(!report.warnings.some(isRateLimitWarning), report.warnings.join('\n'));
+  });
+
+  it('keeps agent-ua-reachability unmeasured when other requests are rate limited too', async () => {
+    const report = await scanWithFetch(
+      'https://busy.example',
+      throttleAiAgents({ ...GOOD_ROUTES, '/llms.txt': busy }),
+    );
+    const check = checksById(report)['agent-ua-reachability'];
+    assert.equal(check?.status, 'na', check?.evidence);
+    assert.equal(check?.unmeasured, true);
+  });
+
+  it('marks mcp-discovery unmeasured when the JSON-RPC probe gets 429', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/.well-known/mcp.json': { status: 404 }, '/api/mcp': busy },
+      { uaProbes: false, probe: true },
+    );
+    const check = checksById(report)['mcp-discovery'];
+    assert.equal(check?.status, 'na', check?.evidence);
+    assert.equal(check?.unmeasured, true);
+    assert.match(check?.evidence ?? '', /rate limited/);
+    assert.match(report.mcp?.evidence ?? '', /not measured: .*rate limited/, report.mcp?.evidence);
   });
 });

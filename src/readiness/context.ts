@@ -256,6 +256,12 @@ export interface OriginContext {
   readonly readable: readonly InteriorPage[];
   readonly openapi: OpenApiSummary | null;
   readonly warnings: string[];
+  /**
+   * Requests of the origin scan that stayed rate limited (HTTP 429), so the
+   * checks that read them are unmeasured. The origin scan sets it. A page scan
+   * can run on another client, so it reads the count here, not from its client.
+   */
+  rateLimited: number;
   /** Set by the origin scan when probing is on. Page contexts carry it over. */
   mcpReport: McpReport | null;
   readonly probes: OriginProbes;
@@ -277,6 +283,7 @@ export async function buildOriginContext(
   const warnings: string[] = [];
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
+  const rateLimitedBefore = http.rateLimited;
 
   // Stop here when the front door did not answer at all, or stayed rate
   // limited. Everything below is a fan-out of some forty requests whose results
@@ -307,6 +314,7 @@ export async function buildOriginContext(
     }),
   ]);
   const readable = sampled.filter((page) => !wasNeverFetched(page.response));
+  const graded = gradeUaProbeRateLimits(uaProbes, http.rateLimited - rateLimitedBefore);
 
   // Validation runs a JSON-schema validator over a stranger's document, so it
   // is bounded like a request is; a document that takes longer than one is
@@ -320,13 +328,44 @@ export async function buildOriginContext(
     homeDocument,
     resources,
     fixedPages,
-    uaProbes,
+    uaProbes: graded.uaProbes,
     sampled,
     readable,
     openapi,
     warnings,
+    rateLimited: graded.rateLimited,
     mcpReport: null,
     probes: freshProbes(),
+  };
+}
+
+/**
+ * Decide what an HTTP 429 to an AI user-agent probe means.
+ *
+ * When no request with the scanner's own user agent got a 429 in the same
+ * fan-out, the site singled out the AI user agents. That is a block, and
+ * `agent-ua-reachability` must grade it. Only when the baseline requests were
+ * rate limited too does the 429 say nothing about the agents.
+ *
+ * @param fanOutRateLimited the rate-limited requests of the whole fan-out,
+ *   the probes included
+ */
+function gradeUaProbeRateLimits(
+  uaProbes: readonly UaProbe[] | null,
+  fanOutRateLimited: number,
+): { uaProbes: readonly UaProbe[] | null; rateLimited: number } {
+  const isRateLimited = (probe: UaProbe): boolean =>
+    probe.response.failure?.kind === 'rate-limited';
+  const probeCount = uaProbes?.filter(isRateLimited).length ?? 0;
+  const baselineRateLimited = fanOutRateLimited > probeCount;
+  if (uaProbes === null || probeCount === 0 || baselineRateLimited) {
+    return { uaProbes, rateLimited: fanOutRateLimited };
+  }
+  return {
+    uaProbes: uaProbes.map((probe) =>
+      isRateLimited(probe) ? { ...probe, response: { ...probe.response, failure: null } } : probe,
+    ),
+    rateLimited: fanOutRateLimited - probeCount,
   };
 }
 
@@ -354,6 +393,7 @@ function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[
     readable: [],
     openapi: null,
     warnings,
+    rateLimited: 0,
     mcpReport: null,
     probes: freshProbes(),
   };

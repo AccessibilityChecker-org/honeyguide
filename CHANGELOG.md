@@ -40,8 +40,10 @@ carries its own format version, and any calibration change is listed here.
   client retries a 429 once, after the `Retry-After` time when that time is at most 5 s
   and inside the scan deadline. When the retry also gets 429, or the wait is too long,
   the checks that need the response are `unmeasured`, and the report adds a "rate
-  limited" warning. A homepage that stays rate
-  limited stops the scan with `TARGET_UNREACHABLE`.
+  limited" warning. A homepage that stays rate limited stops the scan with
+  `TARGET_UNREACHABLE`. A 429 that only the AI user-agent probes get, while the
+  scanner's own requests get answers, still counts as a block. A retry waits
+  outside the concurrency limit, so one wait does not hold back other requests.
 
 ## 1.0.0
 

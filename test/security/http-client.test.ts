@@ -33,6 +33,7 @@ function harness(
     now?: () => number;
     signal?: AbortSignal;
     sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+    maxConcurrent?: number;
   } = {},
 ): Harness {
   const budget = new ScanBudget({
@@ -53,6 +54,7 @@ function harness(
     circuitBreakerThreshold: overrides.circuitBreakerThreshold ?? 5,
     random: () => 0,
     sleep: overrides.sleep ?? (async () => undefined),
+    ...(overrides.maxConcurrent === undefined ? {} : { maxConcurrent: overrides.maxConcurrent }),
     ...(overrides.now === undefined ? {} : { now: overrides.now }),
   });
   return { client, budget, requests: stub.requests };
@@ -475,5 +477,36 @@ describe('HTTP client: HTTP 429 rate limiting', () => {
     const response = await client.get('https://example.com/');
     assert.equal(server.calls(), 1, 'nothing is sent after the abort');
     assert.equal(response.failure?.kind, 'aborted');
+  });
+
+  it('frees its concurrency slot while it waits for Retry-After', async () => {
+    const sent: string[] = [];
+    let busyCalls = 0;
+    let sentDuringWait = false;
+    const { client } = harness(
+      (url) => {
+        const path = new URL(url).pathname;
+        sent.push(path);
+        if (path !== '/busy') return { status: 200, chunks: ['ok'] };
+        busyCalls += 1;
+        return busyCalls === 1
+          ? { status: 429, headers: { 'retry-after': '1' } }
+          : { status: 200, chunks: ['ok'] };
+      },
+      {
+        maxConcurrent: 1,
+        sleep: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          sentDuringWait = sent.includes('/other');
+        },
+      },
+    );
+    const [busy, other] = await Promise.all([
+      client.get('https://example.com/busy'),
+      client.get('https://example.com/other'),
+    ]);
+    assert.equal(busy.status, 200);
+    assert.equal(other.status, 200);
+    assert.equal(sentDuringWait, true, 'the other request waited behind a sleeping retry');
   });
 });

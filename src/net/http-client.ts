@@ -87,10 +87,11 @@ export type FailureKind =
  * Declared here, next to the kinds themselves, and read only through
  * `carriesNoEvidence`, so every consumer reads the same list. Two places
  * independently decided which kinds count (`noteRefusal` in this file and
- * `wasNeverFetched` in the readiness context), and both forgot `circuit-open`, so once the breaker opened every remaining
- * resource was graded as a measured absence: a 37-check report built from
- * seven requests, `unmeasured: 0`, no warning. A kind added to the union above
- * and not to one of these sets is a compile error now, not a silent gap.
+ * `wasNeverFetched` in the readiness context), and both forgot
+ * `circuit-open`, so once the breaker opened every remaining resource was
+ * graded as a measured absence: a 37-check report built from seven requests,
+ * `unmeasured: 0`, no warning. A kind added to the union above and not to one
+ * of these sets is a compile error now, not a silent gap.
  *
  * `network` and `timeout` are deliberately NOT here: the request was made and
  * the target really did fail to answer, which is a fact about the target.
@@ -248,7 +249,7 @@ export class HttpClient {
     });
   }
 
-  /** Run a request through the gate, the budget, the breaker and the retry policy. */
+  /** Run a request through the budget and the retry policy; each attempt passes the gate. */
   async request(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
     if (this.options.budget.aborted) {
       this.options.budget.noteRefusal();
@@ -259,12 +260,17 @@ export class HttpClient {
       const reason = this.options.budget.exhaustionReason ?? 'the scan budget was spent';
       return failed(url, { kind: 'budget', message: `not requested: ${reason}` });
     }
-    return this.gate.run(async () => this.attemptWithRetries(url, options));
+    return this.attemptWithRetries(url, options);
   }
 
   private async attemptWithRetries(url: string, options: RequestOptions): Promise<HttpResponse> {
     const retries = options.noRetry === true ? 0 : this.options.maxRetries;
-    let last = await this.attemptOnce(url, options);
+    // Each attempt takes a concurrency slot and gives it back before the wait.
+    // A retry that sleeps for `Retry-After` must not hold a slot the rest of
+    // the fan-out needs.
+    const send = async (): Promise<HttpResponse> =>
+      this.gate.run(async () => this.attemptOnce(url, options));
+    let last = await send();
     let rateLimitRetried = false;
 
     for (let attempt = 1; attempt <= retries; attempt += 1) {
@@ -273,7 +279,7 @@ export class HttpClient {
       rateLimitRetried ||= last.status === TOO_MANY_REQUESTS;
       const stopped = await this.waitBeforeRetry(url, last, plan.delayMs);
       if (stopped !== null) return stopped;
-      last = await this.attemptOnce(url, options);
+      last = await send();
     }
     return this.settleRateLimit(last, finalRateLimitReason(rateLimitRetried, retries));
   }
