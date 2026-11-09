@@ -88,7 +88,10 @@ export interface AxeRunOptions {
 
 /** What axe may be pointed at: a document, an element, or a selector context. */
 export type AxeContext =
-  Document | Element | string | { readonly include?: unknown; readonly exclude?: unknown };
+  | Document
+  | Element
+  | string
+  | { readonly include?: unknown; readonly exclude?: unknown };
 
 /**
  * What `axe.run` resolves to, as axe produces it.

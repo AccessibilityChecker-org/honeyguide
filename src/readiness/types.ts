@@ -11,7 +11,12 @@ import type { HttpClient, HttpResponse } from '../net/http-client.js';
 export type CheckStatus = 'pass' | 'partial' | 'fail' | 'na';
 
 export type CheckCategory =
-  'discovery' | 'content' | 'security' | 'machine-content' | 'protocols' | 'commerce';
+  | 'discovery'
+  | 'content'
+  | 'security'
+  | 'machine-content'
+  | 'protocols'
+  | 'commerce';
 
 /** `core` is what every site needs; `extended` is agent-specific surfaces. */
 export type CheckBucket = 'core' | 'extended';
@@ -21,7 +26,10 @@ export type Tier = 'agent-ready' | 'operable' | 'struggling' | 'not-ready';
 export type Impact = 'high' | 'medium' | 'low';
 
 export type AudienceKey =
-  'ai_search_visibility' | 'browser_agent_usability' | 'api_tool_readiness' | 'agentic_commerce';
+  | 'ai_search_visibility'
+  | 'browser_agent_usability'
+  | 'api_tool_readiness'
+  | 'agentic_commerce';
 
 /** What a check returns. Anything else from a check body is a programming error. */
 export interface CheckResult {
