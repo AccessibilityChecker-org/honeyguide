@@ -12,6 +12,10 @@
   // The base rules apply to the plain JavaScript examples, scripts and bin shim:
   // the recommended correctness rules only. They are read by users who copy a
   // snippet, not compiled into the package.
+  // oxlint has no `no-dupe-args` and no `no-octal`. `no-redeclare` reports duplicate
+  // parameters. oxlint parses a .js file without import or export as a sloppy script,
+  // so it does not report `010` there. Node still rejects it: "type": "module" loads
+  // every .js file as a strict-mode module.
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",
