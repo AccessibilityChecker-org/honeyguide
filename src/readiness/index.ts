@@ -1035,7 +1035,7 @@ async function runPageProbe(context: ScanContext): Promise<void> {
     // A caller's browser is outside every per-request timeout, so it is bound
     // here by what is left of the scan deadline: without this a hung hook
     // outlived both the deadline and the caller's abort signal.
-    const limitMs = context.budget.timeoutFor(context.options.timeoutMs);
+    const limitMs = context.options.timeoutMs;
     const probed = await context.budget.race(
       hook(context.origin, { signal: context.budget.signalForRequest(limitMs).signal }),
       'probePage hook',
