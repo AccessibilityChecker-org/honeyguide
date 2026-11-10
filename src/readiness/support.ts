@@ -116,12 +116,11 @@ export function hasMeaningfulValue(value: unknown): boolean {
 
 /** A response's body parsed as JSON, or `undefined`. Never throws. */
 function parseJsonBody(response: HttpResponse | undefined): unknown {
-  // A 404 with a JSON body is not a published document. The other JSON helpers
-  // tested `.ok`; this did not, and every well-known
-  // JSON check routes through here — so a framework answering unknown paths
-  // with `{"name":"NotFoundError",...}` earned `pass` verdicts asserting that
-  // its MCP manifest, agent card and agents.json all exist. The `name` field
-  // is in three of the required-field lists.
+  // A 404 with a JSON body is not a published document. Every well-known JSON
+  // check reads through here, so without the `.ok` test a framework that
+  // answers unknown paths with `{"name":"NotFoundError",...}` passes the MCP
+  // manifest, agent card and agents.json checks: `name` is in three of the
+  // required-field lists.
   if (response === undefined || !response.ok || response.body === '') return undefined;
   if (!/^\s*[[{]/.test(response.body)) return undefined;
   try {
