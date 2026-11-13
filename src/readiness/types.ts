@@ -322,7 +322,10 @@ export interface ScanContext {
   readonly budget: ScanBudget;
   readonly options: ResolvedReadinessOptions;
 
+  /** The scanned page: the homepage on a homepage scan, another page on a page scan. */
   readonly home: HttpResponse;
+  /** The homepage of the origin, on every scan. */
+  readonly originHome: HttpResponse;
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
   readonly markdown: HttpResponse;

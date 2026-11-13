@@ -571,6 +571,61 @@ describe('readiness: a catch-all page is not the page asked for', () => {
   });
 });
 
+describe('readiness: a copy of the homepage on a scan of another page', () => {
+  // On a page scan, the scanned page is not the homepage. A copy of the
+  // homepage at /pricing or /cart must still count as the catch-all page.
+  const html = { 'content-type': 'text/html' };
+  const page = (title: string, text: string): Route => ({
+    headers: html,
+    chunks: [
+      `<html lang="en"><head><title>${title}</title></head><body><main><h1>${title}</h1>
+      <p>${text.repeat(20)}</p><button>Add to cart</button></main></body></html>`,
+    ],
+  });
+  const homepage = page('Boot shop', 'Handmade boots from a small workshop. ');
+  const boots = page('Boots', 'Leather boots in six sizes and three colours. ');
+  const realPricing = page('Pricing', 'Every pair of boots costs the same, with free repairs. ');
+  const realCart = page('Cart', 'Your cart is empty. Add a pair of boots to start an order. ');
+
+  const statuses = async (
+    routes: Routes,
+    ids: readonly string[],
+  ): Promise<{ home: string[]; boots: string[] }> => {
+    const { fetch } = routedFetch({ '/': homepage, '/boots': boots, ...routes });
+    const options = { fetch, resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://boots.example', options);
+    const onHome = await scanPage('https://boots.example/', origin, options);
+    const onBoots = await scanPage('https://boots.example/boots', origin, options);
+    const read = (report: typeof onHome): string[] =>
+      ids.map((id) => `${id}: ${requireCheck(report, id).status}`);
+    return { home: read(onHome), boots: read(onBoots) };
+  };
+
+  it('does not credit a copy of the homepage at /pricing', async () => {
+    const { home, boots: onBoots } = await statuses({ '/pricing': homepage }, [
+      'pricing-discoverable',
+    ]);
+    assert.deepEqual(home, ['pricing-discoverable: fail']);
+    assert.deepEqual(onBoots, home);
+  });
+
+  it('does not credit a copy of the homepage at /cart', async () => {
+    const { home, boots: onBoots } = await statuses({ '/cart': homepage }, ['cart-reachable']);
+    assert.deepEqual(home, ['cart-reachable: fail']);
+    assert.deepEqual(onBoots, home);
+  });
+
+  it('still credits a real /pricing and a real /cart page', async () => {
+    const ids = ['pricing-discoverable', 'cart-reachable'];
+    const { home, boots: onBoots } = await statuses(
+      { '/pricing': realPricing, '/cart': realCart },
+      ids,
+    );
+    assert.deepEqual(home, ['pricing-discoverable: pass', 'cart-reachable: pass']);
+    assert.deepEqual(onBoots, home);
+  });
+});
+
 describe('readiness: security headers', () => {
   async function headerCheck(headers: Record<string, string>): Promise<string> {
     const home = `<html lang="en"><head><title>Site</title></head><body><main><h1>Site</h1>
