@@ -1,9 +1,6 @@
 /**
- * The tree that parse5 builds for markup that the HTML Standard repairs.
- *
- * The checks read links, headings and text from this tree. Each case holds
- * the tree that a browser builds, so a new parser version cannot change what
- * the checks read unseen.
+ * The tree that a browser builds for markup that the HTML Standard repairs.
+ * A new version of parse5 must not change what the checks read unseen.
  */
 
 import assert from 'node:assert/strict';
@@ -31,10 +28,16 @@ describe('malformed HTML', () => {
     assert.equal(doc.text, 'one two three');
   });
 
-  it('ends an open link at the start of the next link', () => {
-    const doc = HtmlDocument.parse('<a href=/x><div><a href=/y>in</a></div>after</a>');
-    assert.equal(shape(doc.first('body')), 'body(a,div(a,a))');
-    assert.deepEqual(hrefs(doc), ['/x', '/x', '/y']);
+  it('ends an open link at the next link, and ignores a form inside a form', () => {
+    const links = HtmlDocument.parse('<a href=/x><div><a href=/y>in</a></div>after</a>');
+    assert.equal(shape(links.first('body')), 'body(a,div(a,a))');
+    assert.deepEqual(hrefs(links), ['/x', '/x', '/y']);
+
+    const forms = HtmlDocument.parse(
+      '<form action=/a><form action=/b><input name=q></form><input name=r></form>',
+    );
+    assert.equal(shape(forms.first('body')), 'body(form(input),input)');
+    assert.equal(forms.first('form')?.attr('action'), '/a');
   });
 
   it('moves a link out of a table when the link is not in a cell', () => {
@@ -45,22 +48,20 @@ describe('malformed HTML', () => {
     assert.deepEqual(hrefs(doc), ['/f', '/c']);
   });
 
-  it('closes each open element at the end of the input', () => {
+  it('closes each open element at the end of the input, and drops a tag that has no end', () => {
     const doc = HtmlDocument.parse(
       '<html><head><title>T</title><body><div><p>one<p>two<h1>H<a href=/a>link',
     );
     assert.equal(doc.title, 'T');
     assert.equal(shape(doc.first('body')), 'body(div(p,p,h1(a)))');
     assert.equal(doc.headings()[0]?.text, 'H link');
+
+    const cut = HtmlDocument.parse('<p>text<a href="/x');
+    assert.equal(shape(cut.first('body')), 'body(p)');
+    assert.equal(cut.text, 'text');
   });
 
-  it('drops a tag that the input ends in', () => {
-    const doc = HtmlDocument.parse('<p>text<a href="/x');
-    assert.equal(shape(doc.first('body')), 'body(p)');
-    assert.equal(doc.text, 'text');
-  });
-
-  it('adds the new attributes of a second body tag to the first', () => {
+  it('reads the attributes of a second body tag and of a tag with no white space', () => {
     const doc = HtmlDocument.parse('<body class=a><p>x<body id=b class=c><p>y');
     assert.deepEqual(
       [...(doc.first('body')?.attributes ?? [])],
@@ -70,9 +71,7 @@ describe('malformed HTML', () => {
       ],
     );
     assert.equal(doc.elements('body').length, 1);
-  });
 
-  it('reads attributes that have no white space between them', () => {
     const link = HtmlDocument.parse('<a href="/x"class="c"title=t>l</a>').first('a');
     assert.deepEqual(
       [...(link?.attributes ?? [])],
@@ -84,30 +83,15 @@ describe('malformed HTML', () => {
     );
   });
 
-  it('ignores a form inside a form', () => {
-    const doc = HtmlDocument.parse(
-      '<form action=/a><form action=/b><input name=q></form><input name=r></form>',
-    );
-    assert.equal(shape(doc.first('body')), 'body(form(input),input)');
-    assert.equal(doc.first('form')?.attr('action'), '/a');
-  });
-
   it('reads a title in the body as the title', () => {
     const doc = HtmlDocument.parse('<body><p>x<head><title>Late</title></head>');
     assert.equal(doc.title, 'Late');
   });
-});
 
-describe('input that parse5 7 read wrong', () => {
   it('reads two low surrogates in a row as text', () => {
     const doc = HtmlDocument.parse('<p>a\uDC00\uDC00b</p><a href="/\uDC00\uDC00">x</a>');
     assert.equal(doc.first('p')?.text, 'a\uDC00\uDC00b');
     assert.equal(doc.first('a')?.attr('href'), '/\uDC00\uDC00');
-  });
-
-  it('does not close an SVG element for an HTML form end tag', () => {
-    const html = '<form><svg><rp></form><textarea><img src=/x alt=a></textarea></svg>';
-    assert.equal(bodyShape(html), 'body(form(svg(rp(textarea))),img)');
   });
 });
 
@@ -137,19 +121,33 @@ describe('a large page', () => {
 });
 
 describe('template', () => {
-  it('keeps the contents of a nested template out of the tree', () => {
-    const doc = HtmlDocument.parse(
+  it('keeps the contents of a template out of the tree', () => {
+    const nested = HtmlDocument.parse(
       '<body><template><template><a href=/t>t</a></template><p>x</template><a href=/r>r</a>',
     );
-    assert.equal(shape(doc.first('body')), 'body(template,a)');
-    assert.deepEqual(hrefs(doc), ['/r']);
+    assert.equal(shape(nested.first('body')), 'body(template,a)');
+    assert.deepEqual(hrefs(nested), ['/r']);
+
+    const shadowRoot = HtmlDocument.parse(
+      '<div><template shadowrootmode=open><a href=/s>s</a></template><a href=/l>l</a></div>',
+    );
+    assert.equal(shadowRoot.first('template')?.attr('shadowrootmode'), 'open');
+    assert.deepEqual(hrefs(shadowRoot), ['/l']);
+
+    assert.equal(bodyShape('</template><p>a</template>b'), 'body(p)');
   });
 
-  it('keeps the rest of the input in a template that has no end tag', () => {
-    const doc = HtmlDocument.parse('<body><p>a<template><template><a href=/t>t</a><h1>x');
-    assert.equal(shape(doc.first('body')), 'body(p(template))');
-    assert.equal(doc.text, 'a');
-    assert.equal(doc.headings().length, 0);
+  it('does not read the text, the title or a meta element of a template', () => {
+    const open = HtmlDocument.parse('<body><p>a<template><template><a href=/t>t</a><h1>x');
+    assert.equal(shape(open.first('body')), 'body(p(template))');
+    assert.equal(open.text, 'a');
+    assert.equal(open.headings().length, 0);
+
+    const head = HtmlDocument.parse(
+      '<head><template><title>Tpl</title><meta name=description content=tpl></template><title>Real</title>',
+    );
+    assert.equal(head.title, 'Real');
+    assert.equal(head.metaByName('description'), undefined);
   });
 
   it('keeps table rows after a template in a table', () => {
@@ -158,26 +156,6 @@ describe('template', () => {
     );
     assert.equal(shape(doc.first('body')), 'body(table(template,tbody(tr(td))))');
     assert.equal(doc.text, 'c');
-  });
-
-  it('does not read a title or a meta element in a template', () => {
-    const doc = HtmlDocument.parse(
-      '<head><template><title>Tpl</title><meta name=description content=tpl></template><title>Real</title>',
-    );
-    assert.equal(doc.title, 'Real');
-    assert.equal(doc.metaByName('description'), undefined);
-  });
-
-  it('does not read the links of a declarative shadow root', () => {
-    const doc = HtmlDocument.parse(
-      '<div><template shadowrootmode=open><a href=/s>s</a></template><a href=/l>l</a></div>',
-    );
-    assert.equal(doc.first('template')?.attr('shadowrootmode'), 'open');
-    assert.deepEqual(hrefs(doc), ['/l']);
-  });
-
-  it('ignores a template end tag that has no start tag', () => {
-    assert.equal(bodyShape('</template><p>a</template>b'), 'body(p)');
   });
 });
 
@@ -210,37 +188,40 @@ describe('foreign content', () => {
     assert.equal(doc.text, '<a href=/x>x</a> y');
   });
 
-  it('closes a self-closing SVG or MathML element', () => {
-    assert.equal(
-      bodyShape('<svg/><p>a<svg><g/><a href=/x/>t</svg><math/><p>b'),
-      'body(svg,p(svg(g,a),math),p)',
-    );
+  it('does not close an SVG element for an HTML form end tag', () => {
+    const html = '<form><svg><rp></form><textarea><img src=/x alt=a></textarea></svg>';
+    assert.equal(bodyShape(html), 'body(form(svg(rp(textarea))),img)');
   });
 
-  it('reads HTML in a MathML annotation-xml only for an HTML encoding', () => {
-    const doc = HtmlDocument.parse(
-      '<math><annotation-xml ENCODING="application/xhtml+xml"><div>d</div></annotation-xml><annotation-xml encoding=other><div>e</div></annotation-xml></math>',
-    );
-    assert.equal(shape(doc.first('body')), 'body(math(annotation-xml(div),annotation-xml),div)');
-  });
-
-  it('reads HTML in a MathML text element', () => {
-    const doc = HtmlDocument.parse(
-      '<math><mi>x</mi><mtext><b>b</b><a href=/m>m</a></mtext></math>',
-    );
-    assert.equal(shape(doc.first('math')), 'math(mi,mtext(b,a))');
-    assert.deepEqual(hrefs(doc), ['/m']);
-  });
-
-  it('moves foreign content out of a table when it is not in a cell', () => {
-    const doc = HtmlDocument.parse('<table><svg><a href=/s>s</a></svg><tr><td><math><mi>x</table>');
-    assert.equal(shape(doc.first('body')), 'body(svg(a),table(tbody(tr(td(math(mi))))))');
-  });
-
-  it('does not read a select in SVG as an HTML select', () => {
-    assert.equal(
-      bodyShape('<svg><select><option>a</select></svg><p>x'),
-      'body(svg(select(option)),p)',
-    );
+  it('builds the tree of the HTML Standard for SVG and MathML content', () => {
+    for (const [rule, html, expected] of [
+      [
+        'closes a self-closing SVG or MathML element',
+        '<svg/><p>a<svg><g/><a href=/x/>t</svg><math/><p>b',
+        'body(svg,p(svg(g,a),math),p)',
+      ],
+      [
+        'reads HTML in a MathML annotation-xml only for an HTML encoding',
+        '<math><annotation-xml ENCODING="application/xhtml+xml"><div>d</div></annotation-xml><annotation-xml encoding=other><div>e</div></annotation-xml></math>',
+        'body(math(annotation-xml(div),annotation-xml),div)',
+      ],
+      [
+        'reads HTML in a MathML text element',
+        '<math><mi>x</mi><mtext><b>b</b><a href=/m>m</a></mtext></math>',
+        'body(math(mi,mtext(b,a)))',
+      ],
+      [
+        'moves foreign content out of a table when it is not in a cell',
+        '<table><svg><a href=/s>s</a></svg><tr><td><math><mi>x</table>',
+        'body(svg(a),table(tbody(tr(td(math(mi))))))',
+      ],
+      [
+        'does not read a select in SVG as an HTML select',
+        '<svg><select><option>a</select></svg><p>x',
+        'body(svg(select(option)),p)',
+      ],
+    ] as const) {
+      assert.equal(bodyShape(html), expected, rule);
+    }
   });
 });
