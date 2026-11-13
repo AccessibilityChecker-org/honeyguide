@@ -6,17 +6,14 @@
 
 import { carriesNoEvidence } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import { describeBlock, isChallengePage } from '../bot-protection.js';
+import { isChallengePage } from '../bot-protection.js';
 import { AI_BOTS, describeStatus, isRootDisallowed, parseRobots } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
 
 function httpAccessibility(context: ScanContext): CheckResult {
-  const { home, pageAccess } = context;
-  if (pageAccess.access === 'challenged') {
-    return { status: 'fail', evidence: `homepage returned ${describeBlock(pageAccess)}` };
-  }
+  const { home } = context;
   if (!home.ok) {
     const detail = home.failure === null ? '' : ` (${home.failure.message})`;
     return { status: 'fail', evidence: `homepage returned ${describeStatus(home)}${detail}` };

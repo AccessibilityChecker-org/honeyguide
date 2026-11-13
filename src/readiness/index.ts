@@ -62,7 +62,7 @@ import { discoveryChecks } from './checks/discovery.js';
 import { machineContentChecks } from './checks/machine-content.js';
 import { protocolChecks } from './checks/protocols.js';
 import { securityChecks } from './checks/security.js';
-import { describeBlock } from './bot-protection.js';
+import { classifyAccess, describeBlock } from './bot-protection.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
 import { probeMcpQuality } from './mcp-probe.js';
@@ -543,7 +543,7 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
   const origin = normalizeSite(site);
   return withTransport(validated, async (http) => {
     const context = await originPhase(http, origin, validated.resolved);
-    assertOriginReachable(context);
+    assertReadable(context.home, context.homeAccess, { origin: context.origin });
     const snapshot = http.budget.snapshot();
     return {
       origin: context.origin,
@@ -672,7 +672,7 @@ async function originPhase(
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
-  if (context.home.failure !== null || context.homeAccess.access !== 'ok') return context;
+  if (context.homeAccess.access !== 'ok') return context;
   const rateLimitedBefore = http.rateLimited;
   await probeOrigin(http, context, resolved);
   context.rateLimited += http.rateLimited - rateLimitedBefore;
@@ -741,9 +741,15 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
-  // Before the checks: some of them send requests of their own.
-  assertOriginReachable(originContext);
-  assertReachable(context, pageUrl);
+  // A page scan reports on the page. The origin checks alone pass the
+  // two-thirds rule, so a blocked page stops here, or it gets a score of
+  // content that the scanner did not read. Before the checks: some of them
+  // send requests of their own.
+  assertReadable(
+    response,
+    isHomepage ? originContext.homeAccess : classifyAccess(response, context.document.text.length),
+    { origin: originContext.origin, ...(isHomepage ? {} : { page: pageUrl }) },
+  );
 
   const checks = await runChecks(context);
   await runPageProbe(context);
@@ -771,8 +777,7 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     site: originContext.origin,
     ...(isHomepage ? {} : { page: pageUrl }),
     checkedAt: nowIso(),
-    access: context.pageAccess.access,
-    ...(context.pageAccess.vendor === null ? {} : { blockedBy: context.pageAccess.vendor }),
+    access: 'ok',
     score,
     tier,
     label,
@@ -803,7 +808,7 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
  * exists to prevent, so say what actually happened instead.
  *
  * A backstop, not a normal path: a homepage that never answered is rejected
- * earlier by `assertReachable`, and one that did leaves the checks that read
+ * earlier by `assertReadable`, and one that did leaves the checks that read
  * only it measurable however small the budget. This catches the case where
  * some future change breaks that.
  */
@@ -852,15 +857,11 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
     ': a score from what is left would not describe the site.';
   const details = { origin: context.origin, measuredWeight: measured, applicableWeight: total };
 
-  if (context.pageAccess.access !== 'ok') {
-    throw blockedError(context.home.requestedUrl, context.pageAccess, details);
-  }
-
   // The class and the advice have to match what actually went wrong.
   // Throwing `BudgetExceededError` with "raise maxRequests" for an origin that
   // stopped answering sends a caller to enlarge a budget that was never spent,
-  // and a caller that retries on that error loops forever. `assertReachable`,
-  // twenty lines above, separates the same three causes carefully.
+  // and a caller that retries on that error loops forever.
+  // `assertResponseReachable` separates the same three causes carefully.
   const spent = context.budget.exhaustionReason;
   if (spent !== null) {
     throw new BudgetExceededError(
@@ -876,23 +877,22 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
 }
 
 /**
- * A homepage that cannot be fetched at all is not a scan result. Auditing a
- * site we never reached would only produce noise that reads like findings.
+ * A page that cannot be fetched at all, or that answers with a block, is not a
+ * scan result. Auditing a page we never read would only produce noise that
+ * reads like findings.
  *
  * A destination the URL policy refused keeps its own error code, so a caller
  * can tell "your scanner would not go there" apart from "that site is down".
  */
-function assertReachable(context: ScanContext, pageUrl = context.origin): void {
-  if (context.home.failure === null) return;
-  assertResponseReachable(context.home, pageUrl);
-}
-
-function assertOriginReachable(context: OriginContext): void {
-  if (context.homeAccess.access !== 'ok') {
-    throw blockedError(context.origin, context.homeAccess, { origin: context.origin });
-  }
-  if (context.home.failure === null) return;
-  assertResponseReachable(context.home, context.origin);
+function assertReadable(
+  response: HttpResponse,
+  verdict: PageAccess,
+  details: { readonly origin: string; readonly page?: string },
+): void {
+  if (verdict.access === 'ok') return;
+  const target = details.page ?? details.origin;
+  if (verdict.access === 'unreachable') assertResponseReachable(response, target);
+  throw blockedError(target, verdict, details);
 }
 
 /** The error for a page that answered the scanner with a block: there is no score to give. */
@@ -910,7 +910,7 @@ function blockedError(
   );
 }
 
-function assertResponseReachable(home: HttpResponse, target: string): void {
+function assertResponseReachable(home: HttpResponse, target: string): never {
   const failure = home.failure;
   const reason = failure?.message ?? 'network error';
 

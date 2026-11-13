@@ -91,28 +91,31 @@ import { TargetUnreachableError, UrlRefusedError } from 'honeyguide';
 
 ## When a site blocks the scanner
 
-A block page is not the site, so the scanner does not score it. Each report has an
-`access` field:
+A block page is not the site, so the scanner does not score it. A report has
+`access: "ok"`. An error carries one of the other values: `TargetBlockedError` in
+`access`, `TargetUnreachableError` in `details.access`.
 
-| `access`      | Meaning                                                      |
-| ------------- | ------------------------------------------------------------ |
-| `ok`          | The scanner read the page.                                   |
-| `challenged`  | The response was a bot challenge.                            |
-| `forbidden`   | The response was HTTP 401 or 403.                            |
-| `unreachable` | The page gave no response. Only an error carries this value. |
+| `access`      | Meaning                           |
+| ------------- | --------------------------------- |
+| `ok`          | The scanner read the page.        |
+| `challenged`  | The response was a bot challenge. |
+| `forbidden`   | The response was HTTP 401 or 403. |
+| `unreachable` | The page gave no response.        |
 
 When the homepage is `challenged` or `forbidden`, the scanner makes no other request
 and throws `TargetBlockedError`, with `access`, `status` and `vendor`. The CLI prints
-"could not scan" and no score, and exits with code 21. When one page of a site that
-answers is blocked (`scanPage`), the checks of its content are `unmeasured`, the report
-has a warning with the status code, and `blockedBy` names the vendor. The two-thirds
-rule above then decides between a report and `TargetBlockedError`.
+"could not scan" and no score, and exits with code 21. One blocked page of a site that
+answers (`scanPage`) throws the same error, and the message names the page. The origin
+checks alone pass the two-thirds rule above, so a report would give a score to a page
+that the scanner did not read.
 
 The scanner reads a block from the first response only: the status code, a challenge
 header (`cf-mitigated: challenge`, `x-amzn-waf-action`), and the text of a known
 challenge page. It knows Cloudflare, AWS WAF, DataDome, HUMAN Security and Akamai,
 and `vendor` is `null` for a block that names none of them. A 2xx page with real text is
-never a block, whatever cookies or headers the bot protection of the site adds.
+never a block, whatever cookies or headers the bot protection of the site adds. HTTP 429
+with a challenge header or a challenge page is `challenged`. HTTP 429 without one stays
+a rate limit (`TargetUnreachableError`).
 
 A homepage request that reaches its timeout throws `TargetUnreachableError` with the
 text "the site does not answer automated requests".

@@ -9,7 +9,7 @@ import { describe, it } from 'vitest';
 
 import { TargetBlockedError, TargetUnreachableError } from '../../src/index.js';
 import { checkReadiness, scanOrigin, scanPage } from '../../src/readiness/index.js';
-import type { ReadinessReport } from '../../src/readiness/index.js';
+import type { ReadinessOptions, ReadinessReport } from '../../src/readiness/index.js';
 import { stubResolver } from '../support/net.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
@@ -43,6 +43,12 @@ function assertBlocked(error: unknown): asserts error is TargetBlockedError {
 
 const ACCESS_DENIED =
   '<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY><H1>Access Denied</H1></BODY></HTML>';
+
+/** The shape of a captured HTTP 429 response of HUMAN Security: the captcha page, cut short. */
+const PX_CAPTCHA =
+  '<!DOCTYPE html><html lang="en"><head><meta name="description" content="px-captcha">' +
+  '<title>Access to this page has been denied</title></head><body><script>' +
+  "window._pxAppId = 'PX00000000';</script></body></html>";
 
 describe('blocked: a homepage that answers HTTP 403', () => {
   it('gives no score, names the status, and requests no other path', async () => {
@@ -238,7 +244,6 @@ describe('blocked: a normal site is not blocked', () => {
   it('reports access "ok" for a normal scan', async () => {
     const report = await scanRoutes(SITE, GOOD_ROUTES);
     assert.equal(report.access, 'ok');
-    assert.equal(report.blockedBy, undefined);
   });
 
   it('ignores the cookies and headers that bot protection puts on a normal page', async () => {
@@ -288,43 +293,63 @@ describe('blocked: one page of a site that answers', () => {
     ...GOOD_ROUTES,
     '/account': { status: 403, headers: { server: 'AkamaiGHost' }, chunks: [ACCESS_DENIED] },
     '/checkout': { status: 403, headers: { 'cf-mitigated': 'challenge' }, chunks: ['wait'] },
+    '/basket': { status: 429, headers: { 'retry-after': '0' }, chunks: [PX_CAPTCHA] },
+    '/busy': { status: 429, headers: { 'retry-after': '0' }, chunks: ['slow down'] },
     '/about': GOOD_ROUTES['/'] ?? {},
   };
 
-  async function scanOne(path: string): Promise<ReadinessReport> {
+  async function scanOne(path: string, originOptions: ReadinessOptions = {}): Promise<unknown> {
     const options = { fetch: routedFetch(routes).fetch, resolveDns: stubResolver({}) };
-    const origin = await scanOrigin(SITE, options);
-    return scanPage(`${SITE}${path}`, origin, options);
+    const origin = await scanOrigin(SITE, { ...options, ...originOptions });
+    return scanPage(`${SITE}${path}`, origin, options).catch((thrown: unknown) => thrown);
   }
 
-  it('leaves the content checks of a blocked page unmeasured and says so', async () => {
-    const report = await scanOne('/account');
-    assert.equal(report.access, 'forbidden');
-    assert.equal(report.blockedBy, 'Akamai');
-    const byId = new Map(report.checks.map((check) => [check.id, check]));
-    assert.equal(byId.get('document-metadata')?.unmeasured, true);
-    assert.equal(byId.get('heading-hierarchy')?.status, 'na');
-    assert.equal(byId.get('http-accessibility')?.status, 'fail');
-    assert.equal(byId.get('http-accessibility')?.unmeasured, undefined);
-    assert.equal(byId.get('sitemap')?.unmeasured, undefined, 'an origin check stays measured');
-    assert.deepEqual(report.warnings, [
-      'https://store.example/account answered the scanner with HTTP 403 (Akamai), ' +
-        'so the checks of its content were not measured',
-    ]);
+  it('gives no score for a page that answers HTTP 403, and names the page', async () => {
+    const error = await scanOne('/account');
+    assert.ok(error instanceof TargetBlockedError, JSON.stringify(error));
+    assert.equal(error.access, 'forbidden');
+    assert.equal(error.status, 403);
+    assert.equal(error.vendor, 'Akamai');
+    assert.equal(
+      error.message,
+      'could not scan https://store.example/account: the site answered the scanner with ' +
+        'HTTP 403 (Akamai). A score needs a page that the scanner can read.',
+    );
+    assert.deepEqual(error.details, { origin: SITE, page: `${SITE}/account` });
   });
 
-  it('names the challenge in the front-door check of a challenged page', async () => {
-    const report = await scanOne('/checkout');
-    assert.equal(report.access, 'challenged');
-    const front = report.checks.find((check) => check.id === 'http-accessibility');
-    assert.equal(front?.status, 'fail');
-    assert.equal(front?.evidence, 'homepage returned a bot challenge, HTTP 403 (Cloudflare)');
+  it('gives no score for a page that answers with a challenge', async () => {
+    const error = await scanOne('/checkout');
+    assert.ok(error instanceof TargetBlockedError, JSON.stringify(error));
+    assert.equal(error.access, 'challenged');
+    assert.equal(error.vendor, 'Cloudflare');
   });
 
-  it('adds no block warning for a page that answers', async () => {
+  it('reports the block, not the shortfall, when the origin scan measured little', async () => {
+    const error = await scanOne('/account', { maxRequests: 3 });
+    assert.ok(error instanceof TargetBlockedError, String(error));
+    assert.equal(error.status, 403);
+  });
+
+  it('reads a captcha page with HTTP 429 as a challenge', async () => {
+    const error = await scanOne('/basket');
+    assert.ok(error instanceof TargetBlockedError, String(error));
+    assert.equal(error.access, 'challenged');
+    assert.equal(error.status, 429);
+    assert.equal(error.vendor, 'HUMAN Security');
+  });
+
+  it('reads HTTP 429 with no challenge mark as a rate limit', async () => {
+    const error = await scanOne('/busy');
+    assert.ok(error instanceof TargetUnreachableError, String(error));
+    assert.equal(error.details['kind'], 'rate-limited');
+  });
+
+  it('scores a page that answers, with no warning', async () => {
     const report = await scanOne('/about');
-    assert.equal(report.access, 'ok');
-    assert.deepEqual(report.warnings, []);
+    assert.ok(!(report instanceof Error), String(report));
+    assert.equal((report as ReadinessReport).access, 'ok');
+    assert.deepEqual((report as ReadinessReport).warnings, []);
   });
 });
 
@@ -353,6 +378,19 @@ describe('blocked: a homepage that never answers', () => {
       /^could not scan https:\/\/store\.example: the site does not answer automated requests/,
     );
     assert.doesNotMatch(error.message, /check the domain/);
+  });
+
+  it('reads a captcha page with HTTP 429 as a block, and requests no other path', async () => {
+    const { error, paths } = await scanBlocked({
+      status: 429,
+      headers: { server: 'cloudflare', 'set-cookie': '_pxhd=abc; path=/', 'retry-after': '0' },
+      chunks: [PX_CAPTCHA],
+    });
+    assertBlocked(error);
+    assert.equal(error.access, 'challenged');
+    assert.equal(error.status, 429);
+    assert.equal(error.vendor, 'HUMAN Security');
+    assert.deepEqual([...new Set(paths)], ['/']);
   });
 
   it('tells the user to scan again later when the homepage stays rate limited', async () => {
