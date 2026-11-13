@@ -47,6 +47,9 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- Breaking: Honeyguide now needs Node 24 or later. Node 18 and 20 are past their end
+  of life, and Node 22 gets only maintenance fixes. CI runs the tests on Node 24 and 26.
+  On Node 18, 20 or 22, stay on 1.0.0.
 - `ai-crawler-access` puts each known bot in one of three groups: search crawlers,
   assistant agents and training crawlers. The check scores access for search crawlers
   and assistant agents only. A robots.txt that blocks only training crawlers gets full
@@ -134,6 +137,11 @@ carries its own format version, and any calibration change is listed here.
 - A scan parses each page body once. Before, each rule that read the homepage, the
   soft-404 page, a trust page, `/pricing` or `/cart` parsed that body again. The report
   does not change.
+- The pinned transport uses undici 8. Over HTTPS, a scan now also accepts zstd
+  compression. The scan stays on HTTP/1.1.
+- The OpenAPI checks use swagger-parser 13. A `$ref` to `__proto__` is now a missing
+  reference in the `openapi-quality` evidence.
+- The HTML parser is parse5 8.1.1, which fixes crashes and slow parses on hostile markup.
 
 ### Fixed
 
@@ -186,6 +194,13 @@ carries its own format version, and any calibration change is listed here.
 - On a page scan, `pricing-discoverable` and `cart-reachable` compare `/pricing` and
   `/cart` with the origin homepage, not with the scanned page. A page scan credited a
   copy of the homepage at these paths. A homepage scan of the same site did not.
+
+### Fixed
+
+- On Node 26, a scan of an `https://` URL with an IP address as the host failed before
+  the TLS handshake. The transport now sends no server name for an IP address.
+- `HtmlDocument.parse` threw a `RangeError` on two low surrogates in a row. It now reads
+  them as text.
 
 ## 1.0.0
 

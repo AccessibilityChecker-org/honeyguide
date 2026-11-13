@@ -129,6 +129,11 @@ function parseAddress(text: string): ParsedAddress | null {
   return parseIpv4(text) ?? parseIpv6(text);
 }
 
+/** True when the hostname is an IP literal rather than a domain name. */
+export function isIpLiteral(hostname: string): boolean {
+  return parseAddress(hostname) !== null;
+}
+
 /**
  * A CIDR block and what it means. Written as a table rather than a chain of
  * conditions so it can be read against RFC 6890 and RFC 5156 line by line.

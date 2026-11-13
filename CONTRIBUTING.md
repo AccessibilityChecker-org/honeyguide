@@ -58,8 +58,7 @@ npm run format    # apply oxfmt
 npm run dead-code # fallow: unused files, exports and dependencies
 ```
 
-The package supports Node 18.18 and later. The formatter, oxfmt, does not support Node 18.
-Use Node 20.19 or later, or 22.12 or later, to run `npm run format` and `npm run check`.
+The package and its development tools need Node 24 or later. `.nvmrc` selects Node 26.
 
 ### Git hooks
 

@@ -59,7 +59,7 @@ async function loadUndici(): Promise<UndiciModule> {
 
 import { UnsupportedEnvironmentError } from '../errors.js';
 import type { FetchLike } from './http-client.js';
-import { stripBrackets } from './ip.js';
+import { isIpLiteral, stripBrackets } from './ip.js';
 import type { UrlPolicy } from './url-policy.js';
 
 export interface PinnedFetchOptions {
@@ -125,17 +125,22 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
       const approved = pins.addressesFor(hostname);
       if (approved.length === 0) {
         // Not a hostname this fetch approved: never invent a destination.
-        callback(
-          new UnsupportedEnvironmentError(
-            `refusing to connect to ${hostname}: no policy-approved address is pinned for it`,
-          ),
-          null,
+        const refusal = new UnsupportedEnvironmentError(
+          `refusing to connect to ${hostname}: no policy-approved address is pinned for it`,
         );
+        // Reported on a later tick, as a real connect failure is. undici 8 also
+        // closes after a refusal in the same call, but undici 7 then left
+        // `close()` pending after a cancelled body.
+        queueMicrotask(() => {
+          callback(refusal, null);
+        });
         return;
       }
       connectToFirstReachable(
         {
-          connectorFor: (timeout) => buildConnector({ timeout }),
+          // undici 8 offers HTTP/2 by default. The scan keeps HTTP/1.1, so a
+          // site sees the same requests as before the upgrade.
+          connectorFor: (timeout) => buildConnector({ timeout, allowH2: false }),
           options: connectOptions,
           servername: hostname,
           addresses: approved,
@@ -229,8 +234,10 @@ function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): v
     {
       ...attempt.options,
       hostname: address,
-      // The certificate is checked against the name, not the address.
-      servername: attempt.options.servername ?? attempt.servername,
+      // The certificate is checked against the name, not the address. An IP
+      // literal gets no server name (RFC 6066), and Node 26 refuses one.
+      servername:
+        attempt.options.servername ?? (isIpLiteral(attempt.servername) ? '' : attempt.servername),
     },
     // The callback's arguments are a tagged pair -- `[null, socket]` or
     // `[error, null]` -- so they are forwarded as the tuple they arrived as.
