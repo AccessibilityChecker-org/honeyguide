@@ -56,7 +56,7 @@ npm run lint:fix  # fix what the linter can fix
 npm run format    # apply oxfmt
 ```
 
-The package and its development tools need Node 22.12 or later.
+The package and its development tools need Node 24 or later. `.nvmrc` selects Node 26.
 
 Tests are TypeScript and run against the real sources, so they exercise what ships.
 

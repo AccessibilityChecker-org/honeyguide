@@ -22,8 +22,9 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
-- Breaking: Honeyguide now needs Node 22.12 or later. Node 18 and 20 are past their end
-  of life. CI runs the tests on Node 22 and 24. On Node 18 or 20, stay on 1.0.0.
+- Breaking: Honeyguide now needs Node 24 or later. Node 18 and 20 are past their end
+  of life, and Node 22 gets only maintenance fixes. CI runs the tests on Node 24 and 26.
+  On Node 18, 20 or 22, stay on 1.0.0.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the
