@@ -18,10 +18,10 @@ import type { RequestFacts, Routes } from '../support/readiness.js';
 const TARGET = 'http://127.0.0.1:8080';
 const ARGS = [TARGET, '--allow-private-addresses', '--no-ua-probes'];
 
-/** OSC title, CR, C1 CSI erase, BS, DEL, a line break, and one of the colour codes of the CLI. */
-const HOSTILE = '\u001b]0;owned\u0007\r\u009b2J\b\u007f\n\u001b[32mfake';
+/** OSC title, CR, C1 CSI erase, BS, DEL, a tab, a line break, and a colour code of the CLI. */
+const HOSTILE = '\u001b]0;owned\u0007\r\u009b2J\b\u007f\t\n\u001b[32mfake';
 /** `HOSTILE` as the text output prints it. */
-const VISIBLE = '\\x1b]0;owned\\x07\\r\\x9b2J\\x08\\x7f\\n\\x1b[32mfake';
+const VISIBLE = '\\x1b]0;owned\\x07\\r\\x9b2J\\x08\\x7f\\t\\n\\x1b[32mfake';
 
 const jsonRpc = (request: RequestFacts, result: unknown): StubResponseSpec => ({
   headers: { 'content-type': 'application/json', 'mcp-session-id': 'session' },
