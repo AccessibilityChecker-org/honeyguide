@@ -864,7 +864,7 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
   const details = { origin: context.origin, measuredWeight: measured, applicableWeight: total };
 
   if (context.pageAccess.access !== 'ok') {
-    throw blockedError(context.home.requestedUrl, context.pageAccess, details);
+    throw blockedError(context.page.requestedUrl, context.pageAccess, details);
   }
 
   // The class and the advice have to match what actually went wrong.
@@ -893,12 +893,9 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
  * A destination the URL policy refused keeps its own error code, so a caller
  * can tell "your scanner would not go there" apart from "that site is down".
  */
-function assertReachable(
-  context: Pick<OriginContext, 'origin' | 'home'>,
-  pageUrl = context.origin,
-): void {
-  if (context.home.failure === null) return;
-  assertResponseReachable(context.home, pageUrl);
+function assertReachable(context: Pick<ScanContext, 'page'>, pageUrl: string): void {
+  if (context.page.failure === null) return;
+  assertResponseReachable(context.page, pageUrl);
 }
 
 /** The error for a page that answered the scanner with a block: there is no score to give. */

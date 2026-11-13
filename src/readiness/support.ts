@@ -509,8 +509,28 @@ export function scopesFromDiscovery(response: HttpResponse | undefined): string[
  * page anyone asks about. Two thousand characters is enough to distinguish
  * real pages and cheap to compare.
  */
-function normalisedText(response: HttpResponse): string {
-  return HtmlDocument.parse(response.body).mainText.slice(0, 2000);
+export function normalisedText(response: HttpResponse): string {
+  return pageDocument(response).mainText.slice(0, 2000);
+}
+
+const parsedPages = new WeakMap<HttpResponse, HtmlDocument>();
+
+/**
+ * The parsed body of a response, parsed on the first call only. Several checks
+ * read the same page, and a body can be megabytes.
+ */
+export function pageDocument(response: HttpResponse): HtmlDocument {
+  let document = parsedPages.get(response);
+  if (document === undefined) {
+    document = HtmlDocument.parse(response.body);
+    parsedPages.set(response, document);
+  }
+  return document;
+}
+
+/** The parsed body of a page that answered, and an empty document for one that did not. */
+export function okDocument(response: HttpResponse): HtmlDocument {
+  return response.ok ? pageDocument(response) : HtmlDocument.parse('');
 }
 
 /**
@@ -526,8 +546,18 @@ export function isCatchAllPage(context: ScanContext, response: HttpResponse): bo
   if (!response.ok) return false;
   const body = normalisedText(response);
   if (context.notFound.ok && body === normalisedText(context.notFound)) return true;
-  return body === normalisedText(context.home);
+  return body === normalisedText(context.originHome);
 }
+
+/**
+ * The least main-content text a trust page needs before it counts as real.
+ *
+ * The count covers only the page's own copy (`<main>`, or the body without
+ * header, nav, footer and aside), because a shared menu makes all pages look
+ * alike. A real contact page is a few hundred characters of address, hours
+ * and email.
+ */
+export const TRUST_PAGE_MIN_CHARS = 200;
 
 // ---------------------------------------------------------------------------
 // Platform-provided agent surfaces
@@ -720,7 +750,7 @@ function linksShowApi(context: ScanContext): boolean {
   // Relative links resolve against the page itself, which may sit below a redirect.
   const links = hrefs.flatMap((link) => {
     try {
-      return [new URL(link.href, context.home.url)];
+      return [new URL(link.href, context.page.url)];
     } catch {
       return [];
     }

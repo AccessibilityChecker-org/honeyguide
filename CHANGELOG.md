@@ -127,6 +127,14 @@ carries its own format version, and any calibration change is listed here.
   `graphql` or `swagger` path counts only at the root or under `/api`. A documentation
   site such as MDN gets `na` on the four API checks, not `fail`.
 
+- Breaking: `ScanContext.home` is renamed to `ScanContext.page`. The field holds the
+  response for the scanned page, which is the origin homepage only on a homepage scan.
+  `ScanContext.originHome` holds the origin homepage. Code that reads `context.home` must
+  read `context.page`, or `context.originHome` when it needs the homepage.
+- A scan parses each page body once. Before, each rule that read the homepage, the
+  soft-404 page, a trust page, `/pricing` or `/cart` parsed that body again. The report
+  does not change.
+
 ### Fixed
 
 - A response body that a connection reset cuts short is now a `network` failure. Before,
@@ -164,6 +172,20 @@ carries its own format version, and any calibration change is listed here.
   byte budget. A homepage that reset this way stopped the scan with `BUDGET_EXCEEDED`
   and the advice to raise `maxTotalBytes`. It now stops the scan with
   `TARGET_UNREACHABLE`.
+
+### Fixed
+
+- `trust-pages` finds the about, contact and privacy pages that the homepage links to on
+  the same origin. When no link names a page, the scan tries the fixed root paths, and
+  then the primary path under the locale prefix of the homepage URL. MDN keeps its about
+  page at `/en-US/about`, and the scan reported it as missing. A stub or a copy of the
+  homepage does not stop the search, so a thin linked page cannot hide a real `/about`.
+  The scan requests a linked page once when the interior sample also picks it. A page
+  scan no longer credits a copy of the homepage as a trust page.
+
+- On a page scan, `pricing-discoverable` and `cart-reachable` compare `/pricing` and
+  `/cart` with the origin homepage, not with the scanned page. A page scan credited a
+  copy of the homepage at these paths. A homepage scan of the same site did not.
 
 ## 1.0.0
 

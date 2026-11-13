@@ -98,7 +98,7 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
       if (isUsefulJsonDocument(context.resources.x402, REQUIRED_FIELDS.x402)) {
         return 'x402 payment descriptor at /.well-known/x402';
       }
-      if (context.home.headers.has('x-payment-info')) {
+      if (context.page.headers.has('x-payment-info')) {
         return 'x-payment-info header on homepage (MPP)';
       }
       return null;

@@ -113,13 +113,16 @@ content-negotiation variant and three fetches with real AI agent user-agent stri
 each reading only enough to recognise a challenge page; disable those with
 `--no-ua-probes`), robots.txt, the sitemap (the first 3 that robots.txt declares, else
 /sitemap.xml, up to 3 child sitemaps of an index, and 3 of the listed URLs on the site),
-one deliberately nonexistent path (soft-404 probe), up to 4 interior pages, /about,
-/contact and /privacy (their `-us` / `-policy` variants only when the first path does
-not answer), /pricing, /cart, 21 well-known documents (llms.txt, AGENTS.md, OpenAPI,
-MCP, OAuth, UCP, and friends), and up to 3 API descriptions that the homepage names in a
-`Link` header with `rel="service-desc"` or `rel="describedby"`. A failed response is
-read to 256 KB at most, since nothing is graded on a 404 page's content. Everything goes
-out in one wave, so a scan of a responsive site takes a few seconds.
+one deliberately nonexistent path (soft-404 probe), up to 4 interior pages, the about,
+contact and privacy pages (the page the homepage links to first, then /about, /contact
+and /privacy, then their `-us` / `-policy` variants, then /about, /contact or /privacy
+under the homepage locale such as `/en-US/about`, each only when the one before gives no
+page with content; a linked page that is also an interior sample is fetched once),
+/pricing, /cart, 21 well-known documents (llms.txt, AGENTS.md, OpenAPI, MCP, OAuth, UCP,
+and friends), and up to 3 API descriptions that the homepage names in a `Link` header
+with `rel="service-desc"` or `rel="describedby"`. A failed response is read to 256 KB at
+most, since nothing is graded on a 404 page's content. Everything goes out in one wave,
+so a scan of a responsive site takes a few seconds.
 
 **When the homepage redirects** (to `www`, to HTTPS, to a locale path or to a country
 domain), the scan reads the site where the homepage landed. Every request after the

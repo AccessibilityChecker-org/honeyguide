@@ -3,10 +3,9 @@
  * specifically so that machines can understand it.
  */
 
-import { HtmlDocument } from '../../html/document.js';
 import type { HttpResponse } from '../../net/http-client.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import { describeStatus, hasMeaningfulValue, isCatchAllPage, looksLikeText } from '../support.js';
+import type { CheckDefinition, CheckResult, ScanContext, TrustPageKind } from '../types.js';
+import { describeStatus, hasMeaningfulValue, looksLikeText, pageDocument } from '../support.js';
 import { carriesNoEvidence } from '../../net/http-client.js';
 import { isRecord } from '../../validate.js';
 
@@ -48,16 +47,6 @@ const ORGANIZATION_OR_SITE = /^(?:Organization|OnlineStore|Corporation|LocalBusi
 const LLMS_PLACEHOLDER_CHARS = 100;
 const LLMS_MAX_CHARS = 30_000;
 const LLMS_LINKS_PROBED = 3;
-/**
- * The least main-content text a trust page needs before it counts as real.
- *
- * Measured on the page's OWN copy — `<main>`, or the body without header, nav,
- * footer and aside — since a shared navigation menu made every page look like
- * every other. That also makes the number smaller than it was when chrome was
- * counted: a genuine contact page is a few hundred characters of address,
- * hours and email, and the one on a store we measured is 451.
- */
-const TRUST_PAGE_MIN_CHARS = 200;
 const CONTEXT_BUDGET_CHARS = 100_000;
 /** Probing a link only needs enough to tell content from an error page. */
 const PROBE_CAP = 256 * 1024;
@@ -235,7 +224,7 @@ async function probeLinks(context: ScanContext, links: readonly string[]): Promi
       // A probe an earlier scan's budget refused is still not evidence here.
       if (carriesNoEvidence(probe.failure)) context.access.note(probe.failure?.message);
       if (!probe.ok || probe.body === '') return href;
-      const readable = HtmlDocument.parse(probe.body).text.length >= LINKED_PAGE_MIN_CHARS;
+      const readable = pageDocument(probe).text.length >= LINKED_PAGE_MIN_CHARS;
       return readable ? null : href;
     }),
   );
@@ -389,18 +378,17 @@ function organizationSchema(context: ScanContext): CheckResult {
 }
 
 function trustPages(context: ScanContext): CheckResult {
-  const pages: readonly (readonly [string, HttpResponse])[] = [
+  // A read of a response that the scan never sent marks the check unmeasured.
+  // The verdicts come from these responses and the soft-404 page, so the check
+  // reads all of them.
+  const { notFound } = context;
+  const pages: readonly (readonly [TrustPageKind, HttpResponse])[] = [
     ['about', context.about],
     ['contact', context.contact],
     ['privacy', context.privacy],
   ];
 
-  const good = pages
-    .filter(([, response]) => {
-      if (!response.ok || textLengthOf(response) < TRUST_PAGE_MIN_CHARS) return false;
-      return !isCatchAllPage(context, response);
-    })
-    .map(([name]) => name);
+  const good = pages.filter(([name]) => context.trustPagesVerified[name]).map(([name]) => name);
   const missing = pages.map(([name]) => name).filter((name) => !good.includes(name));
 
   if (good.length === 3) {
@@ -412,9 +400,7 @@ function trustPages(context: ScanContext): CheckResult {
       evidence: `${good.join(', ')} verified: missing: ${missing.join(', ')}`,
     };
   }
-  const fallbackNote = context.notFound.ok
-    ? ' (the site answers unknown paths with a generic page)'
-    : '';
+  const fallbackNote = notFound.ok ? ' (the site answers unknown paths with a generic page)' : '';
   return {
     status: 'fail',
     evidence: `no about/contact/privacy pages with distinct content found${fallbackNote}`,
@@ -428,7 +414,7 @@ function contentFreshness(context: ScanContext): CheckResult {
   // Presence is not the signal; a parseable, plausible date is. A header or
   // meta tag carrying an empty or invalid value was credited as freshness.
   const signals = [
-    isDateLike(context.home.headers.text('last-modified')) ? 'Last-Modified header' : null,
+    isDateLike(context.page.headers.text('last-modified')) ? 'Last-Modified header' : null,
     isDateLike(modifiedMeta) ? 'modified-time meta' : null,
     context.jsonLd.hasDateModified ? 'dateModified in JSON-LD' : null,
     // An empty datetime attribute carries no date, so it is not a signal.
@@ -476,11 +462,6 @@ function contextBudget(context: ScanContext): CheckResult {
     status: 'partial',
     evidence: `largest measured page ≈ ${size} tokens, past what fits in one model pass`,
   };
-}
-
-/** Rendered text length of an HTML response. */
-function textLengthOf(response: HttpResponse): number {
-  return HtmlDocument.parse(response.body).mainText.length;
 }
 
 export const machineContentChecks: readonly CheckDefinition[] = [
@@ -561,7 +542,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Make /about, /contact and /privacy resolve to real pages with substance, not stubs. These URLs are where a machine looks first when deciding whether a business is real.',
+      'Publish about, contact and privacy pages with substance, not stubs, and link to them from the homepage. A machine follows those links, or tries /about, /contact and /privacy, when it decides whether a business is real.',
     run: trustPages,
   },
   {

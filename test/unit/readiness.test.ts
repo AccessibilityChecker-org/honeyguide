@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 
 import {
   CHECKS,
@@ -16,14 +16,21 @@ import {
 } from '../../src/readiness/index.js';
 import { isChallengePage } from '../../src/readiness/bot-protection.js';
 import { hasApiSurface, parseRobots } from '../../src/readiness/support.js';
+import { HtmlDocument } from '../../src/html/document.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
-import type { ScanContext } from '../../src/readiness/types.js';
+import type { ReadinessCheck, ScanContext } from '../../src/readiness/types.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
-import type { Routes } from '../support/readiness.js';
-import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
+import type { Route, Routes } from '../support/readiness.js';
+import {
+  checksById,
+  requireCheck,
+  routedFetch,
+  scanRoutes,
+  scanWithFetch,
+} from '../support/readiness.js';
 
 const PROBE_NAMES = new RegExp(PROBE_USER_AGENTS.map(([name]) => name).join('|'), 'i');
 
@@ -716,6 +723,59 @@ describe('readiness: a catch-all page is not the page asked for', () => {
       assert.equal(byId[id]?.status, 'fail', `${id}: ${byId[id]?.evidence ?? 'missing'}`);
     }
     assert.match(byId['cart-reachable']?.evidence ?? '', /catch-all/);
+  });
+});
+
+describe('readiness: a copy of the homepage on a scan of another page', () => {
+  const html = { 'content-type': 'text/html' };
+  const page = (title: string, text: string): Route => ({
+    headers: html,
+    chunks: [
+      `<html lang="en"><head><title>${title}</title></head><body><main><h1>${title}</h1>
+      <p>${text.repeat(20)}</p><button>Add to cart</button></main></body></html>`,
+    ],
+  });
+  const homepage = page('Boot shop', 'Handmade boots from a small workshop. ');
+  const boots = page('Boots', 'Leather boots in six sizes and three colours. ');
+  const realPricing = page('Pricing', 'Every pair of boots costs the same, with free repairs. ');
+  const realCart = page('Cart', 'Your cart is empty. Add a pair of boots to start an order. ');
+
+  const statuses = async (
+    routes: Routes,
+    ids: readonly string[],
+  ): Promise<{ home: string[]; boots: string[] }> => {
+    const { fetch } = routedFetch({ '/': homepage, '/boots': boots, ...routes });
+    const options = { fetch, resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://boots.example', options);
+    const onHome = await scanPage('https://boots.example/', origin, options);
+    const onBoots = await scanPage('https://boots.example/boots', origin, options);
+    const read = (report: typeof onHome): string[] =>
+      ids.map((id) => `${id}: ${requireCheck(report, id).status}`);
+    return { home: read(onHome), boots: read(onBoots) };
+  };
+
+  it('does not credit a copy of the homepage at /pricing', async () => {
+    const { home, boots: onBoots } = await statuses({ '/pricing': homepage }, [
+      'pricing-discoverable',
+    ]);
+    assert.deepEqual(home, ['pricing-discoverable: fail']);
+    assert.deepEqual(onBoots, home);
+  });
+
+  it('does not credit a copy of the homepage at /cart', async () => {
+    const { home, boots: onBoots } = await statuses({ '/cart': homepage }, ['cart-reachable']);
+    assert.deepEqual(home, ['cart-reachable: fail']);
+    assert.deepEqual(onBoots, home);
+  });
+
+  it('still credits a real /pricing and a real /cart page', async () => {
+    const ids = ['pricing-discoverable', 'cart-reachable'];
+    const { home, boots: onBoots } = await statuses(
+      { '/pricing': realPricing, '/cart': realCart },
+      ids,
+    );
+    assert.deepEqual(home, ['pricing-discoverable: pass', 'cart-reachable: pass']);
+    assert.deepEqual(onBoots, home);
   });
 });
 
@@ -1447,5 +1507,388 @@ describe('readiness: HTTP 429 across the split API and the probes', () => {
     assert.equal(check?.unmeasured, true);
     assert.match(check?.evidence ?? '', /rate limited/);
     assert.match(report.mcp?.evidence ?? '', /not measured: .*rate limited/, report.mcp?.evidence);
+  });
+});
+
+describe('readiness: trust pages that the homepage links to', () => {
+  // Shaped on MDN: the root redirects to a locale, the about page lives under
+  // that locale, and the footer links to it. The fixed root paths all 404.
+  const html = { 'content-type': 'text/html' };
+  const page = (title: string, body: string): string =>
+    `<html lang="en"><head><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`;
+  const copy = (text: string): string => `<p>${text.repeat(12)}</p>`;
+  const home = (footer: string): string =>
+    page('Docs', `${copy('Resources for developers, by developers. ')}<footer>${footer}</footer>`);
+  const localeSite = (footer: string): Routes => ({
+    '/': { status: 302, headers: { location: '/en-US/' }, chunks: [] },
+    '/en-US/': { headers: html, chunks: [home(footer)] },
+    '/en-US/about': {
+      headers: html,
+      chunks: [page('About', copy('We document the open web for everyone who builds it. '))],
+    },
+    '/en-US/contact': {
+      headers: html,
+      chunks: [page('Contact', copy('Write to the team through the community forum or by post. '))],
+    },
+    '/en-US/legal/privacy-notice': {
+      headers: html,
+      chunks: [page('Privacy notice', copy('What we collect, why, and how long we keep it. '))],
+    },
+  });
+  const trustPage = (title: string): Route => ({
+    headers: html,
+    chunks: [page(title, copy(`${title} of a small workshop that makes boots. `))],
+  });
+
+  const scan = async (
+    site: string,
+    routes: Routes,
+  ): Promise<{ trust: ReadinessCheck; urls: string[] }> => {
+    const fetcher = routedFetch(routes);
+    const report = await scanWithFetch(site, fetcher.fetch, { uaProbes: false });
+    return {
+      trust: requireCheck(report, 'trust-pages'),
+      urls: fetcher.requests.map((request) => request.url),
+    };
+  };
+  const count = (urls: readonly string[], path: string): number =>
+    urls.filter((url) => new URL(url).pathname === path).length;
+
+  it('finds the about and privacy links and the contact page under the locale prefix', async () => {
+    const { trust } = await scan(
+      'https://docs.example',
+      localeSite(
+        '<a href="/en-US/about">About</a> <a href="/en-US/legal/privacy-notice">Privacy notice</a>',
+      ),
+    );
+    assert.equal(trust.status, 'pass', trust.evidence);
+  });
+
+  it('reports the about page as missing on a site that has none', async () => {
+    const routes: Record<string, Route> = {
+      ...localeSite('<a href="/en-US/legal/privacy-notice">Privacy notice</a>'),
+    };
+    delete routes['/en-US/about'];
+    const { trust } = await scan('https://docs.example', routes);
+    assert.equal(trust.status, 'partial', trust.evidence);
+    assert.match(trust.evidence, /missing: about$/);
+  });
+
+  it('follows neither a link to another origin nor a deep article that only says "Privacy"', async () => {
+    const routes: Record<string, Route> = {
+      ...localeSite(
+        '<a href="https://www.other.example/about">About</a> ' +
+          '<a href="/en-US/docs/Web/Privacy">Privacy</a>',
+      ),
+      '/en-US/docs/Web/Privacy': {
+        headers: html,
+        chunks: [page('Privacy on the web', copy('Browsers limit tracking in several ways. '))],
+      },
+    };
+    delete routes['/en-US/about'];
+    delete routes['/en-US/legal/privacy-notice'];
+    const { trust, urls } = await scan('https://docs.example', routes);
+    assert.ok(!urls.some((url) => url.includes('other.example')), 'left the origin');
+    assert.match(trust.evidence, /missing: about, privacy$/);
+  });
+
+  it('resolves a relative link against the page the homepage landed on', async () => {
+    const { trust } = await scan(
+      'https://docs.example',
+      localeSite('<a href="legal/privacy-notice">Privacy notice</a>'),
+    );
+    assert.equal(trust.status, 'pass', trust.evidence);
+  });
+
+  it('uses the linked page before the fixed root path', async () => {
+    const { urls } = await scan('https://plain.example', {
+      '/': { headers: html, chunks: [home('<a href="/company/about-us">About us</a>')] },
+      '/company/about-us': trustPage('About us'),
+      '/about': trustPage('About'),
+    });
+    assert.equal(count(urls, '/about'), 0, 'the root path was tried although the link answered');
+  });
+
+  it('takes a link by its slug alone one level down, or by its text alone', async () => {
+    const footers = [
+      '<a href="/about_us">Who we are</a> <a href="/contact_us">Get in touch</a> ' +
+        '<a href="/privacy-notice">Your data</a>',
+      '<a href="/team">About us</a> <a href="/get-in-touch">Contact   us</a> ' +
+        '<a href="/legal/data">Privacy statement</a>',
+    ];
+    for (const footer of footers) {
+      const anchors = [...footer.matchAll(/href="([^"]+)">([^<]+)</g)];
+      const { trust } = await scan('https://plain.example', {
+        '/': { headers: html, chunks: [home(footer)] },
+        ...Object.fromEntries(anchors.map(([, path, text]) => [path, trustPage(text ?? '')])),
+      });
+      assert.equal(trust.status, 'pass', `${footer}: ${trust.evidence}`);
+    }
+  });
+
+  it('does not take a deeper link on its slug alone, or a link whose name is only part of its text or slug', async () => {
+    const links: readonly (readonly [string, string])[] = [
+      ['/blog/privacy', 'Why privacy matters'],
+      ['/cookies', 'About cookies'],
+      ['/blog/what-we-care-about', 'What we care about'],
+      ['/blog/stay-in-contact', 'Stay in contact'],
+      ['/blog/your-privacy', 'Your privacy'],
+      ['/sales', 'Contact sales'],
+      ['/cookie-choices', 'Privacy choices'],
+      ['/about-cookies', 'Cookies'],
+      ['/faq-about', 'FAQ'],
+      ['/contact-sales', 'Sales'],
+      ['/sales-contact', 'Talk to sales'],
+      ['/privacy-settings', 'Settings'],
+      ['/cookie-privacy', 'Cookie use'],
+    ];
+    const footer = links.map(([path, text]) => `<a href="${path}">${text}</a>`).join(' ');
+    const { trust } = await scan('https://plain.example', {
+      '/': { headers: html, chunks: [home(footer)] },
+      ...Object.fromEntries(links.map(([path, text]) => [path, trustPage(text)])),
+    });
+    assert.equal(trust.status, 'fail', trust.evidence);
+  });
+
+  it('treats a first path segment as a locale only when the page language agrees', async () => {
+    // "my" is not the language of the page; "enterprise" and "garden" only
+    // start or end with the code of that language.
+    for (const prefix of ['/my/', '/enterprise/', '/garden/']) {
+      const { urls } = await scan('https://plain.example', {
+        '/': { status: 302, headers: { location: prefix }, chunks: [] },
+        [prefix]: { headers: html, chunks: [home('')] },
+      });
+      assert.equal(count(urls, `${prefix}about`), 0, prefix);
+    }
+  });
+
+  it('tries only the root paths on a homepage that has no language and no locale', async () => {
+    const { urls } = await scan('https://plain.example', {
+      '/': {
+        headers: html,
+        chunks: [`<html><body><main>${copy('Boots, made by hand. ')}</main></body></html>`],
+      },
+    });
+    const aboutPaths = urls
+      .map((url) => new URL(url).pathname)
+      .filter((path) => path.includes('about'));
+    assert.deepEqual(aboutPaths, ['/about', '/about-us']);
+  });
+
+  it('finds the trust pages at the second root path when the homepage links to none', async () => {
+    const { trust } = await scan('https://plain.example', {
+      '/': { headers: html, chunks: [home('')] },
+      '/about-us': trustPage('About us'),
+      '/contact-us': trustPage('Contact us'),
+      '/privacy-policy': trustPage('Privacy policy'),
+    });
+    assert.equal(trust.status, 'pass', trust.evidence);
+  });
+
+  it('takes a page with exactly the minimum text when the first URL fails', async () => {
+    const { trust } = await scan('https://plain.example', {
+      '/': { headers: html, chunks: [home('')] },
+      '/about-us': {
+        headers: html,
+        chunks: [`<html lang="en"><body><main><p>${'a'.repeat(200)}</p></main></body></html>`],
+      },
+    });
+    assert.match(trust.evidence, /^about verified/);
+  });
+
+  it('tries the root path when the linked page is a stub or an error page', async () => {
+    const { trust } = await scan('https://plain.example', {
+      '/': {
+        headers: html,
+        chunks: [home('<a href="/about-stub">About</a> <a href="/gone">Contact</a>')],
+      },
+      '/about-stub': { headers: html, chunks: ['<html lang="en"><body>hi</body></html>'] },
+      '/about': trustPage('About'),
+      '/gone': {
+        status: 404,
+        headers: html,
+        chunks: [page('Contact', copy('This page moved. Search the site or go back home. '))],
+      },
+      '/contact': trustPage('Contact'),
+    });
+    assert.match(trust.evidence, /^about, contact verified/);
+  });
+
+  it('tries the root path when the linked page is the homepage again', async () => {
+    const homepage = home('<a href="/info">About</a>');
+    const { trust } = await scan('https://plain.example', {
+      '/': { headers: html, chunks: [homepage] },
+      '/info': { headers: html, chunks: [homepage] },
+      '/about': trustPage('About'),
+    });
+    assert.match(trust.evidence, /^about verified/);
+  });
+
+  it('does not take a copy of the homepage for a trust page on a scan of another page', async () => {
+    const homepage = home('');
+    const { fetch } = routedFetch({
+      '/': { headers: html, chunks: [homepage] },
+      '/about-us': { headers: html, chunks: [homepage] },
+      '/pricing': trustPage('Pricing'),
+    });
+    const options = { fetch, resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://plain.example', options);
+    const report = await scanPage('https://plain.example/pricing', origin, options);
+    const trust = requireCheck(report, 'trust-pages');
+    assert.equal(trust.status, 'fail', trust.evidence);
+  });
+
+  it('does not credit a copy of the homepage at the first trust URL on a scan of another page', async () => {
+    const homepage = home('');
+    const { fetch } = routedFetch({
+      '/': { headers: html, chunks: [homepage] },
+      '/about': { headers: html, chunks: [homepage] },
+      '/pricing': trustPage('Pricing'),
+    });
+    const options = { fetch, resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://plain.example', options);
+    const report = await scanPage('https://plain.example/pricing', origin, options);
+    const trust = requireCheck(report, 'trust-pages');
+    assert.equal(trust.status, 'fail', trust.evidence);
+  });
+
+  it('requests a linked trust page once when the interior sample also picks it', async () => {
+    const { urls } = await scan('https://plain.example', {
+      '/': {
+        headers: html,
+        chunks: [
+          home(
+            '<a href="/company/about">About</a> <a href="/company/contact">Contact</a> ' +
+              '<a href="/legal/privacy">Privacy</a>',
+          ),
+        ],
+      },
+      '/company/about': trustPage('About'),
+      '/company/contact': trustPage('Contact'),
+      '/legal/privacy': trustPage('Privacy'),
+    });
+    for (const path of ['/company/about', '/company/contact', '/legal/privacy']) {
+      assert.equal(count(urls, path), 1, path);
+    }
+  });
+
+  it('tries only the primary path under the locale prefix', async () => {
+    const { urls } = await scan('https://docs.example', {
+      '/': { status: 302, headers: { location: '/en-US/' }, chunks: [] },
+      '/en-US/': { headers: html, chunks: [home('')] },
+    });
+    assert.equal(count(urls, '/en-US/about'), 1);
+    assert.equal(count(urls, '/en-US/about-us'), 0);
+  });
+});
+
+describe('readiness: the page text that a check reads', () => {
+  const html = { 'content-type': 'text/html' };
+  const textPage = (chars: number): Route => ({
+    headers: html,
+    chunks: [`<html><body><main><p>${'x'.repeat(chars)}</p></main></body></html>`],
+  });
+
+  it('credits /pricing from 200 characters of text', async () => {
+    const shop: Route = {
+      headers: html,
+      chunks: [
+        `<html lang="en"><head><title>Shop</title></head><body><main><h1>Shop</h1>
+        <p>${'Boots for every trail. '.repeat(20)}</p><button>Add to cart</button></main></body></html>`,
+      ],
+    };
+    const status = async (chars: number): Promise<string> => {
+      const report = await scanRoutes(
+        'https://shop.example',
+        { '/': shop, '/pricing': textPage(chars) },
+        { uaProbes: false },
+      );
+      return requireCheck(report, 'pricing-discoverable').status;
+    };
+
+    assert.equal(await status(200), 'pass');
+    assert.equal(await status(199), 'fail');
+  });
+
+  it('counts a page that llms.txt links to as readable from 200 characters of text', async () => {
+    const evidence = async (chars: number): Promise<string> => {
+      const report = await scanRoutes('https://store.example', {
+        ...GOOD_ROUTES,
+        '/docs': textPage(chars),
+      });
+      return requireCheck(report, 'llms-quality').evidence;
+    };
+
+    assert.match(await evidence(200), /2 probed links resolve/);
+    assert.match(await evidence(199), /1\/2 probed links do not lead to readable content/);
+  });
+
+  it('reads no content from the body of an error page', async () => {
+    const errorPage: Route = {
+      status: 500,
+      headers: html,
+      chunks: [
+        `<html lang="en"><head><title>Error</title>
+        <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Shop"}</script>
+        </head><body><main><h1>Error</h1><p>${'The server failed. '.repeat(40)}</p></main></body></html>`,
+      ],
+    };
+    const report = await scanRoutes(
+      'https://down.example',
+      { '/': errorPage },
+      { uaProbes: false },
+    );
+    const statuses = ['heading-hierarchy', 'json-ld', 'context-budget'].map(
+      (id) => `${id}: ${requireCheck(report, id).status}`,
+    );
+
+    assert.deepEqual(statuses, ['heading-hierarchy: fail', 'json-ld: fail', 'context-budget: na']);
+  });
+});
+
+describe('readiness: one parse per page body', () => {
+  it('parses each page body one time in a scan', async () => {
+    const page = (name: string, extra = ''): string =>
+      `<html lang="en"><head><title>${name}</title></head><body><main><h1>${name}</h1>
+      <p>${`Copy of the ${name} page. `.repeat(20)}</p>${extra}</main></body></html>`;
+    const bodies: Readonly<Record<string, string>> = {
+      '/': page(
+        'home',
+        '<a href="/about">About</a><a href="/blog/post">Post</a><button>Add to cart</button>',
+      ),
+      '/about': page('about'),
+      '/contact': page('contact'),
+      '/privacy': page('privacy'),
+      '/pricing': page('pricing'),
+      '/cart': page('cart'),
+      '/blog/post': page('post'),
+    };
+    const softNotFound = page('not found');
+    const site = (async (input: string) =>
+      new Response(bodies[new URL(input).pathname] ?? softNotFound, {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      })) as unknown as typeof fetch;
+
+    const parse = vi.spyOn(HtmlDocument, 'parse');
+    let parsed: string[];
+    try {
+      await scanWithFetch('https://shop.example', site, { uaProbes: false });
+      parsed = parse.mock.calls.map(([html]) => html).filter((html) => html !== '');
+    } finally {
+      parse.mockRestore();
+    }
+
+    const nameOf = (html: string): string => /<title>(.*?)<\/title>/.exec(html)?.[1] ?? html;
+    assert.deepEqual(parsed.map(nameOf).sort(), [
+      'about',
+      'cart',
+      'contact',
+      'home',
+      'not found',
+      'post',
+      'pricing',
+      'privacy',
+    ]);
   });
 });

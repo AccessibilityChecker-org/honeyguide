@@ -34,7 +34,7 @@ function hstsMaxAge(headerValue: string): number | null {
 
 /** Where the homepage actually ended up, which is what the browser applies policy to. */
 function finalUrl(context: ScanContext): string {
-  return context.home.url === '' ? context.origin : context.home.url;
+  return context.page.url === '' ? context.origin : context.page.url;
 }
 
 function httpsTransport(context: ScanContext): CheckResult {
@@ -52,7 +52,7 @@ function httpsTransport(context: ScanContext): CheckResult {
     };
   }
 
-  const header = context.home.headers.text('strict-transport-security');
+  const header = context.page.headers.text('strict-transport-security');
   if (header === '') {
     return { status: 'partial', evidence: 'HTTPS but no Strict-Transport-Security header' };
   }
@@ -199,7 +199,7 @@ interface HeaderTally {
 }
 
 function tallySecurityHeaders(context: ScanContext): HeaderTally {
-  const headers = context.home.headers;
+  const headers = context.page.headers;
   const enforcedCsp = headers.text('content-security-policy').trim();
   const reportOnlyCsp = headers.text('content-security-policy-report-only').trim();
   const frameOptions = headers.text('x-frame-options');

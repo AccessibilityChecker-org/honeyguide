@@ -12,7 +12,7 @@
  */
 
 import { errorMessage } from '../errors.js';
-import { HtmlDocument } from '../html/document.js';
+import type { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { carriesNoEvidence, originOf } from '../net/http-client.js';
 import {
@@ -28,6 +28,7 @@ import {
   type ResolvedReadinessOptions,
   type ScanContext,
   type SitemapReport,
+  type TrustPageKind,
   type UaProbe,
 } from './types.js';
 import { apiDescriptionLinks } from './link-header.js';
@@ -35,7 +36,10 @@ import { classifyAccess, describeBlock } from './bot-protection.js';
 import { fetchSitemap } from './sitemap.js';
 import {
   OPENAPI_KEYS,
+  TRUST_PAGE_MIN_CHARS,
   isSameSite,
+  normalisedText,
+  okDocument,
   openApiResponses,
   parseOpenApi,
   parseRobots,
@@ -253,10 +257,10 @@ export interface OriginContext {
   readonly origin: string;
   readonly finalOrigin: string;
   readonly home: HttpResponse;
-  readonly homeDocument: HtmlDocument;
   readonly resources: ResourceMap;
   readonly linkedApiDescriptions: readonly HttpResponse[];
   readonly fixedPages: FixedPages;
+  readonly trustPagesVerified: ScanContext['trustPagesVerified'];
   readonly uaProbes: readonly UaProbe[] | null;
   readonly sampled: readonly InteriorPage[];
   readonly readable: readonly InteriorPage[];
@@ -314,7 +318,7 @@ export async function buildOriginContext(
         'the location of the scanner, so a scan from another location can read another page',
     );
   }
-  const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
+  const homeDocument = okDocument(home);
 
   // A block page says nothing about the other paths, and forty more requests
   // to a site that refused the first one would only confirm the refusal.
@@ -327,19 +331,34 @@ export async function buildOriginContext(
   // One fan-out. Interior pages depend only on the homepage's links, so they
   // go out alongside the well-known documents rather than in a second wave
   // after them; two waves cost a whole round of latency on every scan.
-  const [resources, linkedApiDescriptions, fixedPages, uaProbes, sampled] = await Promise.all([
+  const getPage = sharedPageGetter(http, caps.html);
+  const homeLinks = {
+    document: homeDocument,
+    finalOrigin,
+    homeUrl: home.url,
+    homeText: normalisedText(home),
+  };
+  const [
+    resources,
+    linkedApiDescriptions,
+    { fixedPages, trustPagesVerified },
+    uaProbes,
+    sampled,
+  ] = await Promise.all([
     fetchWellKnownResources(http, finalOrigin, caps),
     fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.json),
-    fetchFixedPages(http, { origin, finalOrigin, finalUrl: home.url }, caps),
+    fetchFixedPages(http, { origin, finalOrigin, finalUrl: home.url }, caps, {
+      getPage,
+      homeLinks,
+    }),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
       : Promise.resolve(null),
-    sampleInteriorPages(http, {
+    sampleInteriorPages(getPage, {
       document: homeDocument,
       origin,
       finalUrl: home.url,
       limit: options.interiorPageLimit,
-      maxBytes: caps.html,
     }),
   ]);
   const readable = sampled.filter((page) => !carriesNoEvidence(page.response.failure));
@@ -355,10 +374,10 @@ export async function buildOriginContext(
     origin,
     finalOrigin,
     home,
-    homeDocument,
     resources,
     linkedApiDescriptions,
     fixedPages,
+    trustPagesVerified,
     uaProbes: graded.uaProbes,
     sampled,
     readable,
@@ -428,8 +447,7 @@ export function buildPageContext(
   const { fixedPages, sampled, readable, uaProbes } = originContext;
   const { sitemap, ...pageResponses } = fixedPages;
   const html = page.response.ok ? page.response.body : '';
-  const document =
-    page.response === originContext.home ? originContext.homeDocument : HtmlDocument.parse(html);
+  const document = okDocument(page.response);
   const warnings = [...originContext.warnings];
   if (page.response !== originContext.home && page.response.ok && page.response.truncated) {
     warnings.push(`${page.url} was larger than the response cap and was read only in part`);
@@ -449,7 +467,8 @@ export function buildPageContext(
     http,
     budget: http.budget,
     options,
-    home: page.response,
+    page: page.response,
+    originHome: originContext.home,
     pageAccess,
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,
@@ -458,6 +477,7 @@ export function buildPageContext(
     about: fixedPages.about,
     contact: fixedPages.contact,
     privacy: fixedPages.privacy,
+    trustPagesVerified: originContext.trustPagesVerified,
     resources,
     linkedApiDescriptions: originContext.linkedApiDescriptions,
     uaProbes,
@@ -579,12 +599,86 @@ interface Landing {
   readonly finalUrl: string;
 }
 
+/** What the homepage tells the trust-page lookup: its links and where it landed. */
+interface HomeLinks {
+  readonly document: HtmlDocument;
+  readonly finalOrigin: string;
+  readonly homeUrl: string;
+  /** The homepage text, to tell a link back to the homepage from a real page. */
+  readonly homeText: string;
+}
+
+/** A GET of an HTML page at the scan's HTML cap. */
+type PageGetter = (url: string) => Promise<HttpResponse>;
+
+/**
+ * One request per URL for the trust lookup and the interior sample together.
+ * A footer link to `/company/about` is usually both a trust page and a sample.
+ */
+function sharedPageGetter(http: HttpClient, maxBytes: number): PageGetter {
+  const pending = new Map<string, Promise<HttpResponse>>();
+  return (url) => {
+    const known = pending.get(url);
+    if (known !== undefined) return known;
+    const request = http.get(url, { maxBytes });
+    pending.set(url, request);
+    return request;
+  };
+}
+
+type TrustVerdicts = ScanContext['trustPagesVerified'];
+
+interface TrustPattern {
+  /** The root paths to try, primary first. */
+  readonly paths: readonly [string, ...string[]];
+  /** A last path segment that names this page. */
+  readonly slug: RegExp;
+  /** Link text that is the name of this page, and not a sentence that starts with it. */
+  readonly text: RegExp;
+}
+
+const TRUST_PATTERNS: Readonly<Record<TrustPageKind, TrustPattern>> = {
+  about: {
+    paths: ['/about', '/about-us'],
+    slug: /^about(?:[-_]us)?$/i,
+    text: /^about(?:\s+us)?$/i,
+  },
+  contact: {
+    paths: ['/contact', '/contact-us'],
+    slug: /^contact(?:[-_]us)?$/i,
+    text: /^contact(?:\s+us)?$/i,
+  },
+  privacy: {
+    paths: ['/privacy', '/privacy-policy'],
+    slug: /^privacy(?:[-_](?:policy|notice|statement))?$/i,
+    text: /^privacy(?:\s+(?:policy|notice|statement))?$/i,
+  },
+};
+
+/**
+ * Trust pages sit near the top of a site. A link deeper than this that says
+ * "Privacy" is an article about privacy, not the site's own policy.
+ */
+const MAX_TRUST_LINK_DEPTH = 2;
+
+/**
+ * A slug alone names the page only one level down: `/blog/privacy` is a post,
+ * and `/privacy` is the policy.
+ */
+const MAX_SLUG_ONLY_DEPTH = 1;
+
+/** A first path segment such as `en`, `nl` or `en-US`. */
+const LOCALE_SEGMENT = /^([a-z]{2})(?:[-_][A-Za-z]{2,4})?$/;
+
 async function fetchFixedPages(
   http: HttpClient,
   { origin, finalOrigin, finalUrl }: Landing,
   caps: Readonly<Record<DocumentKind, number>>,
-): Promise<FixedPages> {
+  { getPage, homeLinks }: { readonly getPage: PageGetter; readonly homeLinks: HomeLinks },
+): Promise<{ readonly fixedPages: FixedPages; readonly trustPagesVerified: TrustVerdicts }> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
+  const trustPage = (kind: TrustPageKind): Promise<TrustLookup> =>
+    firstRealPage(getPage, trustPageUrls(kind, origin, homeLinks), homeLinks.homeText);
   // A crawler that follows the homepage redirect reads the files on that host,
   // so every request here goes to `finalOrigin`.
   const robotsRequest = http.get(`${finalOrigin}/robots.txt`, { maxBytes: caps.text });
@@ -602,34 +696,133 @@ async function fetchFixedPages(
     http.get(`${finalOrigin}${probePath}`, { maxBytes: caps.html }),
     http.get(finalUrl, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
     sitemapRequest,
-    firstAnswering(http, [`${finalOrigin}/about`, `${finalOrigin}/about-us`], caps.html),
-    firstAnswering(http, [`${finalOrigin}/contact`, `${finalOrigin}/contact-us`], caps.html),
-    firstAnswering(http, [`${finalOrigin}/privacy`, `${finalOrigin}/privacy-policy`], caps.html),
+    trustPage('about'),
+    trustPage('contact'),
+    trustPage('privacy'),
   ]);
 
-  return { robots, notFound, markdown, sitemap, about, contact, privacy };
+  // A page that matches the soft-404 page is the site's fallback for any path.
+  const notFoundText = notFound.ok ? normalisedText(notFound) : null;
+  const verified = (lookup: TrustLookup): boolean =>
+    lookup.real && normalisedText(lookup.response) !== notFoundText;
+  return {
+    fixedPages: {
+      robots,
+      notFound,
+      markdown,
+      sitemap,
+      about: about.response,
+      contact: contact.response,
+      privacy: privacy.response,
+    },
+    trustPagesVerified: {
+      about: verified(about),
+      contact: verified(contact),
+      privacy: verified(privacy),
+    },
+  };
 }
 
 /**
- * The first of these paths that answers, trying the next only when one fails.
+ * Where to look for one trust page, in order: the page the homepage links to,
+ * the fixed root paths, then the primary path under the homepage's locale.
  *
- * The variants used to be fetched in parallel with their primaries and the
- * first success kept. The result is identical -- the first that answers, else
- * the primary -- and three requests fewer on every site whose `/about`,
- * `/contact` and `/privacy` exist, which is most of them.
+ * The link comes first because it is the URL that the site itself uses. No
+ * fixed root path reaches an about page at `/en-US/about`.
  */
-async function firstAnswering(
-  http: HttpClient,
-  urls: readonly [string, ...string[]],
-  maxBytes: number,
-): Promise<HttpResponse> {
-  const primary = await http.get(urls[0], { maxBytes });
-  if (primary.ok) return primary;
-  for (const url of urls.slice(1)) {
-    const variant = await http.get(url, { maxBytes });
-    if (variant.ok) return variant;
+function trustPageUrls(
+  kind: TrustPageKind,
+  origin: string,
+  homeLinks: HomeLinks,
+): readonly [string, ...string[]] {
+  const { paths } = TRUST_PATTERNS[kind];
+  const locale = localePrefix(homeLinks);
+  // The fixed paths go to the host where the homepage landed, like every other request.
+  const rooted = paths.map((path) => `${homeLinks.finalOrigin}${path}`);
+  // Only the primary path under the locale: each extra guess is one more
+  // sequential request on a site that has no such page.
+  const localized = locale === null ? [] : [`${homeLinks.finalOrigin}/${locale}${paths[0]}`];
+  const first = linkedTrustPage(kind, origin, homeLinks, locale) ?? `${homeLinks.finalOrigin}${paths[0]}`;
+  const rest = [...rooted, ...localized].filter((url) => url !== first);
+  return [first, ...rest];
+}
+
+/** The first same-origin homepage link that names this trust page, if any. */
+function linkedTrustPage(
+  kind: TrustPageKind,
+  origin: string,
+  homeLinks: HomeLinks,
+  locale: string | null,
+): string | null {
+  const pattern = TRUST_PATTERNS[kind];
+  for (const link of homeLinks.document.links()) {
+    // A relative link resolves against the page it is on. On a homepage that
+    // redirects to `/en-US/`, `about` means `/en-US/about`, not `/about`.
+    const candidate = internalPath(link.href, origin, homeLinks.homeUrl);
+    if (candidate !== null && namesTrustPage(pattern, link.text, candidate.path, locale)) {
+      return candidate.url;
+    }
   }
-  return primary;
+  return null;
+}
+
+/** Does this link name the trust page, by its text or by its path after the locale? */
+function namesTrustPage(
+  pattern: TrustPattern,
+  linkText: string,
+  path: string,
+  locale: string | null,
+): boolean {
+  const all = path.split('/').filter((segment) => segment !== '');
+  const segments = locale !== null && all[0] === locale ? all.slice(1) : all;
+  if (segments.length === 0 || segments.length > MAX_TRUST_LINK_DEPTH) return false;
+  if (pattern.text.test(linkText.trim().replace(/\s+/g, ' '))) return true;
+  return segments.length <= MAX_SLUG_ONLY_DEPTH && pattern.slug.test(segments.at(-1) ?? '');
+}
+
+/**
+ * The first path segment of the homepage URL, when it is a locale.
+ *
+ * A two-letter segment is a locale only when the page language agrees with it:
+ * `/en-US/` on an English page is one, `/my/` on an English page is not.
+ */
+function localePrefix(homeLinks: HomeLinks): string | null {
+  const { pathname } = new URL(homeLinks.homeUrl);
+  const first = pathname.split('/')[1] ?? '';
+  const language = LOCALE_SEGMENT.exec(first)?.[1]?.toLowerCase();
+  const pageLanguage = homeLinks.document.lang?.trim().slice(0, 2).toLowerCase();
+  return language !== undefined && language === pageLanguage ? first : null;
+}
+
+/** One trust page lookup: the response, and whether it is a real page. */
+interface TrustLookup {
+  readonly response: HttpResponse;
+  readonly real: boolean;
+}
+
+/**
+ * The first of these URLs that gives a real page, tried in sequence because
+ * most sites answer the first URL. A stub or a copy of the homepage does not
+ * stop the search.
+ */
+async function firstRealPage(
+  getPage: PageGetter,
+  urls: readonly [string, ...string[]],
+  homeText: string,
+): Promise<TrustLookup> {
+  const primary = await getPage(urls[0]);
+  if (isRealPage(primary, homeText)) return { response: primary, real: true };
+  for (const url of urls.slice(1)) {
+    const variant = await getPage(url);
+    if (isRealPage(variant, homeText)) return { response: variant, real: true };
+  }
+  return { response: primary, real: false };
+}
+
+function isRealPage(response: HttpResponse, homeText: string): boolean {
+  if (!response.ok) return false;
+  const text = normalisedText(response);
+  return text.length >= TRUST_PAGE_MIN_CHARS && text !== homeText;
 }
 
 async function fetchUaProbes(
@@ -650,18 +843,17 @@ interface InteriorSample {
   readonly origin: string;
   readonly finalUrl: string;
   readonly limit: number;
-  readonly maxBytes: number;
 }
 
 async function sampleInteriorPages(
-  http: HttpClient,
+  getPage: PageGetter,
   sample: InteriorSample,
 ): Promise<InteriorPage[]> {
   const urls = sampleInternalLinks(sample.document, sample.origin, sample.finalUrl, sample.limit);
   return Promise.all(
     urls.map(async (url) => {
-      const response = await http.get(url, { maxBytes: sample.maxBytes });
-      return { url, response, document: HtmlDocument.parse(response.ok ? response.body : '') };
+      const response = await getPage(url);
+      return { url, response, document: okDocument(response) };
     }),
   );
 }
