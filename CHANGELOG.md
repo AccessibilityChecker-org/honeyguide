@@ -22,6 +22,18 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- `ai-crawler-access` puts each known bot in one of three groups: search crawlers,
+  assistant agents and training crawlers. The check scores access for search crawlers
+  and assistant agents only. A robots.txt that blocks only training crawlers gets full
+  points. The evidence reports that block as `na` with a note.
+  `meta-robots-indexable` uses the same groups: an X-Robots-Tag `noindex` scoped to a
+  training crawler such as `GPTBot` does not fail the check.
+
+- `agent-ua-reachability` sends its probes as the assistant agents ChatGPT-User,
+  Claude-User and Perplexity-User, not as ClaudeBot, GPTBot and PerplexityBot. A site
+  can allow a crawler only from the IP addresses of its provider, so the evidence says
+  that the probe does not come from those addresses.
+
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

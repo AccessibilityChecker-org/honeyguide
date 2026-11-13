@@ -76,9 +76,10 @@ issue against any weight.
 
 Some checks you won't find in a crawler:
 
-- **Behavioral reachability.** Fetches your homepage _as_ ClaudeBot, GPTBot, and
-  PerplexityBot and compares to a baseline fetch. A robots.txt allow means nothing if the
-  WAF 403s the same user agents.
+- **Behavioral reachability.** Fetches your homepage _as_ the assistant agents
+  ChatGPT-User, Claude-User and Perplexity-User and compares to a baseline fetch. A
+  robots.txt allow means nothing if the WAF 403s the same user agents. The requests do
+  not come from the IP addresses of those providers.
 - **Interior-page sampling.** Catches sites that server-render only the front door.
 - **llms.txt quality, not just presence.** Index format, balanced code fences, and whether
   the links in it actually resolve to content.

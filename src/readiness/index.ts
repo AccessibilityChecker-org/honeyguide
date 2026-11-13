@@ -90,7 +90,8 @@ import type {
 export type * from './types.js';
 export { GUIDANCE } from './guidance.js';
 export { EMERGING_CAP, EMERGING_SIGNALS } from './emerging.js';
-export { PROBE_USER_AGENTS, DEFAULT_USER_AGENT } from './context.js';
+export { DEFAULT_USER_AGENT } from './context.js';
+export { PROBE_USER_AGENTS } from './bots.js';
 
 /** The full check registry. To add a check, add it to the matching category file. */
 export const CHECKS: readonly CheckDefinition[] = [

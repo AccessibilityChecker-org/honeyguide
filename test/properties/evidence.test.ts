@@ -15,7 +15,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { checkReadiness } from '../../src/readiness/index.js';
+import { PROBE_USER_AGENTS, checkReadiness } from '../../src/readiness/index.js';
 import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
 import { APP_SHELL, GOOD_ROUTES, MINIMAL_HOME, RICH_HOME } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
@@ -302,7 +302,7 @@ describe('property: evidence strings are readable and honest', () => {
       const counting = (async (url: string, init: RequestInit) => {
         const headers = (init.headers ?? {}) as Record<string, string>;
         const agent = headers['user-agent'] ?? '';
-        if (/ClaudeBot|GPTBot|PerplexityBot/i.test(agent)) probesSent += 1;
+        if (PROBE_USER_AGENTS.some(([name]) => agent.includes(name))) probesSent += 1;
         return new URL(url).pathname === '/'
           ? new Response(home, { status: 200, headers: { 'content-type': 'text/html' } })
           : new Response('not found', { status: 404 });

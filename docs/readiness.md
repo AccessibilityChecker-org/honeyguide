@@ -180,9 +180,9 @@ agents" rather than as unassigned.
 | id                        | w   | What it verifies                                                                                                                                       |
 | ------------------------- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `http-accessibility`      | 7   | Homepage answers 200 text/html to a generic client; no bot-challenge page.                                                                             |
-| `meta-robots-indexable`   | 3   | No noindex in meta robots / X-Robots-Tag.                                                                                                              |
-| `agent-ua-reachability`   | 7   | **Behavioral**: fetches the homepage AS ClaudeBot, GPTBot, and PerplexityBot and compares to the baseline: catches WAF blocks robots.txt can't reveal. |
-| `ai-crawler-access`       | 5   | **Declared**: robots.txt doesn't blanket-block the 16 known AI crawlers/agent fetchers from `/`. Specific-group precedence honoured.                   |
+| `meta-robots-indexable`   | 3   | No noindex in meta robots / X-Robots-Tag for all crawlers, a search crawler or an assistant agent.                                                     |
+| `agent-ua-reachability`   | 7   | **Behavioral**: fetches the homepage AS ChatGPT-User, Claude-User and Perplexity-User vs. the baseline: catches WAF blocks robots.txt can't reveal.    |
+| `ai-crawler-access`       | 5   | **Declared**: robots.txt lets search crawlers and assistant agents reach `/`; training crawlers are not scored. Specific-group precedence is honoured. |
 | `sitemap`                 | 4   | Sitemap declared in robots.txt **and** reachable.                                                                                                      |
 | `agent-friendly-404`      | 4   | A nonexistent path returns a real 404: soft 404s (200) fail; recovery links noted in evidence.                                                         |
 | `redirect-hygiene`        | 3   | No meta-refresh or near-empty JavaScript-redirect stub pages.                                                                                          |

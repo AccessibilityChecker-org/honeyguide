@@ -29,25 +29,7 @@ import {
   type UaProbe,
 } from './types.js';
 import { parseOpenApi, summarizeJsonLd } from './support.js';
-
-/**
- * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
- * (a WAF, a bot manager) rather than declarations in robots.txt.
- */
-export const PROBE_USER_AGENTS: readonly (readonly [string, string])[] = [
-  [
-    'ClaudeBot',
-    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)',
-  ],
-  [
-    'GPTBot',
-    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot',
-  ],
-  [
-    'PerplexityBot',
-    'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)',
-  ],
-];
+import { PROBE_USER_AGENTS } from './bots.js';
 
 export const DEFAULT_USER_AGENT =
   'Honeyguide-Readiness/1.0 (+https://github.com/AccessibilityChecker-org/honeyguide)';
