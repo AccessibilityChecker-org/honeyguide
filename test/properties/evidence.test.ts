@@ -17,6 +17,7 @@ import { describe, it } from 'vitest';
 
 import { PROBE_USER_AGENTS, checkReadiness } from '../../src/readiness/index.js';
 import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
+import { honeyguideError } from '../support/errors.js';
 import { APP_SHELL, GOOD_ROUTES, MINIMAL_HOME, RICH_HOME } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
 import { requireCheck, routedFetch } from '../support/readiness.js';
@@ -281,8 +282,7 @@ describe('property: evidence strings are readable and honest', () => {
           resolveDns: stubResolver({}),
           uaProbes: false,
         }),
-      (error: unknown) =>
-        error instanceof Error && /measured only \d+% of the applicable checks/.test(error.message),
+      honeyguideError('TARGET_UNREACHABLE', { origin: 'https://dies.example' }),
     );
   });
 
@@ -320,7 +320,7 @@ describe('property: evidence strings are readable and honest', () => {
       // threshold, which is refused outright. That is a stricter answer than
       // the one under test, so it satisfies the property.
       if (outcome instanceof Error) {
-        assert.match(outcome.message, /measured only \d+% of the applicable checks/);
+        assert.ok(honeyguideError('BUDGET_EXCEEDED')(outcome));
         continue;
       }
       const check = requireCheck(outcome, 'agent-ua-reachability');

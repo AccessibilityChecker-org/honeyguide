@@ -8,6 +8,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
@@ -21,6 +22,7 @@ import { createPinnedFetch } from '../../src/net/pinned-fetch.js';
 import type { PinnedFetch } from '../../src/net/pinned-fetch.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import type { AllowedDestination } from '../../src/net/url-policy.js';
+import { honeyguideError } from '../support/errors.js';
 
 const BODY = `<html><body><p>${'Real copy that was gzipped on the wire. '.repeat(40)}</p></body></html>`;
 
@@ -140,7 +142,10 @@ describe('pinned transport', () => {
   it('refuses a destination the policy refuses, before connecting', async () => {
     const strict = await createPinnedFetch({ policy: new UrlPolicy({}) });
     try {
-      await assert.rejects(() => strict.fetch(`${origin}/`, {}), /non-public|loopback|refus/i);
+      await assert.rejects(
+        () => strict.fetch(`${origin}/`, {}),
+        honeyguideError('URL_REFUSED', { reason: 'non-public-address', addressClass: 'loopback' }),
+      );
     } finally {
       await strict.close();
     }
@@ -199,8 +204,7 @@ describe('pinned transport: the connector itself', () => {
     // fail closed rather than resolve the name itself.
     await assert.rejects(
       () => pinned.fetch(`${origin}/elsewhere`, { redirect: 'follow' }),
-      (error: unknown) =>
-        String((error as Error).cause ?? error).includes('no policy-approved address is pinned'),
+      (error: unknown) => honeyguideError('UNSUPPORTED_ENVIRONMENT')((error as Error).cause),
     );
     // The manual mode http-client uses returns the redirect itself, with the
     // Location that http-client revalidates. An opaque redirect would hide it.
@@ -348,10 +352,24 @@ describe('pinned transport: the connector itself', () => {
     const short = await createPinnedFetch({
       policy: new UrlPolicy({ allowPrivateAddresses: true }),
     });
-    await (await short.fetch(`${origin}/`, {})).text();
-    const started = Date.now();
-    await short.close();
-    assert.ok(Date.now() - started < 1_000);
+    const opened: Socket[] = [];
+    const record = (socket: Socket): void => {
+      opened.push(socket);
+    };
+    server.on('connection', record);
+    try {
+      await (await short.fetch(`${origin}/`, {})).text();
+      assert.equal(opened.length, 1, 'the pool keeps one connection open');
+      await short.close();
+      // An open socket holds the process open. The server sees the end of the
+      // connection only when the pool closed its side.
+      for (const socket of opened) {
+        if (!socket.destroyed) await once(socket, 'close');
+      }
+      await assert.rejects(async () => short.fetch(`${origin}/`, {}));
+    } finally {
+      server.off('connection', record);
+    }
   });
 
   /**

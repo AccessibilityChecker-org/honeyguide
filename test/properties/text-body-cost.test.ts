@@ -1,5 +1,5 @@
 /**
- * Ceilings on everything that reads a site-controlled TEXT body.
+ * Linear cost for everything that reads a site-controlled TEXT body.
  *
  * `regex-cost` finds regular expressions. That is the wrong key. When a ReDoS
  * in `/\]\([^)\n]{0,2048}\bapi\b/i` was fixed by replacing it with a
@@ -11,10 +11,9 @@
  * So this property test keys on the input instead: llms.txt, robots.txt, AGENTS.md and
  * the well-known JSON documents are all fetched from the scanned site and all
  * capped at a megabyte. Whatever technique reads them, reading them has to stay
- * cheap, and a rewrite cannot escape a ceiling that is attached to the file.
+ * cheap, and a rewrite cannot escape a limit that is attached to the file.
  */
 
-import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { isChallengePage } from '../../src/readiness/bot-protection.js';
@@ -28,11 +27,11 @@ import {
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
 import { stubResolver } from '../support/net.js';
+import { assertLinearCost } from '../support/cost.js';
 import { RICH_HOME } from '../support/fixtures.js';
 
-/** Matches the property tests' standard stress size; the real cap is a megabyte. */
-const STRESS_CHARS = 150_000;
-const CEILING_MS = 250;
+/** Matches the stress size of the regex property test; the real cap is a megabyte. */
+const STRESS_CHARS = 50_000;
 
 /**
  * Fillers chosen from the syntax these files are parsed with, because the
@@ -69,8 +68,9 @@ const FILLERS: readonly string[] = [
   'a',
 ];
 
-function filled(filler: string): string {
-  return filler.repeat(Math.max(1, Math.floor(STRESS_CHARS / filler.length)));
+/** How many times `filler` goes into the large input. */
+function repeatsOf(filler: string): number {
+  return Math.max(1, Math.floor(STRESS_CHARS / filler.length));
 }
 
 function textResponse(body: string): HttpResponse {
@@ -127,22 +127,15 @@ const READERS: readonly { readonly what: string; readonly read: (body: string) =
 
 describe('property: reading a site-controlled text body stays cheap', () => {
   for (const reader of READERS) {
-    it(reader.what, () => {
-      const slow: string[] = [];
+    it(reader.what, async () => {
       for (const filler of FILLERS) {
-        const body = filled(filler);
-        const started = process.hrtime.bigint();
-        reader.read(body);
-        const elapsed = Number(process.hrtime.bigint() - started) / 1e6;
-        if (elapsed > CEILING_MS) {
-          slow.push(`${JSON.stringify(filler)} repeated: ${elapsed.toFixed(0)}ms`);
-        }
+        await assertLinearCost(
+          `${reader.what} on ${JSON.stringify(filler)} repeated`,
+          repeatsOf(filler),
+          (repeats) => filler.repeat(repeats),
+          reader.read,
+        );
       }
-      assert.deepEqual(
-        slow,
-        [],
-        `${reader.what} is super-linear on ${STRESS_CHARS} characters of:\n  ${slow.join('\n  ')}`,
-      );
     });
   }
 });
@@ -155,26 +148,32 @@ describe('property: a whole scan stays cheap when every text resource is hostile
    */
   for (const filler of ['\n', '](', '# ', 'http://', '```', 'Access denied | ']) {
     it(`every well-known document is ${JSON.stringify(filler)} repeated`, async () => {
-      const hostile = filled(filler);
-      const fetchImpl = (async (url: string) => {
-        const path = new URL(url).pathname;
-        if (path === '/') {
-          return new Response(RICH_HOME, {
-            status: 200,
-            headers: { 'content-type': 'text/html' },
+      const scanOf = (repeats: number): (() => Promise<unknown>) => {
+        const hostile = filler.repeat(repeats);
+        const fetchImpl = (async (url: string) => {
+          const path = new URL(url).pathname;
+          if (path === '/') {
+            return new Response(RICH_HOME, {
+              status: 200,
+              headers: { 'content-type': 'text/html' },
+            });
+          }
+          return new Response(hostile, { status: 200, headers: { 'content-type': 'text/plain' } });
+        }) as unknown as typeof fetch;
+        return async () =>
+          checkReadiness('https://hostile.example', {
+            fetch: fetchImpl,
+            resolveDns: stubResolver({}),
+            uaProbes: false,
           });
-        }
-        return new Response(hostile, { status: 200, headers: { 'content-type': 'text/plain' } });
-      }) as unknown as typeof fetch;
+      };
 
-      const started = Date.now();
-      await checkReadiness('https://hostile.example', {
-        fetch: fetchImpl,
-        resolveDns: stubResolver({}),
-        uaProbes: false,
-      });
-      const elapsed = Date.now() - started;
-      assert.ok(elapsed < 5_000, `a scan of ${JSON.stringify(filler)} bodies took ${elapsed}ms`);
+      await assertLinearCost(
+        `a scan of ${JSON.stringify(filler)} bodies`,
+        repeatsOf(filler),
+        scanOf,
+        async (scan) => scan(),
+      );
     });
   }
 });

@@ -21,6 +21,8 @@ import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ReadinessCheck, ScanContext } from '../../src/readiness/types.js';
 import type { StubResponseSpec } from '../support/net.js';
+import { assertLinearCost } from '../support/cost.js';
+import { honeyguideError } from '../support/errors.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import type { Route, Routes } from '../support/readiness.js';
@@ -260,7 +262,7 @@ describe('readiness: sites that fail the fundamentals', () => {
     }) as unknown as typeof fetch;
     await assert.rejects(
       () => scanWithFetch('https://nope.example', deadFetch),
-      /could not reach https:\/\/nope\.example/,
+      honeyguideError('TARGET_UNREACHABLE', { origin: 'https://nope.example', kind: 'network' }),
     );
   });
 });
@@ -879,57 +881,66 @@ describe('readiness: sitemap probing', () => {
 });
 
 describe('readiness: regexes over site-controlled documents', () => {
-  it('stays linear on an llms.txt made of blank lines', () => {
+  it('stays linear on an llms.txt made of blank lines', async () => {
     // Three patterns over the same untrusted body were quadratic: `\s` matches
     // a newline, so from every line start the engine ran to the end of the
     // whitespace run and backtracked one character at a time. 64 KiB of blank
     // lines cost seconds of blocked event loop, which no deadline can interrupt.
-    const blanks = '\n'.repeat(131_072);
-    const headers = { text: (): string => 'text/plain' };
-    const llms = { ok: true, status: 200, body: blanks, headers } as unknown as HttpResponse;
-    const context = {
-      origin: 'https://x.example',
-      finalOrigin: 'https://x.example',
-      openapi: null,
-      text: '',
-      document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
-      resources: {
-        llms,
-        mcpJson: llms,
-        mcpCard: llms,
-        openapi: llms,
-        openapiWellKnown: llms,
-        swagger: llms,
-        apiDocs: llms,
-        apiCatalog: llms,
-        oauthProtectedResource: llms,
-        oauthAuthorizationServer: llms,
-      },
-      linkedApiDescriptions: [llms],
-    } as unknown as ScanContext;
+    const contextOf = (blankLines: number): ScanContext => {
+      const headers = { text: (): string => 'text/plain' };
+      const llms = {
+        ok: true,
+        status: 200,
+        body: '\n'.repeat(blankLines),
+        headers,
+      } as unknown as HttpResponse;
+      return {
+        origin: 'https://x.example',
+        finalOrigin: 'https://x.example',
+        openapi: null,
+        text: '',
+        document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+        resources: {
+          llms,
+          mcpJson: llms,
+          mcpCard: llms,
+          openapi: llms,
+          openapiWellKnown: llms,
+          swagger: llms,
+          apiDocs: llms,
+          apiCatalog: llms,
+          oauthProtectedResource: llms,
+          oauthAuthorizationServer: llms,
+        },
+        linkedApiDescriptions: [llms],
+      } as unknown as ScanContext;
+    };
 
-    const started = Date.now();
-    assert.equal(hasApiSurface(context), false);
-    discoverMcpEndpoints(context);
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 500, `128 KiB of blank lines took ${elapsed}ms`);
+    assert.equal(hasApiSurface(contextOf(131_072)), false);
+    await assertLinearCost('blank lines', 131_072, contextOf, (context) => {
+      hasApiSurface(context);
+      discoverMcpEndpoints(context);
+    });
   });
 
-  it('stays linear on an llms.txt made of repeated URL prefixes', () => {
-    const prefixes = 'http://'.repeat(32_000);
-    const headers = { text: (): string => 'text/plain' };
-    const llms = { ok: true, status: 200, body: prefixes, headers } as unknown as HttpResponse;
-    const context = {
-      origin: 'https://x.example',
-      finalOrigin: 'https://x.example',
-      document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
-      resources: { llms, mcpJson: llms, mcpCard: llms },
-    } as unknown as ScanContext;
+  it('stays linear on an llms.txt made of repeated URL prefixes', async () => {
+    const contextOf = (prefixes: number): ScanContext => {
+      const headers = { text: (): string => 'text/plain' };
+      const llms = {
+        ok: true,
+        status: 200,
+        body: 'http://'.repeat(prefixes),
+        headers,
+      } as unknown as HttpResponse;
+      return {
+        origin: 'https://x.example',
+        finalOrigin: 'https://x.example',
+        document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+        resources: { llms, mcpJson: llms, mcpCard: llms },
+      } as unknown as ScanContext;
+    };
 
-    const started = Date.now();
-    discoverMcpEndpoints(context);
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 500, `224 KiB of "http://" took ${elapsed}ms`);
+    await assertLinearCost('"http://" prefixes', 32_000, contextOf, discoverMcpEndpoints);
   });
 
   it('extracts a URL correctly after a character that changes length in lower case', () => {
@@ -984,18 +995,16 @@ describe('readiness: regexes over site-controlled documents', () => {
 });
 
 describe('readiness: challenge-page detection', () => {
-  it('is bounded on a body crafted to make the signature backtrack', () => {
+  it('is bounded on a body crafted to make the signature backtrack', async () => {
     // `/Access denied \| .* used Cloudflare/` behind a cheap, repeatable prefix
     // rescanned the rest of the line from every match position: a crafted
     // 1 MiB body took 37 seconds with the event loop blocked, so no deadline
     // or abort signal could fire.
-    const hostile = 'Access denied | '.repeat(131_072);
-    const started = Date.now();
-    const flagged = isChallengePage(hostile);
-    const elapsed = Date.now() - started;
+    const hostile = (prefixes: number): string => 'Access denied | '.repeat(prefixes);
 
-    assert.equal(flagged, false);
-    assert.ok(elapsed < 500, `a 2 MiB crafted body took ${elapsed}ms`);
+    assert.equal(isChallengePage(hostile(131_072)), false);
+    // The check reads the first 64 KiB, so the large input stays below that.
+    await assertLinearCost('"Access denied | " prefixes', 4_000, hostile, isChallengePage);
     assert.equal(
       isChallengePage(
         '<html><body>Access denied | shop.example used Cloudflare to restrict access</body></html>',
@@ -1081,35 +1090,42 @@ describe('readiness: option validation', () => {
   it('rejects an unknown option rather than ignoring it', async () => {
     await assert.rejects(
       () => checkReadiness('example.com', { fetch: validFetch, probes: true } as never),
-      /unknown option\(s\): probes/,
+      honeyguideError('INVALID_ARGUMENT', { unknownKeys: ['probes'] }),
     );
   });
 
   it('rejects an option of the wrong type', async () => {
     await assert.rejects(
       () => checkReadiness('example.com', { fetch: validFetch, probe: 'yes' } as never),
-      /probe must be a boolean, received a string/,
+      honeyguideError('INVALID_ARGUMENT', {
+        path: 'checkReadiness(options).probe',
+        expected: 'a boolean',
+        received: 'a string',
+      }),
     );
   });
 
   it('rejects an out-of-range numeric option', async () => {
     await assert.rejects(
       () => checkReadiness('example.com', { fetch: validFetch, maxConcurrent: 0 }),
-      /maxConcurrent must be at least 1/,
+      honeyguideError('INVALID_ARGUMENT', {
+        path: 'checkReadiness(options).maxConcurrent',
+        min: 1,
+      }),
     );
   });
 
   it('rejects a site that is not a string', async () => {
     await assert.rejects(
       () => checkReadiness(42 as never, { fetch: validFetch }),
-      /checkReadiness\(site\) must be a string/,
+      honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: 'a string' }),
     );
   });
 
   it('rejects an empty site', async () => {
     await assert.rejects(
       () => checkReadiness('   ', { fetch: validFetch }),
-      /checkReadiness\(site\) must not be empty/,
+      honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: undefined }),
     );
   });
 });
@@ -1209,7 +1225,7 @@ describe('readiness: DNS is a required control', () => {
           fetch: validFetch,
           resolveDns: stubResolver({ 'example.com': [] }),
         }),
-      /will not scan https:\/\/example\.com/,
+      honeyguideError('URL_REFUSED', { origin: 'https://example.com', reason: 'dns-failure' }),
     );
   });
 });

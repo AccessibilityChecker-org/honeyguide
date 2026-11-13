@@ -207,6 +207,12 @@ carries its own format version, and any calibration change is listed here.
   rows without `</tr>` end tags lost the cells of the later rows. The limit of 512 levels
   now counts `<html>` and `<body>`.
 
+### Fixed
+
+- `--dom` stops at 512 levels of nesting, where an HTML parser in a browser stops. The
+  cost of the DOM scan is quadratic in nesting depth. A 60 KB page of nested elements
+  with click handlers ended the DOM scan with a stack overflow.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this

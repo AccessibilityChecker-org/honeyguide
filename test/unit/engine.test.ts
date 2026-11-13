@@ -13,7 +13,9 @@ import { runRules } from '../../src/core/engine.js';
 import { defineRule } from '../../src/define-rule.js';
 import { AGENT_IMPACT } from '../../src/severity.js';
 import { impactRank, worstImpact } from '../../src/severity.js';
+import { assertCostOrder, JSDOM_SCAN_ORDER } from '../support/cost.js';
 import { scanHtml, violated, violatingNodes } from '../support/dom.js';
+import { honeyguideError } from '../support/errors.js';
 
 describe('rule registry', () => {
   it('exposes every rule with complete metadata', () => {
@@ -51,8 +53,9 @@ describe('scan results', () => {
   it('summarises by agent impact', () => {
     const results = scanHtml('<div onclick="x()">Buy</div>');
     assert.equal(results.honeyguide.worstAgentImpact, 'blocker');
-    assert.ok(results.honeyguide.byAgentImpact.blocker >= 1);
-    assert.equal(results.honeyguide.violationCount, results.violations.length);
+    assert.equal(results.honeyguide.byAgentImpact.blocker, 1);
+    assert.equal(results.violations.length, 1);
+    assert.equal(results.honeyguide.violationCount, 1);
   });
 
   it('ranks impacts consistently', () => {
@@ -68,9 +71,7 @@ describe('scan input validation', () => {
   it('rejects an HTML string with a message that says what to do', () => {
     assert.throws(
       () => scanDom('<div>not a document</div>' as unknown as Document),
-      (error: unknown) =>
-        error instanceof InvalidArgumentError &&
-        error.message.includes('scanDom(root) must be a Document or Element'),
+      honeyguideError('INVALID_ARGUMENT', { received: 'a string' }),
     );
   });
 
@@ -103,15 +104,18 @@ describe('scan input validation', () => {
     try {
       assert.throws(
         () => scanDom(document, 'nonsense' as never),
-        /scanDom\(options\) must be an object/,
+        honeyguideError('INVALID_ARGUMENT', { path: 'scanDom(options)', expected: 'an object' }),
       );
       assert.throws(
         () => scanDom(document, { rules: 'nonsemantic-control' } as never),
-        /scanDom\(options\)\.rules must be an array of strings/,
+        honeyguideError('INVALID_ARGUMENT', {
+          path: 'scanDom(options).rules',
+          expected: 'an array of strings',
+        }),
       );
       assert.throws(
-        () => scanDom(document, { rules: ['no-such-rule', 'nor-this'] }),
-        /scanDom\(options\)\.rules names unknown rule\(s\): honeyguide-no-such-rule, honeyguide-nor-this\./,
+        () => scanDom(document, { rules: ['no-such-rule'] }),
+        honeyguideError('INVALID_ARGUMENT', { unknown: ['honeyguide-no-such-rule'] }),
       );
     } finally {
       dom.window.close();
@@ -137,7 +141,7 @@ describe('scan input validation', () => {
     try {
       assert.throws(
         () => scanDom(dom.window.document as unknown as Document, { rulez: ['x'] } as never),
-        /scanDom\(options\) has unknown option\(s\): rulez/,
+        honeyguideError('INVALID_ARGUMENT', { unknownKeys: ['rulez'] }),
       );
     } finally {
       dom.window.close();
@@ -152,7 +156,7 @@ describe('scan input validation', () => {
           scanDom(dom.window.document as unknown as Document, {
             rules: ['nonsemantic-control', 'nonsemantic-controll'],
           }),
-        /names unknown rule\(s\): honeyguide-nonsemantic-controll/,
+        honeyguideError('INVALID_ARGUMENT', { unknown: ['honeyguide-nonsemantic-controll'] }),
       );
     } finally {
       dom.window.close();
@@ -165,7 +169,7 @@ describe('scan input validation', () => {
       const main = dom.window.document.querySelector('main');
       assert.ok(main);
       const results = scanDom(main as unknown as Element);
-      assert.ok(results.violations.length >= 1);
+      assert.equal(results.violations.length, 1);
     } finally {
       dom.window.close();
     }
@@ -386,32 +390,35 @@ describe('what a rule records reaches the result', () => {
 });
 
 describe('cost of serializing results', () => {
-  it('stays linear in sibling count when many nodes are reported', () => {
+  it('stays linear in sibling count when many nodes are reported', async () => {
     // `[...parent.children].filter(...).indexOf(element)` copies a live
     // collection and then searches it, once per reported node and again for
     // each ancestor, so serializing findings was quadratic in sibling count: a
     // category page with a thousand sibling links took 15 seconds inside
     // `scanDom()`, which has no deadline and no abort signal.
-    const timeFor = (count: number): number => {
-      const links = '<a href="/x">click here</a>'.repeat(count);
-      const dom = new JSDOM(`<!doctype html><body><div>${links}</div></body>`);
-      try {
-        const started = Date.now();
-        const results = scanDom(dom.window.document as unknown as Document, {
-          rules: ['ambiguous-control-name'],
-        });
-        const reported =
-          (results.violations[0]?.nodes.length ?? 0) + (results.incomplete[0]?.nodes.length ?? 0);
-        assert.equal(reported, count, 'every sibling should be reported');
-        return Date.now() - started;
-      } finally {
-        dom.window.close();
-      }
+    const doms: JSDOM[] = [];
+    const reported = (doc: Document): number => {
+      const results = scanDom(doc, { rules: ['ambiguous-control-name'] });
+      return (
+        (results.violations[0]?.nodes.length ?? 0) + (results.incomplete[0]?.nodes.length ?? 0)
+      );
     };
-
-    timeFor(100); // warm up, so the first run's JIT cost is not the measurement
-    const elapsed = timeFor(1_000);
-    assert.ok(elapsed < 2_000, `1,000 sibling findings took ${elapsed}ms`);
+    try {
+      await assertCostOrder(
+        { order: JSDOM_SCAN_ORDER, what: 'sibling findings', size: 1_000 },
+        (count) => {
+          const links = '<a href="/x">click here</a>'.repeat(count);
+          const dom = new JSDOM(`<!doctype html><body><div>${links}</div></body>`);
+          doms.push(dom);
+          const doc = dom.window.document as unknown as Document;
+          assert.equal(reported(doc), count, 'every sibling should be reported');
+          return doc;
+        },
+        reported,
+      );
+    } finally {
+      for (const dom of doms) dom.window.close();
+    }
   });
 
   it('numbers nth-of-type from the element\u2019s real position', () => {
@@ -472,7 +479,7 @@ describe('targets', () => {
       const targets = results.violations.flatMap((finding) =>
         finding.nodes.map((node) => node.target[0] ?? ''),
       );
-      assert.ok(targets.length >= 2, `expected two findings, got ${targets.length}`);
+      assert.equal(targets.length, 2);
       assert.equal(
         new Set(targets).size,
         targets.length,
@@ -502,7 +509,7 @@ describe('targets across the shapes that collide', () => {
         const targets = scanDom(doc).violations.flatMap((finding) =>
           finding.nodes.map((node) => node.target[0] ?? ''),
         );
-        assert.ok(targets.length >= 2, body);
+        assert.equal(targets.length, 2, body);
         assert.equal(new Set(targets).size, targets.length, `collide: ${targets.join(' | ')}`);
         for (const target of targets) assert.equal(doc.querySelectorAll(target).length, 1, target);
       } finally {

@@ -14,6 +14,7 @@ import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
+import { capNestingDepth } from '../html/document.js';
 import { UrlRefusedError, errorMessage, isHoneyguideError } from '../errors.js';
 import type { HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
@@ -468,7 +469,9 @@ async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
     }
 
     const { scanDom } = await import('../index.js');
-    const dom = new JSDOM(response.body, { url: response.url });
+    // jsdom has no depth limit. A browser stops at `MAX_TREE_DEPTH`, and the
+    // rules read the ancestors of each node, so a deeper tree costs seconds.
+    const dom = new JSDOM(capNestingDepth(response.body), { url: response.url });
     try {
       const results = scanDom(dom.window.document);
       return {

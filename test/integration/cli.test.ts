@@ -12,8 +12,10 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
 import { ESTIMATED_REQUESTS, main } from '../../src/cli/main.js';
+import { MAX_TREE_DEPTH } from '../../src/html/document.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
+import { runOnFakeClock } from '../support/time.js';
 import type { Routes } from '../support/readiness.js';
 
 const TARGET = 'http://127.0.0.1:8080';
@@ -76,11 +78,14 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
     // One slow audit request, so most of the deadline is already spent by the
     // time the DOM phase starts. A DOM phase given a FRESH budget of the same
     // size would then run for another full deadline.
+    let domRequestEndedAt = 0;
+    let started = 0;
     const stalling: typeof fetch = (async (url: string, init: RequestInit) => {
       const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
       if (agent.startsWith('Honeyguide-DOM')) {
         return new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => {
+            domRequestEndedAt = Date.now() - started;
             const error = new Error('aborted');
             error.name = 'AbortError';
             reject(error);
@@ -95,19 +100,44 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
 
     currentFetch = stalling;
     const sink = collector();
-    const started = Date.now();
-    const code = await main(
-      [TARGET, '--dom', '--deadline=3000', '--allow-private-addresses', '--no-ua-probes'],
-      dependenciesFor(sink),
-    );
-    const elapsed = Date.now() - started;
+    const { value: code } = await runOnFakeClock(async () => {
+      started = Date.now();
+      return main(
+        [TARGET, '--dom', '--deadline=3000', '--allow-private-addresses', '--no-ua-probes'],
+        dependenciesFor(sink),
+      );
+    });
 
     assert.equal(code, 0, sink.out.join('\n'));
     // Bounded by the wall clock the banner printed, not by a second budget of
-    // the same size: the audit spent ~1.9s of the 3s, so the DOM phase gets
-    // what is left, and the whole command stays inside roughly one deadline.
-    assert.ok(elapsed < 4_000, `the DOM phase got its own deadline: took ${elapsed}ms`);
+    // the same size: the audit spent 1.8s of the 3s, so the DOM phase gets
+    // what is left, and its request ends when the one deadline ends.
+    assert.equal(domRequestEndedAt, 3_000, 'the DOM phase got its own deadline');
     assert.match(sink.err.join('\n'), /at most 3s/);
+  });
+});
+
+describe('CLI: --dom reads the tree that a browser builds', () => {
+  it('stops at the nesting depth where an HTML parser stops', async () => {
+    const depth = MAX_TREE_DEPTH * 2;
+    const deep = `<title>Deep</title>${'<div onclick="x()">'.repeat(depth)}x`;
+    currentFetch = routedFetch({
+      ...ROUTES,
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [deep] },
+    }).fetch;
+    const sink = collector();
+    await main(
+      [TARGET, '--dom', '--json', '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
+
+    const { dom } = JSON.parse(sink.out.join('\n')) as {
+      dom: { violations: { id: string; nodes: number }[] };
+    };
+    assert.deepEqual(
+      dom.violations.filter((finding) => finding.id === 'honeyguide-nonsemantic-control'),
+      [{ id: 'honeyguide-nonsemantic-control', agentImpact: 'blocker', nodes: MAX_TREE_DEPTH - 2 }],
+    );
   });
 });
 
