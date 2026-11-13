@@ -17,10 +17,12 @@
  * this module only decides what to read out of it.
  */
 
-import { parse } from 'parse5';
+import { parse, serialize } from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 
 type ParsedNode = DefaultTreeAdapterMap['node'];
+type ParsedDocument = DefaultTreeAdapterMap['document'];
+type ParsedParent = DefaultTreeAdapterMap['parentNode'];
 type ParsedElement = DefaultTreeAdapterMap['element'];
 type ParsedText = DefaultTreeAdapterMap['textNode'];
 
@@ -79,258 +81,71 @@ const SITE_CHROME: ReadonlySet<string> = new Set(['header', 'nav', 'footer', 'as
 const SVG_ROOT: ReadonlySet<string> = new Set(['svg']);
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
-/**
- * How deep a document may nest. Blink stops growing the tree at 512 and
- * attaches deeper elements to the deepest allowed ancestor; this does the same
- * to the SOURCE before parse5 sees it.
- */
+/** How deep an element may sit, where `<html>` is at depth 1. Blink stops near this depth. */
 export const MAX_TREE_DEPTH = 512;
 
-/** Elements that never take an end tag, so they never add depth. */
-const VOID_ELEMENTS: ReadonlySet<string> = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-]);
-
-/** Elements whose contents are text to the tokenizer, so tags inside them are not tags. */
-const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set([
-  'script',
-  'style',
-  'textarea',
-  'title',
-  'xmp',
-  'iframe',
-  'noembed',
-  'noframes',
-  'plaintext',
-]);
-
-/** A start tag that implicitly closes an open element of the listed names. */
-const IMPLIED_CLOSE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['p', new Set(['p'])],
-  ['li', new Set(['li'])],
-  ['dt', new Set(['dt', 'dd'])],
-  ['dd', new Set(['dt', 'dd'])],
-  ['tr', new Set(['tr', 'td', 'th'])],
-  ['td', new Set(['td', 'th'])],
-  ['th', new Set(['td', 'th'])],
-  ['option', new Set(['option'])],
-  ['a', new Set(['a'])],
-  ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map(
-    (tag) => [tag, new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])] as [string, ReadonlySet<string>],
-  ),
-]);
-/** Block starts that close an open `<p>`. */
-const CLOSES_P: ReadonlySet<string> = new Set([
-  'address',
-  'article',
-  'aside',
-  'blockquote',
-  'details',
-  'div',
-  'dl',
-  'fieldset',
-  'figcaption',
-  'figure',
-  'footer',
-  'form',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'header',
-  'hgroup',
-  'hr',
-  'main',
-  'menu',
-  'nav',
-  'ol',
-  'pre',
-  'section',
-  'table',
-  'ul',
-]);
-
-const TAG_OPEN = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)/g;
+/**
+ * A fetch-based agent runs no JavaScript, so it sees what a browser with
+ * scripting off sees: `<noscript>` contents are markup, not text. That is also
+ * what jsdom parses by default, which is what the parity property test compares
+ * against.
+ */
+const WITHOUT_SCRIPTING = { scriptingEnabled: false } as const;
 
 /**
- * Drop start tags that would nest deeper than a browser allows.
+ * Limit the nesting of markup for a reader that has no limit of its own.
  *
- * parse5 implements the standard faithfully, and the standard's in-body mode
- * walks the stack of open elements on many start tags ("is there a `p` in
- * button scope?"). With no depth cap that is O(depth) per tag: half a megabyte
- * of nested `<div>`s took 46 seconds, synchronously, inside the scanner's own
- * default byte cap, where no deadline can fire. Browsers do not have this
- * problem because they stop at 512; so does this.
- *
- * This is a GUARD, not a parser: it tracks depth well enough to err only in the
- * direction of not truncating. Void elements, self-closing tags and raw-text
- * contents add no depth; a start tag that implicitly closes an open element
- * (`<li>` after `<li>`, a block after `<p>`) pops it, so a thousand unclosed
- * paragraphs is a thousand siblings, not a thousand levels. A real page never
- * comes near the cap; a hostile or generated one is cut at it, and what it
- * loses is the tail of one runaway subtree.
+ * The depth comes from the tree that parse5 builds, so this function and the
+ * parser cannot disagree about a comment, an attribute value or an end tag
+ * that HTML implies. Markup within the limit comes back unchanged. Deeper
+ * markup comes back as the serialized tree after `limitDepth`.
  */
 export function capNestingDepth(source: string, cap = MAX_TREE_DEPTH): string {
-  if (source.length < cap * 3) return source; // cannot hold `cap` nested tags
-  const state: GuardState = {
-    open: [],
-    dropped: new Map(),
-    out: [],
-    emittedTo: 0,
-    skipRawUntil: -1,
-  };
-  TAG_OPEN.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = TAG_OPEN.exec(source)) !== null) {
-    if (match.index < state.skipRawUntil) continue;
-    const name = (match[2] ?? '').toLowerCase();
-    const tagEnd = source.indexOf('>', match.index);
-    const end = tagEnd === -1 ? source.length : tagEnd + 1;
-    TAG_OPEN.lastIndex = end;
-    const tag: TagSpan = { name, start: match.index, end };
-    if (match[1] === '/') seeEndTag(state, source, tag);
-    else seeStartTag(state, source, tag, cap);
-  }
-  if (state.emittedTo === 0) return source;
-  state.out.push(source.slice(state.emittedTo));
-  return state.out.join('');
-}
-
-interface GuardState {
-  /** Names of the elements currently open, innermost last. */
-  readonly open: string[];
-  /** Start tags dropped at the cap, by name, whose end tags must be dropped too. */
-  readonly dropped: Map<string, number>;
-  readonly out: string[];
-  emittedTo: number;
-  skipRawUntil: number;
-}
-
-interface TagSpan {
-  /** Lowercased tag name. */
-  readonly name: string;
-  readonly start: number;
-  readonly end: number;
-}
-
-function drop(state: GuardState, source: string, tag: TagSpan): void {
-  state.out.push(source.slice(state.emittedTo, tag.start));
-  state.emittedTo = tag.end;
-}
-
-function seeEndTag(state: GuardState, source: string, tag: TagSpan): void {
-  const pending = state.dropped.get(tag.name) ?? 0;
-  if (pending > 0) {
-    state.dropped.set(tag.name, pending - 1);
-    drop(state, source, tag);
-    return;
-  }
-  const at = state.open.lastIndexOf(tag.name);
-  if (at !== -1) state.open.length = at;
-}
-
-function seeStartTag(state: GuardState, source: string, tag: TagSpan, cap: number): void {
-  const selfClosing = source.charCodeAt(tag.end - 2) === 47; // '/'
-  if (VOID_ELEMENTS.has(tag.name) || selfClosing) return;
-  if (RAW_TEXT_ELEMENTS.has(tag.name)) {
-    const close = indexOfEndTag(source, tag.name, tag.end);
-    state.skipRawUntil = close === -1 ? source.length : close;
-    return;
-  }
-  closeImplied(state.open, tag.name);
-  if (state.open.length >= cap) {
-    state.dropped.set(tag.name, (state.dropped.get(tag.name) ?? 0) + 1);
-    drop(state, source, tag);
-    return;
-  }
-  state.open.push(tag.name);
+  const document = parse(source, WITHOUT_SCRIPTING);
+  return limitDepth(document, cap) ? serialize(document, WITHOUT_SCRIPTING) : source;
 }
 
 /**
- * Unwind the open stack the way the standard's implied end tags do: to the
- * element being closed, crossing only the inline elements a browser closes on
- * the way. `<li><a>x<li>` closes both the anchor and the item; treating only
- * the top of the stack made that pair NEST, and two thousand of them hit the
- * cap on markup a browser lays out flat.
+ * Remove each element below depth `cap`, and say whether the tree changed.
+ *
+ * A reader that walks the ancestors of each element costs elements x depth,
+ * and parse5 has no depth limit: 100,000 nested tags made one such reader run
+ * for 45 seconds. Blink keeps the deeper elements as siblings. This removes
+ * them and keeps their text, because the cost in jsdom grows with each element
+ * that stays below a deep ancestor.
  */
-function closeImplied(open: string[], starting: string): void {
-  const closes = IMPLIED_CLOSE.get(starting);
-  const closesParagraph = CLOSES_P.has(starting);
-  for (let index = open.length - 1; index >= 0; index -= 1) {
-    const tag = open[index];
-    if (tag === undefined) break;
-    if ((closesParagraph && tag === 'p') || closes?.has(tag) === true) {
-      open.length = index;
-      return;
-    }
-    if (!INLINE_CLOSEABLE.has(tag)) return;
-  }
-}
-
-/** Inline elements an implied end tag may close on its way to its target. */
-const INLINE_CLOSEABLE: ReadonlySet<string> = new Set([
-  'a',
-  'b',
-  'i',
-  'em',
-  'strong',
-  'span',
-  'small',
-  'code',
-  'u',
-  's',
-  'abbr',
-  'cite',
-  'q',
-  'sub',
-  'sup',
-  'mark',
-  'time',
-  'label',
-  'font',
-  'big',
-  'strike',
-  'tt',
-  'nobr',
-]);
-
-/**
- * The next `</name` at or after `from`, compared without regard to case and
- * WITHOUT lowercasing the document: lowercasing per raw-text element was the
- * quadratic this file once had, and a lowered copy's offsets do not line up
- * with the original once a character changes length in lower case.
- */
-function indexOfEndTag(source: string, lowerName: string, from: number): number {
-  let at = from;
-  for (;;) {
-    at = source.indexOf('</', at);
-    if (at === -1 || at + 2 + lowerName.length > source.length) return -1;
-    let matches = true;
-    for (let index = 0; index < lowerName.length; index += 1) {
-      const code = source.charCodeAt(at + 2 + index) | 0x20; // ASCII case fold
-      if (code !== lowerName.charCodeAt(index)) {
-        matches = false;
-        break;
+function limitDepth(document: ParsedDocument, cap: number): boolean {
+  let changed = false;
+  // `depth` is the depth of the children of `holder`.
+  const stack: { holder: ParsedParent; depth: number }[] = [{ holder: document, depth: 1 }];
+  for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
+    for (const child of frame.holder.childNodes) {
+      if (!isElement(child)) continue;
+      const holder = 'content' in child ? child.content : child;
+      if (frame.depth < cap) {
+        stack.push({ holder, depth: frame.depth + 1 });
+      } else if (holder.childNodes.some(isElement)) {
+        // A new node, because the serializer does not escape the text of a
+        // parent such as `<xmp>`, and a text node knows its first parent.
+        holder.childNodes = [{ nodeName: '#text', value: textBelow(holder), parentNode: holder }];
+        changed = true;
       }
     }
-    if (matches) return at;
-    at += 2;
   }
+  return changed;
+}
+
+/** The text below `holder` in document order, without the text that is never page copy. */
+function textBelow(holder: ParsedParent): string {
+  let text = '';
+  const pending = holder.childNodes.toReversed();
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (isText(node)) text += node.value;
+    if (!isElement(node) || NON_RENDERED.has(node.tagName)) continue;
+    // Not a spread: an element can have more children than a call takes arguments.
+    for (const child of node.childNodes.toReversed()) pending.push(child);
+  }
+  return text;
 }
 
 /** Containers that display their contents as code samples rather than running them. */
@@ -497,14 +312,11 @@ export class HtmlDocument {
    * markup, and never throws.
    */
   static parse(html: string): HtmlDocument {
-    const source = capNestingDepth(typeof html === 'string' ? html : '');
+    const document = parse(typeof html === 'string' ? html : '', WITHOUT_SCRIPTING);
+    limitDepth(document, MAX_TREE_DEPTH);
     const root = new HtmlElement('#document', new Map(), null, 0);
     const byTagName = new Map<string, HtmlElement[]>();
-    // `scriptingEnabled: false`: a fetch-based agent runs no JavaScript, so it
-    // sees what a browser with scripting off sees -- `<noscript>` contents are
-    // markup, not text. That is also what jsdom parses by default, which is
-    // what the parity property test compares against.
-    buildTree(parse(source, { scriptingEnabled: false }), root, byTagName);
+    buildTree(document, root, byTagName);
     return new HtmlDocument(root, byTagName);
   }
 
@@ -658,7 +470,7 @@ function childrenOf(node: ParsedElement): readonly ParsedNode[] {
  * verbatim inside `script` and `style`, so nothing is re-decoded here.
  */
 function buildTree(
-  document: DefaultTreeAdapterMap['document'],
+  document: ParsedDocument,
   root: HtmlElement,
   byTagName: Map<string, HtmlElement[]>,
 ): void {
