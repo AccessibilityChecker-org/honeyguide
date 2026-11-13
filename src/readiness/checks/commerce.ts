@@ -16,10 +16,7 @@ import {
   isUsefulJsonDocument,
   looksLikeCommerce,
 } from '../support.js';
-
-/** A commerce profile has to describe a service before it counts as one. */
-const UCP_FIELDS = ['ucp', 'services', 'version', 'capabilities'];
-const ACP_FIELDS = ['acp', 'version', 'endpoints', 'capabilities', 'checkout'];
+import { REQUIRED_FIELDS } from '../required-fields.js';
 
 const OFFER_TYPES = /^(?:Offer|AggregateOffer)$/i;
 const PRICING_PAGE_MIN_CHARS = 200;
@@ -83,8 +80,10 @@ function commerceProtocol(context: ScanContext): CheckResult {
     return { status: 'na', evidence: 'no commerce surface detected: check not applicable' };
   }
   const { ucp, acp } = context.resources;
-  if (isUsefulJsonDocument(ucp, UCP_FIELDS)) return { status: 'pass', evidence: describeUcp(ucp) };
-  if (isUsefulJsonDocument(acp, ACP_FIELDS)) {
+  if (isUsefulJsonDocument(ucp, REQUIRED_FIELDS.ucp)) {
+    return { status: 'pass', evidence: describeUcp(ucp) };
+  }
+  if (isUsefulJsonDocument(acp, REQUIRED_FIELDS.acp)) {
     return { status: 'pass', evidence: 'ACP profile present' };
   }
   return { status: 'fail', evidence: 'commerce site with no UCP/ACP profile' };

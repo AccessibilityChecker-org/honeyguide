@@ -26,6 +26,7 @@ import {
   stringsOf,
 } from '../validate.js';
 import type { JsonLdSummary, OpenApiSummary, ScanContext } from './types.js';
+import { REQUIRED_FIELDS } from './required-fields.js';
 
 /** AI crawlers whose access the robots.txt check reports on. */
 export const AI_BOTS: readonly string[] = [
@@ -724,13 +725,15 @@ export function hasApiSurface(context: ScanContext): boolean {
   // `{}` at a well-known path is a catch-all answering JSON, not an API. Each
   // document has to carry at least one of the fields its specification names.
   if (
-    isUsefulJsonDocument(resources.apiCatalog, ['linkset', 'apis', 'links']) ||
-    isUsefulJsonDocument(resources.oauthProtectedResource, ['resource', 'authorization_servers']) ||
-    isUsefulJsonDocument(resources.oauthAuthorizationServer, [
-      'issuer',
-      'authorization_endpoint',
-      'token_endpoint',
-    ])
+    isUsefulJsonDocument(resources.apiCatalog, REQUIRED_FIELDS.apiCatalog) ||
+    isUsefulJsonDocument(
+      resources.oauthProtectedResource,
+      REQUIRED_FIELDS.oauthProtectedResource,
+    ) ||
+    isUsefulJsonDocument(
+      resources.oauthAuthorizationServer,
+      REQUIRED_FIELDS.oauthAuthorizationServer,
+    )
   ) {
     return true;
   }
@@ -756,8 +759,8 @@ const PURCHASE_INTENT = /\b(?:add to cart|buy now|shop now)\b/i;
 export function looksLikeCommerce(context: ScanContext): boolean {
   const { resources } = context;
   if (
-    isUsefulJsonDocument(resources.ucp, ['ucp', 'services', 'version', 'capabilities']) ||
-    isUsefulJsonDocument(resources.acp, ['acp', 'version', 'endpoints', 'capabilities', 'checkout'])
+    isUsefulJsonDocument(resources.ucp, REQUIRED_FIELDS.ucp) ||
+    isUsefulJsonDocument(resources.acp, REQUIRED_FIELDS.acp)
   ) {
     return true;
   }
