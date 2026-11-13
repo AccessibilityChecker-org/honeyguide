@@ -263,6 +263,8 @@ export interface SitemapReport {
   readonly samples: readonly SitemapSample[];
   /** Why each sitemap URL that was tried could not be read. */
   readonly problems: readonly string[];
+  /** True when a URL that was tried is a gzip file, which the scanner does not decompress. */
+  readonly compressed: boolean;
   /** True when the budget or the URL policy stopped a request this report needed. */
   readonly incomplete: boolean;
 }

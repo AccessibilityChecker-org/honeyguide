@@ -251,3 +251,94 @@ describe('sitemap: bounds', () => {
     assert.equal(check.unmeasured, true);
   });
 });
+
+describe('sitemap: what robots.txt declares', () => {
+  it('resolves a relative Sitemap: line against the origin', async () => {
+    const { check, requested } = await scan({
+      '/robots.txt': robots('/sitemap.xml'),
+      '/sitemap.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+      '/one': PAGE('One'),
+    });
+    assert.ok(requested.includes(`${SITE}/sitemap.xml`));
+    assert.equal(check.status, 'pass', check.evidence);
+    assert.notEqual(check.unmeasured, true);
+  });
+
+  it('grades the readable sitemap when the URL policy refuses another declared one', async () => {
+    const { check } = await scan({
+      '/robots.txt': robots('http://127.0.0.1/sitemap.xml', `${SITE}/real.xml`),
+      '/real.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+      '/one': PAGE('One'),
+    });
+    assert.equal(check.status, 'pass', check.evidence);
+    assert.notEqual(check.unmeasured, true);
+  });
+
+  it('requests a sitemap that robots.txt declares twice only once', async () => {
+    const { check, requested } = await scan({
+      '/robots.txt': robots(`${SITE}/sitemap.xml`, `${SITE}/sitemap.xml`),
+      '/sitemap.xml': NOT_FOUND,
+    });
+    assert.equal(requested.filter((url) => url === `${SITE}/sitemap.xml`).length, 1);
+    assert.match(check.evidence, /declares 1 sitemap/);
+  });
+
+  it('fails, not partial, when a missing sitemap has gzip in its URL', async () => {
+    const { check } = await scan({
+      '/robots.txt': robots(`${SITE}/sitemap-gzip.xml`),
+      '/sitemap-gzip.xml': NOT_FOUND,
+      '/sitemap.xml': NOT_FOUND,
+    });
+    assert.equal(check.status, 'fail', check.evidence);
+  });
+
+  it('requests the declared sitemaps in parallel', async () => {
+    const declared = [0, 1, 2].map((index) => `${SITE}/declared-${index}.xml`);
+    const routed = routedFetch({
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [HOME] },
+      '/robots.txt': robots(...declared),
+      '/declared-0.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+      '/declared-1.xml': NOT_FOUND,
+      '/declared-2.xml': NOT_FOUND,
+      '/one': PAGE('One'),
+    });
+    // Each declared sitemap answers only after all of them were requested, so a
+    // reader that waits for one answer before the next request times out.
+    let release: () => void = () => undefined;
+    const allRequested = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const started = new Set<string>();
+    const gated = (async (input: string, init: RequestInit) => {
+      if (!declared.includes(input)) return routed.fetch(input, init);
+      started.add(input);
+      if (started.size === declared.length) release();
+      const abort = new Promise<never>((_, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(new Error('aborted'));
+        });
+      });
+      await Promise.race([allRequested, abort]);
+      return routed.fetch(input, init);
+    }) as unknown as typeof fetch;
+    const report = await scanWithFetch(SITE, gated, { uaProbes: false, timeoutMs: 1_000 });
+    const check = requireCheck(report, 'sitemap');
+    assert.equal(check.status, 'pass', check.evidence);
+  });
+});
+
+describe('sitemap: child sitemaps of an index', () => {
+  it('does not request a child sitemap on another origin', async () => {
+    const { requested } = await scan({
+      '/robots.txt': robots(`${SITE}/i.xml`),
+      '/i.xml': {
+        headers: XML,
+        chunks: [sitemapIndex(['https://other.example/x.xml', `${SITE}/pages.xml`])],
+      },
+      '/pages.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+      '/one': PAGE('One'),
+    });
+    assert.ok(!requested.some((url) => url.startsWith('https://other.example')));
+    assert.ok(requested.includes(`${SITE}/pages.xml`));
+  });
+});

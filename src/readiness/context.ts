@@ -482,6 +482,7 @@ const unreadSitemap: SitemapReport = {
   urls: [],
   samples: [],
   problems: [],
+  compressed: false,
   incomplete: true,
 };
 

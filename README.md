@@ -92,7 +92,7 @@ Some checks you won't find in a crawler:
 
 ### What the scanner sends to your site
 
-A default scan makes about 40 GET requests, plus one more per redirect hop, capped at 6
+A default scan makes about 45 GET requests, plus one more per redirect hop, capped at 6
 in flight and retried once on a transient network error: the homepage (plus one
 content-negotiation variant and three fetches with real AI agent user-agent strings,
 each reading only enough to recognise a challenge page; disable those with

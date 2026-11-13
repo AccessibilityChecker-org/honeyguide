@@ -42,64 +42,121 @@ export interface SitemapTarget {
   readonly maxBytes: number;
 }
 
+/** One sitemap URL that was requested, and what its body is. */
+interface Attempt {
+  readonly url: string;
+  readonly response: HttpResponse;
+  readonly parsed: ParsedSitemap | null;
+}
+
+/** What the reads of one report collect on the way. */
+interface Findings {
+  readonly problems: string[];
+  compressed: boolean;
+  /** A refused request that decided the result. */
+  incomplete: boolean;
+}
+
 /** Read the sitemap of an origin. Never throws. */
 export async function fetchSitemap(
   http: HttpClient,
   target: SitemapTarget,
 ): Promise<SitemapReport> {
   const maxBytes = Math.min(target.maxBytes, SITEMAP_MAX_BYTES);
-  const problems: string[] = [];
-  let incomplete = false;
-
-  const read = async (url: string): Promise<ParsedSitemap | null> => {
+  const findings: Findings = { problems: [], compressed: false, incomplete: false };
+  const attempt = async (url: string): Promise<Attempt> => {
     const response = await http.get(url, { maxBytes });
-    if (wasNeverSent(response.failure)) incomplete = true;
-    const parsed = parseResponse(response);
-    if (parsed === null) problems.push(`${url}: ${describeStatus(response)}`);
-    else if (parsed.kind !== 'urlset' && parsed.kind !== 'index') {
-      problems.push(`${url}: ${KIND_PROBLEMS[parsed.kind]}`);
-    }
-    return parsed;
+    return { url, response, parsed: parseResponse(response) };
+  };
+  const read = async (url: string): Promise<Attempt> => {
+    const result = await attempt(url);
+    if (!isSitemap(result.parsed)) record(result, findings);
+    return result;
   };
 
-  const declared = target.declared.slice(0, MAX_DECLARED_SITEMAPS);
+  const declared = resolveDeclared(target.declared, target.origin);
+  const tried = declared.slice(0, MAX_DECLARED_SITEMAPS);
+  // Together, because a declared sitemap that hangs must not hold up the next one.
+  const attempts = await Promise.all(tried.map(attempt));
+  const declaredSitemap = firstSitemap(attempts, findings);
+  const sourceDeclared = declaredSitemap !== null;
   const fallback = `${target.origin}/sitemap.xml`;
-  const candidates = [
-    ...declared.map((url) => ({ url, declared: true })),
-    // A declared `/sitemap.xml` that failed does not need a second request.
-    ...(declared.includes(fallback) ? [] : [{ url: fallback, declared: false }]),
-  ];
-  for (const candidate of candidates) {
-    const parsed = await read(candidate.url);
-    if (parsed === null || (parsed.kind !== 'urlset' && parsed.kind !== 'index')) continue;
-
-    const isIndex = parsed.kind === 'index';
-    const urls = isIndex ? await readChildren(parsed.locs, read) : parsed.locs;
-    const samples = await samplePages(http, sameOrigin(urls, target), (sample) => {
-      if (wasNeverSent(sample.failure)) incomplete = true;
-    });
-    return {
-      declared: target.declared,
-      source: candidate.url,
-      sourceDeclared: candidate.declared,
-      isIndex,
-      urls,
-      samples,
-      problems,
-      incomplete,
-    };
+  // A declared `/sitemap.xml` that failed does not need a second request.
+  const chosen =
+    declaredSitemap ??
+    (tried.includes(fallback) ? null : firstSitemap([await attempt(fallback)], findings));
+  if (chosen?.parsed == null) {
+    return report({ declared, source: null, sourceDeclared, isIndex: false }, [], [], findings);
   }
 
-  return {
-    declared: target.declared,
-    source: null,
-    sourceDeclared: false,
-    isIndex: false,
-    urls: [],
-    samples: [],
-    problems,
-    incomplete,
-  };
+  const isIndex = chosen.parsed.kind === 'index';
+  const urls = isIndex
+    ? await readChildren(onSite(chosen.parsed.locs, target, MAX_CHILD_SITEMAPS), read, findings)
+    : chosen.parsed.locs;
+  const samples = await samplePages(http, onSite(urls, target, SAMPLED_URLS), findings);
+  return report({ declared, source: chosen.url, sourceDeclared, isIndex }, urls, samples, findings);
+}
+
+interface Source {
+  readonly declared: readonly string[];
+  readonly source: string | null;
+  readonly sourceDeclared: boolean;
+  readonly isIndex: boolean;
+}
+
+const report = (
+  source: Source,
+  urls: readonly string[],
+  samples: readonly SitemapSample[],
+  findings: Findings,
+): SitemapReport => ({
+  ...source,
+  urls,
+  samples,
+  problems: findings.problems,
+  compressed: findings.compressed,
+  incomplete: findings.incomplete,
+});
+
+const isSitemap = (parsed: ParsedSitemap | null): boolean =>
+  parsed?.kind === 'urlset' || parsed?.kind === 'index';
+
+/** The first readable sitemap in order. Each attempt before it says why it failed. */
+function firstSitemap(attempts: readonly Attempt[], findings: Findings): Attempt | null {
+  for (const result of attempts) {
+    if (isSitemap(result.parsed)) return result;
+    record(result, findings);
+  }
+  // A declared sitemap that was never requested could have been the one.
+  if (attempts.some(({ response }) => wasNeverSent(response.failure))) findings.incomplete = true;
+  return null;
+}
+
+/** Note why a sitemap URL could not be read. */
+function record({ url, response, parsed }: Attempt, findings: Findings): void {
+  if (parsed === null) {
+    findings.problems.push(`${url}: ${describeStatus(response)}`);
+    return;
+  }
+  if (parsed.kind === 'urlset' || parsed.kind === 'index') return;
+  if (parsed.kind === 'gzip') findings.compressed = true;
+  findings.problems.push(`${url}: ${KIND_PROBLEMS[parsed.kind]}`);
+}
+
+/**
+ * The declared URLs, absolute and each one once. robots-parser keeps a relative
+ * `Sitemap: /sitemap.xml` as written, and the HTTP client refuses a relative URL.
+ */
+function resolveDeclared(declared: readonly string[], origin: string): string[] {
+  const unique = new Set<string>();
+  for (const url of declared) {
+    try {
+      unique.add(new URL(url, origin).href);
+    } catch {
+      // A line that is no URL at all names no sitemap to read.
+    }
+  }
+  return [...unique];
 }
 
 const KIND_PROBLEMS: Readonly<Record<Exclude<SitemapKind, 'urlset' | 'index'>, string>> = {
@@ -113,25 +170,30 @@ const KIND_PROBLEMS: Readonly<Record<Exclude<SitemapKind, 'urlset' | 'index'>, s
 /** Read child sitemaps one at a time, and stop once there are URLs to sample. */
 async function readChildren(
   children: readonly string[],
-  read: (url: string) => Promise<ParsedSitemap | null>,
+  read: (url: string) => Promise<Attempt>,
+  findings: Findings,
 ): Promise<string[]> {
   const urls: string[] = [];
-  for (const child of children.slice(0, MAX_CHILD_SITEMAPS)) {
-    const parsed = await read(child);
+  let refused = false;
+  for (const child of children) {
+    const { response, parsed } = await read(child);
+    refused ||= wasNeverSent(response.failure);
     // One level only: an index inside an index is not followed.
     if (parsed?.kind === 'urlset') urls.push(...parsed.locs);
     if (urls.length >= SAMPLED_URLS) break;
   }
+  // An index with no URLs says nothing when a child it needed was not requested.
+  if (urls.length === 0 && refused) findings.incomplete = true;
   return urls;
 }
 
-/** Listed URLs on the scanned site. A sitemap is no reason to contact another one. */
-function sameOrigin(urls: readonly string[], target: SitemapTarget): string[] {
+/** At most `limit` distinct URLs on the scanned site. A sitemap is no reason to contact another one. */
+function onSite(urls: readonly string[], target: SitemapTarget, limit: number): string[] {
   const unique = new Set<string>();
   for (const url of urls) {
     const origin = originOf(url);
     if (origin === target.origin || origin === target.finalOrigin) unique.add(url);
-    if (unique.size >= SAMPLED_URLS) break;
+    if (unique.size >= limit) break;
   }
   return [...unique];
 }
@@ -139,12 +201,12 @@ function sameOrigin(urls: readonly string[], target: SitemapTarget): string[] {
 async function samplePages(
   http: HttpClient,
   urls: readonly string[],
-  onResponse: (response: HttpResponse) => void,
+  findings: Findings,
 ): Promise<SitemapSample[]> {
   return Promise.all(
     urls.map(async (url) => {
       const response = await http.get(url, { maxBytes: SAMPLE_MAX_BYTES });
-      onResponse(response);
+      if (wasNeverSent(response.failure)) findings.incomplete = true;
       return { url, ok: response.ok, status: describeStatus(response) };
     }),
   );

@@ -15,7 +15,7 @@ const r = await checkReadiness('https://store.example');
 ```
 
 It is a separate export because, unlike the pure-DOM core, it makes **network
-requests**: about 40 polite GETs per scan plus one per redirect hop, capped at 6 in flight
+requests**: about 45 polite GETs per scan plus one per redirect hop, capped at 6 in flight
 and retried once on a transient network error (full request list in the README's "What the
 scanner sends to your site"). Active probes (a live MCP session) run only with
 `{ probe: true }`. The three fetches that use real AI-agent user-agent strings can be

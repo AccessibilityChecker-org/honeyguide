@@ -302,7 +302,7 @@ function gradeListedUrls(sitemap: SitemapReport, where: string): CheckResult | n
 function unreadSitemap(sitemap: SitemapReport): CheckResult {
   const reasons = sitemap.problems.join('; ');
   // A gzip sitemap is a real sitemap that the scanner cannot open.
-  if (sitemap.problems.some((problem) => problem.includes('gzip'))) {
+  if (sitemap.compressed) {
     return { status: 'partial', evidence: `sitemap found but not read: ${reasons}` };
   }
   const declared =
