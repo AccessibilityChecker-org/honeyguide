@@ -5,7 +5,6 @@
  * penalised for not speaking a commerce protocol.
  */
 
-import { HtmlDocument } from '../../html/document.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import {
   describeStatus,
@@ -15,6 +14,7 @@ import {
   isChallengePage,
   isUsefulJsonDocument,
   looksLikeCommerce,
+  pageDocument,
 } from '../support.js';
 
 /** A commerce profile has to describe a service before it counts as one. */
@@ -32,7 +32,7 @@ function pricingDiscoverable(context: ScanContext): CheckResult {
 
   const { pricing } = context.resources;
   const pricingIsReal = pricing.ok && !isCatchAllPage(context, pricing);
-  if (pricingIsReal && HtmlDocument.parse(pricing.body).text.length >= PRICING_PAGE_MIN_CHARS) {
+  if (pricingIsReal && pageDocument(pricing).text.length >= PRICING_PAGE_MIN_CHARS) {
     return { status: 'pass', evidence: '/pricing page with real content' };
   }
   if ([...context.jsonLd.types].some((type) => OFFER_TYPES.test(type))) {
@@ -68,7 +68,7 @@ function cartReachable(context: ScanContext): CheckResult {
     };
   }
 
-  const length = HtmlDocument.parse(cartPage.body).text.length;
+  const length = pageDocument(cartPage).text.length;
   if (length >= CART_RENDERED_MIN_CHARS) {
     return { status: 'pass', evidence: `/cart renders server-side (${length} chars of content)` };
   }

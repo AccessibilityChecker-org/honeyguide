@@ -3,10 +3,9 @@
  * specifically so that machines can understand it.
  */
 
-import { HtmlDocument } from '../../html/document.js';
 import type { HttpResponse } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext, TrustPageKind } from '../types.js';
-import { describeStatus, hasMeaningfulValue, looksLikeText } from '../support.js';
+import { describeStatus, hasMeaningfulValue, looksLikeText, pageDocument } from '../support.js';
 import { wasNeverSent } from '../../net/http-client.js';
 
 /** UTF-8 size, since evidence describes these numbers as bytes. */
@@ -224,7 +223,7 @@ async function probeLinks(context: ScanContext, links: readonly string[]): Promi
       // A probe an earlier scan's budget refused is still not evidence here.
       if (wasNeverSent(probe.failure)) context.access.note();
       if (!probe.ok || probe.body === '') return href;
-      const readable = HtmlDocument.parse(probe.body).text.length >= LINKED_PAGE_MIN_CHARS;
+      const readable = pageDocument(probe).text.length >= LINKED_PAGE_MIN_CHARS;
       return readable ? null : href;
     }),
   );

@@ -538,7 +538,29 @@ export function scopesFromDiscovery(response: HttpResponse | undefined): string[
  * real pages and cheap to compare.
  */
 export function normalisedText(response: HttpResponse): string {
-  return HtmlDocument.parse(response.body).mainText.slice(0, 2000);
+  return pageDocument(response).mainText.slice(0, 2000);
+}
+
+const parsedPages = new WeakMap<HttpResponse, HtmlDocument>();
+
+/**
+ * The parsed body of a response, parsed on the first call only.
+ *
+ * Several checks read the same page, and a body can be megabytes. The key is
+ * the response, so a parsed page lives as long as the scan keeps its response.
+ */
+export function pageDocument(response: HttpResponse): HtmlDocument {
+  let document = parsedPages.get(response);
+  if (document === undefined) {
+    document = HtmlDocument.parse(response.body);
+    parsedPages.set(response, document);
+  }
+  return document;
+}
+
+/** The parsed body of a page that answered, and an empty document for one that did not. */
+export function okDocument(response: HttpResponse): HtmlDocument {
+  return response.ok ? pageDocument(response) : HtmlDocument.parse('');
 }
 
 /**

@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 
 import {
   CHECKS,
@@ -19,6 +19,7 @@ import {
   isRootDisallowed,
   parseRobots,
 } from '../../src/readiness/support.js';
+import { HtmlDocument } from '../../src/html/document.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ReadinessCheck, ScanContext } from '../../src/readiness/types.js';
@@ -1387,5 +1388,52 @@ describe('readiness: trust pages that the homepage links to', () => {
     });
     assert.equal(count(urls, '/en-US/about'), 1);
     assert.equal(count(urls, '/en-US/about-us'), 0);
+  });
+});
+
+describe('readiness: one parse per page body', () => {
+  it('parses each page body one time in a scan', async () => {
+    const page = (name: string, extra = ''): string =>
+      `<html lang="en"><head><title>${name}</title></head><body><main><h1>${name}</h1>
+      <p>${`Copy of the ${name} page. `.repeat(20)}</p>${extra}</main></body></html>`;
+    const bodies: Readonly<Record<string, string>> = {
+      '/': page(
+        'home',
+        '<a href="/about">About</a><a href="/blog/post">Post</a><button>Add to cart</button>',
+      ),
+      '/about': page('about'),
+      '/contact': page('contact'),
+      '/privacy': page('privacy'),
+      '/pricing': page('pricing'),
+      '/cart': page('cart'),
+      '/blog/post': page('post'),
+    };
+    const softNotFound = page('not found');
+    const site = (async (input: string) =>
+      new Response(bodies[new URL(input).pathname] ?? softNotFound, {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      })) as unknown as typeof fetch;
+
+    const parse = vi.spyOn(HtmlDocument, 'parse');
+    let parsed: string[];
+    try {
+      await scanWithFetch('https://shop.example', site, { uaProbes: false });
+      parsed = parse.mock.calls.map(([html]) => html).filter((html) => html !== '');
+    } finally {
+      parse.mockRestore();
+    }
+
+    const nameOf = (html: string): string => /<title>(.*?)<\/title>/.exec(html)?.[1] ?? html;
+    assert.deepEqual(parsed.map(nameOf).sort(), [
+      'about',
+      'cart',
+      'contact',
+      'home',
+      'not found',
+      'post',
+      'pricing',
+      'privacy',
+    ]);
   });
 });

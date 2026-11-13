@@ -29,7 +29,13 @@ import {
   type TrustPageKind,
   type UaProbe,
 } from './types.js';
-import { TRUST_PAGE_MIN_CHARS, normalisedText, parseOpenApi, summarizeJsonLd } from './support.js';
+import {
+  TRUST_PAGE_MIN_CHARS,
+  normalisedText,
+  okDocument,
+  parseOpenApi,
+  summarizeJsonLd,
+} from './support.js';
 
 /**
  * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
@@ -279,7 +285,7 @@ export async function buildOriginContext(
   if (home.status === 0) return unreachableOrigin(origin, home, warnings);
 
   const finalOrigin = originOf(home.url) ?? origin;
-  const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
+  const homeDocument = okDocument(home);
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
@@ -389,7 +395,7 @@ export function buildPageContext(
   const { fixedPages, sampled, readable, uaProbes } = originContext;
   const html = page.response.ok ? page.response.body : '';
   const document =
-    page.response === originContext.home ? originContext.homeDocument : HtmlDocument.parse(html);
+    page.response === originContext.home ? originContext.homeDocument : okDocument(page.response);
   const warnings = [...originContext.warnings];
   if (page.response !== originContext.home && page.response.ok && page.response.truncated) {
     warnings.push(`${page.url} was larger than the response cap and was read only in part`);
@@ -746,7 +752,7 @@ async function sampleInteriorPages(
   return Promise.all(
     urls.map(async (url) => {
       const response = await getPage(url);
-      return { url, response, document: HtmlDocument.parse(response.ok ? response.body : '') };
+      return { url, response, document: okDocument(response) };
     }),
   );
 }
