@@ -239,17 +239,46 @@ describe('pinned transport: the connector itself', () => {
     return hello;
   };
 
+  /** The extensions of a ClientHello record, by type (RFC 8446, section 4.1.2). */
+  const extensionsOf = (hello: Buffer): Map<number, Buffer> => {
+    // Record header, handshake header, version and random come first.
+    let offset = 5 + 4 + 2 + 32;
+    offset += 1 + hello.readUInt8(offset); // session id
+    offset += 2 + hello.readUInt16BE(offset); // cipher suites
+    offset += 1 + hello.readUInt8(offset); // compression methods
+    const end = offset + 2 + hello.readUInt16BE(offset);
+    offset += 2;
+    const extensions = new Map<number, Buffer>();
+    while (offset < end) {
+      const length = hello.readUInt16BE(offset + 2);
+      extensions.set(hello.readUInt16BE(offset), hello.subarray(offset + 4, offset + 4 + length));
+      offset += 4 + length;
+    }
+    return extensions;
+  };
+  const SERVER_NAME = 0x0000;
+  const ALPN = 0x0010;
+
+  /** The length-prefixed entries of a list that starts after a 2-byte length. */
+  const alpnProtocols = (data: Buffer): string[] => {
+    const protocols: string[] = [];
+    for (let offset = 2; offset < data.length; offset += 1 + data.readUInt8(offset)) {
+      protocols.push(data.subarray(offset + 1, offset + 1 + data.readUInt8(offset)).toString());
+    }
+    return protocols;
+  };
+
   it('offers only HTTP/1.1 in the TLS handshake, and names the host', async () => {
     const named = await createPinnedFetch({
       policy: new UrlPolicy({ allowPrivateAddresses: true, resolve: async () => ['127.0.0.1'] }),
     });
     try {
-      const hello = await clientHello(named, 'hello.test');
-      // The ALPN entries are length-prefixed: `\x08http/1.1`, and `\x02h2`
-      // when HTTP/2 is offered.
-      assert.ok(hello.includes('\x08http/1.1'), 'no ClientHello with an ALPN list arrived');
-      assert.ok(!hello.includes('\x02h2'), 'the ClientHello offered HTTP/2');
-      assert.ok(hello.includes('hello.test'), 'the ClientHello did not name the host');
+      const extensions = extensionsOf(await clientHello(named, 'hello.test'));
+      const alpn = extensions.get(ALPN);
+      assert.ok(alpn !== undefined, 'the ClientHello has no ALPN list');
+      assert.deepEqual(alpnProtocols(alpn), ['http/1.1']);
+      // One entry: list length (2), name type (1), name length (2), name.
+      assert.equal(extensions.get(SERVER_NAME)?.subarray(5).toString(), 'hello.test');
     } finally {
       await named.close();
     }
@@ -258,7 +287,7 @@ describe('pinned transport: the connector itself', () => {
   it('opens a TLS connection to an IP literal without a server name', async () => {
     const hello = await clientHello(pinned, '127.0.0.1');
     assert.ok(hello.length > 0, 'no ClientHello arrived');
-    assert.ok(!hello.includes('127.0.0.1'), 'the ClientHello named an IP address');
+    assert.equal(extensionsOf(hello).has(SERVER_NAME), false);
   });
 });
 
