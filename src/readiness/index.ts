@@ -984,11 +984,8 @@ function buildCheck(
 }
 
 /**
- * The parts of a check that only exist when there is work to do.
- *
- * `problem` asserts something about this site, so it is attached only on a
- * genuine problem, never on `na`. `guidance` is reference material and rides
- * along with `remediation` whenever the check is not passing.
+ * The parts of a check that tell the user what to fix. A check that did not
+ * apply or was not measured (both `na`) has nothing to fix.
  */
 function advice(
   definition: CheckDefinition,
@@ -996,9 +993,8 @@ function advice(
   guidance: GuidanceEntry | undefined,
 ): Partial<Pick<ReadinessCheck, 'problem' | 'remediation' | 'guidance'>> {
   const { status } = result;
-  if (status === 'pass') return {};
-  const openWork = status === 'fail' || status === 'partial';
-  const heading = openWork ? (result.problem ?? problemFor(status, guidance)) : undefined;
+  if (status !== 'fail' && status !== 'partial') return {};
+  const heading = result.problem ?? problemFor(status, guidance);
   return {
     ...(heading === undefined ? {} : { problem: heading }),
     remediation: definition.remediation,

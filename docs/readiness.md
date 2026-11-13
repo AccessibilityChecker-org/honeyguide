@@ -77,8 +77,8 @@ arguable, and versioned. Open an issue against any weight; that's what they're f
 | Emerging | up to +5 | Adoption of standards too new to require. Never required.                                                                                            |
 
 Each check returns `pass` (full weight), `partial` (half), `fail` (0), or `na`
-(excluded), always with human-readable `evidence`, and a copy-pastable `remediation` when
-not passing.
+(excluded), always with human-readable `evidence`, and a copy-pastable `remediation` on
+`fail` and `partial`.
 
 **Tiers** (instead of letter grades, because they say what actually happens):
 
@@ -109,8 +109,8 @@ Every check in the report carries the same shape:
 | `audiences`   | Which audience sub-scores this check feeds. Empty means foundational.                                                                                                                                                                                                                 |
 | `standards`   | The published specs the check measures against.                                                                                                                                                                                                                                       |
 | `wcag`        | Set on the few checks that restate an accessibility criterion, `null` otherwise.                                                                                                                                                                                                      |
-| `remediation` | The one-line fix.                                                                                                                                                                                                                                                                     |
-| `guidance`    | The long form: `meaning`, ordered `steps`, and `good` / `bad` / `docs` where they help. Present whenever the check is not passing.                                                                                                                                                    |
+| `remediation` | The one-line fix. Present on `fail` and `partial` only.                                                                                                                                                                                                                               |
+| `guidance`    | The long form: `meaning`, ordered `steps`, and `good` / `bad` / `docs` where they help. Present on `fail` and `partial` only.                                                                                                                                                         |
 
 The full guidance catalog is importable without running a scan, for building a
 reference table:

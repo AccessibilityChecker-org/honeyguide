@@ -68,7 +68,7 @@ below `operable`, no matter how bare its metadata and protocol surfaces. Tiers d
 behavior, and an agent can use a site it can read. Hacker News is the canonical case.
 
 Every check reports an `impact` (high / medium / low), which audiences it affects, the
-standards it measures against, and, when it is not passing, a `problem` sentence and
+standards it measures against, and, when it fails or partly passes, a `problem` sentence and
 `guidance` with ordered fix steps and copyable examples. Weights, thresholds and what the
 severity levels mean live in [docs/readiness.md](./docs/readiness.md). Scoring is
 editorial in every tool of this kind; ours is at least published and arguable. Open an

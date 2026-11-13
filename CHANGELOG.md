@@ -40,6 +40,9 @@ carries its own format version, and any calibration change is listed here.
   a streamed body gave the partial content as a complete page (or a false `budget`
   failure), and a fetch without a stream gave an empty page with status 200. The client
   retries the failure, and the failure counts toward the circuit breaker of the origin.
+- A check with the status `na` (not applicable or not measured) no longer carries
+  `remediation` or `guidance`. The report gave fix steps for things the scanner did not
+  see.
 
 ## 1.0.0
 
