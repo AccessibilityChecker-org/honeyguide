@@ -289,7 +289,7 @@ export async function buildOriginContext(
   // after them; two waves cost a whole round of latency on every scan.
   const [resources, fixedPages, uaProbes, sampled] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
-    fetchFixedPages(http, { origin, finalOrigin }, caps),
+    fetchFixedPages(http, origin, finalOrigin, caps),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
       : Promise.resolve(null),
@@ -486,14 +486,10 @@ const unreadSitemap: SitemapReport = {
   incomplete: true,
 };
 
-interface Origins {
-  readonly origin: string;
-  readonly finalOrigin: string;
-}
-
 async function fetchFixedPages(
   http: HttpClient,
-  { origin, finalOrigin }: Origins,
+  origin: string,
+  finalOrigin: string,
   caps: Readonly<Record<DocumentKind, number>>,
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;

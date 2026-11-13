@@ -68,11 +68,6 @@ export async function fetchSitemap(
     const response = await http.get(url, { maxBytes });
     return { url, response, parsed: parseResponse(response) };
   };
-  const read = async (url: string): Promise<Attempt> => {
-    const result = await attempt(url);
-    if (!isSitemap(result.parsed)) record(result, findings);
-    return result;
-  };
 
   const declared = resolveDeclared(target.declared, target.origin);
   const tried = declared.slice(0, MAX_DECLARED_SITEMAPS);
@@ -91,7 +86,7 @@ export async function fetchSitemap(
 
   const isIndex = chosen.parsed.kind === 'index';
   const urls = isIndex
-    ? await readChildren(onSite(chosen.parsed.locs, target, MAX_CHILD_SITEMAPS), read, findings)
+    ? await readChildren(onSite(chosen.parsed.locs, target, MAX_CHILD_SITEMAPS), attempt, findings)
     : chosen.parsed.locs;
   const samples = await samplePages(http, onSite(urls, target, SAMPLED_URLS), findings);
   return report({ declared, source: chosen.url, sourceDeclared, isIndex }, urls, samples, findings);
@@ -150,11 +145,8 @@ function record({ url, response, parsed }: Attempt, findings: Findings): void {
 function resolveDeclared(declared: readonly string[], origin: string): string[] {
   const unique = new Set<string>();
   for (const url of declared) {
-    try {
-      unique.add(new URL(url, origin).href);
-    } catch {
-      // A line that is no URL at all names no sitemap to read.
-    }
+    const href = hrefOf(url, origin);
+    if (href !== null) unique.add(href);
   }
   return [...unique];
 }
@@ -170,13 +162,15 @@ const KIND_PROBLEMS: Readonly<Record<Exclude<SitemapKind, 'urlset' | 'index'>, s
 /** Read child sitemaps one at a time, and stop once there are URLs to sample. */
 async function readChildren(
   children: readonly string[],
-  read: (url: string) => Promise<Attempt>,
+  attempt: (url: string) => Promise<Attempt>,
   findings: Findings,
 ): Promise<string[]> {
   const urls: string[] = [];
   let refused = false;
   for (const child of children) {
-    const { response, parsed } = await read(child);
+    const result = await attempt(child);
+    record(result, findings);
+    const { response, parsed } = result;
     refused ||= wasNeverSent(response.failure);
     // One level only: an index inside an index is not followed.
     if (parsed?.kind === 'urlset') urls.push(...parsed.locs);
@@ -327,9 +321,9 @@ function decodeXmlText(raw: string): string {
 
 const MAX_CODE_POINT = 0x10ffff;
 
-function hrefOf(url: string): string | null {
+function hrefOf(url: string, base?: string): string | null {
   try {
-    return new URL(url).href;
+    return new URL(url, base).href;
   } catch {
     return null;
   }

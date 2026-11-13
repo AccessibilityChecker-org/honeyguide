@@ -195,12 +195,11 @@ describe('sitemap: control characters in a loc', () => {
       (code) => code <= 0x1f || (code >= 0x7f && code <= 0x9f),
     );
 
-  const evidenceOf = async (sitemap: string, routes: Routes = {}): Promise<string> => {
+  const evidenceOf = async (sitemap: string): Promise<string> => {
     const { check } = await scan({
       '/robots.txt': robots(`${SITE}/sitemap.xml`),
       '/sitemap.xml': { headers: XML, chunks: [sitemap] },
       '/one': PAGE('One'),
-      ...routes,
     });
     return check.evidence;
   };
