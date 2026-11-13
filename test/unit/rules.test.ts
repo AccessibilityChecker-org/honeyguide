@@ -10,7 +10,7 @@ import { describe, it } from 'vitest';
 
 import { scan } from '../../src/index.js';
 import { assertCostOrder, JSDOM_SCAN_ORDER } from '../support/cost.js';
-import { needsReview, scanHtml, violated } from '../support/dom.js';
+import { needsReview, outcomesOf, scanHtml, violated } from '../support/dom.js';
 
 describe('nonsemantic-control', () => {
   const only = 'nonsemantic-control';
@@ -24,12 +24,12 @@ describe('nonsemantic-control', () => {
       '<button onclick="buy()">Add to cart</button><a href="/cart">Cart</a>',
       { only },
     );
-    assert.ok(!violated(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 
   it('passes a div given a role and a tabindex', () => {
     const results = scanHtml('<div role="button" tabindex="0" onclick="buy()">Buy</div>', { only });
-    assert.ok(!violated(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 });
 
@@ -49,7 +49,7 @@ describe('ambiguous-control-name', () => {
 
   it('passes a purposeful name', () => {
     const results = scanHtml('<a href="/x">Add LiverMD to cart</a>', { only });
-    assert.ok(!violated(results, only) && !needsReview(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['passes']);
   });
 });
 
@@ -66,7 +66,7 @@ describe('disclosure-missing-expanded', () => {
     const results = scanHtml('<button aria-haspopup="true" aria-expanded="false">Menu</button>', {
       only,
     });
-    assert.ok(!violated(results, only) && !needsReview(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['passes']);
   });
 
   it('leaves required-state roles to conformance tooling', () => {
@@ -185,7 +185,7 @@ describe('input-missing-autocomplete', () => {
       <input name="last_name" autocomplete="family-name">
       <input name="address1" autocomplete="address-line1">
     </form>`;
-    assert.ok(!violated(scanHtml(form, { only }), only));
+    assert.deepEqual(outcomesOf(scanHtml(form, { only }), only), ['passes']);
   });
 
   it('treats a lone newsletter field as needs-review, not a checkout barrier', () => {
@@ -196,7 +196,7 @@ describe('input-missing-autocomplete', () => {
 
   it('ignores a search box', () => {
     const results = scanHtml('<input name="q" type="search" placeholder="Search">', { only });
-    assert.ok(!violated(results, only) && !needsReview(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 });
 
@@ -210,16 +210,17 @@ describe('canvas-no-fallback', () => {
   it('passes a canvas with sub-DOM fallback', () => {
     const html =
       '<canvas width="400" height="300"><table><tr><td>Seat 1A</td></tr></table></canvas>';
-    assert.ok(!needsReview(scanHtml(html, { only }), only));
+    assert.deepEqual(outcomesOf(scanHtml(html, { only }), only), ['passes']);
   });
 
   it('passes a canvas marked decorative', () => {
     const html = '<canvas width="400" height="300" aria-hidden="true"></canvas>';
-    assert.ok(!needsReview(scanHtml(html, { only }), only));
+    assert.deepEqual(outcomesOf(scanHtml(html, { only }), only), ['inapplicable']);
   });
 
   it('ignores a tiny canvas', () => {
-    assert.ok(!needsReview(scanHtml('<canvas width="16" height="16"></canvas>', { only }), only));
+    const results = scanHtml('<canvas width="16" height="16"></canvas>', { only });
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 });
 
@@ -235,7 +236,7 @@ describe('pointer-only-interaction', () => {
 
   it('passes when a click or keyboard path exists', () => {
     const html = '<div onmouseover="openMenu()" onclick="openMenu()" tabindex="0">Products</div>';
-    assert.ok(!needsReview(scanHtml(html, { only }), only));
+    assert.deepEqual(outcomesOf(scanHtml(html, { only }), only), ['inapplicable']);
   });
 });
 
@@ -249,7 +250,8 @@ describe('agent-blocking-captcha', () => {
   });
 
   it('does not flag a form without one', () => {
-    assert.ok(!violated(scanHtml('<form><input name="email"></form>', { only }), only));
+    const results = scanHtml('<form><input name="email"></form>', { only });
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 });
 
@@ -263,7 +265,7 @@ describe('client-rendered-shell', () => {
   it('passes content-rich server HTML', () => {
     const html = `<main>${'Real server-rendered product copy. '.repeat(60)}</main>`;
     const results = scanHtml(html, { only });
-    assert.ok(!needsReview(results, only) && !violated(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['passes']);
   });
 });
 
@@ -279,7 +281,7 @@ describe('elements outside the accessibility tree are not barriers', () => {
       const results = scanHtml(`${wrapper}<div onclick="go()">Buy now</div></div>`, {
         only: 'nonsemantic-control',
       });
-      assert.equal(violated(results, 'nonsemantic-control'), false, wrapper);
+      assert.deepEqual(outcomesOf(results, 'nonsemantic-control'), ['inapplicable'], wrapper);
     }
     // The same control, visible, is still reported.
     const shown = scanHtml('<div><div onclick="go()">Buy now</div></div>', {

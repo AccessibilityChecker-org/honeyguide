@@ -40,6 +40,22 @@ export function needsReview(results: EnrichedResults, ruleId: string): boolean {
   return results.incomplete.some((finding) => finding.id === qualify(ruleId));
 }
 
+/** The outcome groups of a scan, in the order of the report. */
+const OUTCOMES = ['violations', 'incomplete', 'passes', 'inapplicable'] as const;
+
+/**
+ * Each outcome group that holds the rule. "No violation" is also true for a
+ * rule that reports the wrong outcome, so a test of a pass names the group.
+ */
+export function outcomesOf(
+  results: EnrichedResults,
+  ruleId: string,
+): readonly (typeof OUTCOMES)[number][] {
+  return OUTCOMES.filter((outcome) =>
+    results[outcome].some((finding) => finding.id === qualify(ruleId)),
+  );
+}
+
 export function violatingNodes(
   results: EnrichedResults,
   ruleId: string,
