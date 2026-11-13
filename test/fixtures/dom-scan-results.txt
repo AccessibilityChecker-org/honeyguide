@@ -1,0 +1,353 @@
+## a handler in each kind of control, and next to it
+violations honeyguide-nonsemantic-control
+  body > a:nth-of-type(2) > div | <div onclick="x()">in an anchor without href</div> | {"name":"in an anchor without href","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(2) > div > div | <div onclick="x()">beside them</div> | {"name":"beside them","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":108,"hasSpaRoot":false,"elementCount":21} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+passes honeyguide-ambiguous-control-name
+  body > a:nth-of-type(1) | <a href="/a">...1 child element(s)...</a> | {"name":"in a link"} | Element is operable by agents. |
+  button | <button>...1 child element(s)...</button> | {"name":"in a button"} | Element is operable by agents. |
+  body > a:nth-of-type(3) | <a href="/b">...1 child element(s)...</a> | {"name":""} | Element is operable by agents. |
+  body > b > a | <a href="/c">link in a link</a> | {"name":"link in a link"} | Element is operable by agents. |
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## cursor from a class, an id, an inline style and an ancestor
+incomplete honeyguide-nonsemantic-control
+  body > div.card:nth-of-type(1) | <div class="card">Open the card</div> | {"name":"Open the card","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  #one | <span id="one">Open one</span> | {"name":"Open one","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  body > p.wide:nth-of-type(1) | <p class="wide">Open wide</p> | {"name":"Open wide","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  body > div.card:nth-of-type(2) | <div class="card">...2 child element(s)...</div> | {"name":"Child of a cardSecond child","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  body > span:nth-of-type(2) | <span style="cursor: pointer">Inline</span> | {"name":"Inline","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  body > div:nth-of-type(3) | <div style="cursor: pointer">...1 child element(s)...</div> | {"name":"Child of inline","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  img.card | <img class="card" src="a.png" alt="Zoom"> | {"name":"Zoom","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":202,"hasSpaRoot":false,"elementCount":20} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+passes honeyguide-ambiguous-control-name
+  a.card | <a href="/x" class="card">...1 child element(s)...</a> | {"name":"in a link"} | Element is operable by agents. |
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## a cursor rule that a later rule removes, and selectors with structure
+incomplete honeyguide-nonsemantic-control
+  ul > li:nth-of-type(2) | <li>Two</li> | {"name":"Two","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  section > p | <p>Direct child</p> | {"name":"Direct child","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":44,"hasSpaRoot":false,"elementCount":11} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+inapplicable honeyguide-ambiguous-control-name
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## same-tag siblings, mixed siblings and duplicate ids
+violations honeyguide-nonsemantic-control
+  body > div:nth-of-type(1) > span:nth-of-type(1) | <span onclick="x()">a</span> | {"name":"a","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(1) > span:nth-of-type(2) | <span onclick="x()">b</span> | {"name":"b","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(1) > p | <p onclick="x()">c</p> | {"name":"c","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(1) > span:nth-of-type(3) | <span onclick="x()">d</span> | {"name":"d","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(2) | <div id="dup" onclick="x()">first</div> | {"name":"first","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(3) | <div id="dup" onclick="x()">second</div> | {"name":"second","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  #\31 st > p | <p onclick="x()">digit id</p> | {"name":"digit id","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  tbody > tr:nth-of-type(1) > td:nth-of-type(1) | <td onclick="x()">1</td> | {"name":"1","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  tbody > tr:nth-of-type(1) > td:nth-of-type(2) | <td onclick="x()">2</td> | {"name":"2","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  tbody > tr:nth-of-type(2) > td | <td onclick="x()">3</td> | {"name":"3","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  i | <i onclick="x()">class with a slash</i> | {"name":"class with a slash","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":48,"hasSpaRoot":false,"elementCount":19} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+inapplicable honeyguide-ambiguous-control-name
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## the markup of a reported element
+violations honeyguide-nonsemantic-control
+  body > div:nth-of-type(1) | <div onclick="x()" data-long="vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv...">...1 child element(s)...</div> | {"name":"text and a child and more text","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(2) | <div onclick="x()">A long text without a child element. A long text without a child element. A l...</div> | {"name":"A long text without a child element. A long text without a child element. A long","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(3) | <div onclick="x()">88888888888888888888888888888888888888888888888888888888888888888888888888888888</div> | {"name":"88888888888888888888888888888888888888888888888888888888888888888888888888888888","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(4) | <div onclick="x()">99999999999999999999999999999999999999999999999999999999999999999999999999999...</div> | {"name":"99999999999999999999999999999999999999999999999999999999999999999999999999999999","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(5) | <div onclick="x()">a &lt; b &amp; "c"</div> | {"name":"a < b & \"c\"","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  span | <span onclick="x()" title="say &quot;hi&quot;"></span> | {"name":"say \"hi\"","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  img | <img onclick="x()" src="a.png" alt="An image"> | {"name":"An image","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(6) | <div onclick="x()">spaced text</div> | {"name":"spaced text","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":364,"hasSpaRoot":false,"elementCount":9} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+inapplicable honeyguide-ambiguous-control-name
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## names from text, alt, title, labels and aria
+violations honeyguide-nonsemantic-control
+  body > div:nth-of-type(1) | <div onclick="x()">...1 child element(s)...</div> | {"name":"deep text","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(2) | <div onclick="x()">...1 child element(s)...</div> | {"name":"alt of an image","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(3) | <div onclick="x()" title="a title"></div> | {"name":"a title","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(4) | <div onclick="x()" aria-label="an aria label">other text</div> | {"name":"an aria label","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+  body > div:nth-of-type(5) | <div onclick="x()" aria-labelledby="ref">text</div> | {"name":"referenced","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+violations honeyguide-ambiguous-control-name
+  body > a:nth-of-type(2) | <a href="/y">…</a> | {"name":"…"} | This control's name ("…") is meaningless out of context, so an agent cannot tell what it does. |
+  body > a:nth-of-type(3) | <a href="/z">→</a> | {"name":"→"} | This control's name ("→") is meaningless out of context, so an agent cannot tell what it does. |
+incomplete honeyguide-ambiguous-control-name
+  body > button:nth-of-type(2) | <button>...2 child element(s)...</button> | {"name":"read more"} | This control's name ("read more") is generic; confirm nearby context makes its purpose clear to an agent. |
+  body > a:nth-of-type(1) | <a href="/x">...1 child element(s)...</a> | {"name":"more"} | This control's name ("more") is generic; confirm nearby context makes its purpose clear to an agent. |
+  body > input:nth-of-type(1) | <input type="submit"> | {"name":"submit"} | This control's name ("submit") is generic; confirm nearby context makes its purpose clear to an agent. |
+  body > input:nth-of-type(2) | <input type="button" value="OK"> | {"name":"ok"} | This control's name ("ok") is generic; confirm nearby context makes its purpose clear to an agent. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":88,"hasSpaRoot":false,"elementCount":25} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+passes honeyguide-ambiguous-control-name
+  #b1 | <button id="b1"></button> | {"name":"label for a button"} | Element is operable by agents. |
+  body > button:nth-of-type(3) | <button>...2 child element(s)...</button> | {"name":"readmore"} | Element is operable by agents. |
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## a checkout form with labels, and fields outside a form
+violations honeyguide-input-missing-autocomplete
+  body > form:nth-of-type(1) > label:nth-of-type(2) > input | <input name="fn"> | {"expected":"given-name","confidence":"high","autocomplete":null,"inCheckoutForm":true} | This checkout/identity field has no autocomplete token (expected "given-name"), so an agent cannot reliably fill it. |
+  body > form:nth-of-type(1) > input:nth-of-type(3) | <input name="phone" autocomplete="off"> | {"expected":"tel","confidence":"high","autocomplete":"off","inCheckoutForm":true} | This checkout/identity field has no autocomplete token (expected "tel"), so an agent cannot reliably fill it. |
+  textarea | <textarea name="street"></textarea> | {"expected":"address-line1","confidence":"high","autocomplete":null,"inCheckoutForm":true} | This checkout/identity field has no autocomplete token (expected "address-line1"), so an agent cannot reliably fill it. |
+incomplete honeyguide-input-missing-autocomplete
+  select | <select name="country">...1 child element(s)...</select> | {"expected":"country","confidence":"low","autocomplete":null,"inCheckoutForm":true} | This field looks like it may collect identity/address data but has no autocomplete token: add one (expected "country") if an agent should fill it. |
+  body > input:nth-of-type(1) | <input name="email" placeholder="Newsletter"> | {"expected":"email","confidence":"high","autocomplete":null,"inCheckoutForm":false} | This field looks like it may collect identity/address data but has no autocomplete token: add one (expected "email") if an agent should fill it. |
+  #x | <input id="x"> | {"expected":"address-level2","confidence":"low","autocomplete":null,"inCheckoutForm":false} | This field looks like it may collect identity/address data but has no autocomplete token: add one (expected "address-level2") if an agent should fill it. |
+  body > form:nth-of-type(2) > input:nth-of-type(1) | <input name="hotel_name"> | {"expected":"name","confidence":"low","autocomplete":null,"inCheckoutForm":false} | This field looks like it may collect identity/address data but has no autocomplete token: add one (expected "name") if an agent should fill it. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":35,"hasSpaRoot":false,"elementCount":21} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+passes honeyguide-input-missing-autocomplete
+  #l | <input id="l" autocomplete="family-name"> | {"expected":"family-name","confidence":"high","autocomplete":"family-name","inCheckoutForm":true} | Element is operable by agents. |
+  body > form:nth-of-type(1) > input:nth-of-type(4) | <input name="postcode" autocomplete="shipping postal-code"> | {"expected":"postal-code","confidence":"high","autocomplete":"shipping postal-code","inCheckoutForm":true} | Element is operable by agents. |
+inapplicable honeyguide-nonsemantic-control
+inapplicable honeyguide-ambiguous-control-name
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## hidden subtrees
+violations honeyguide-nonsemantic-control
+  body > div:nth-of-type(6) | <div onclick="x()">visible</div> | {"name":"visible","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":41,"hasSpaRoot":false,"elementCount":12} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+inapplicable honeyguide-ambiguous-control-name
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## a chain of nested elements with handlers
+incomplete honeyguide-nonsemantic-control
+  body > div | <div onclick="x()">...2 child element(s)...</div> | {"name":"ttttttttread more","via":"inline-handler","wrapsControl":true} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  body > div > div > div > div > div > div | <div onclick="x()">...2 child element(s)...</div> | {"name":"tttttttread more","via":"inline-handler","wrapsControl":true} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  body > div > div > div > div > div > div > div > div > div > div > div | <div onclick="x()">...2 child element(s)...</div> | {"name":"ttttttread more","via":"inline-handler","wrapsControl":true} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  body > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div | <div onclick="x()">...2 child element(s)...</div> | {"name":"tttttread more","via":"inline-handler","wrapsControl":true} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  body > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div | <div onclick="x()">...2 child element(s)...</div> | {"name":"ttttread more","via":"inline-handler","wrapsControl":true} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div | <div onclick="x()">...2 child element(s)...</div> | {"name":"tttread more","via":"inline-handler","wrapsControl":true} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div | <div onclick="x()">...2 child element(s)...</div> | {"name":"ttread more","via":"inline-handler","wrapsControl":true} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+  div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div | <div onclick="x()">...2 child element(s)...</div> | {"name":"tread more","via":"inline-handler","wrapsControl":true} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+incomplete honeyguide-ambiguous-control-name
+  a | <a href="/x">read more</a> | {"name":"read more"} | This control's name ("read more") is generic; confirm nearby context makes its purpose clear to an agent. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":17,"hasSpaRoot":false,"elementCount":49} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## elements below a deep prefix
+violations honeyguide-nonsemantic-control
+  span | <span onclick="x()">Handler</span> | {"name":"Handler","via":"inline-handler","wrapsControl":false} | This element behaves like a control but has no role/tabindex, so an agent cannot identify it as actionable. |
+violations honeyguide-ambiguous-control-name
+  a | <a href="/x">here</a> | {"name":"here"} | This control's name ("here") is meaningless out of context, so an agent cannot tell what it does. |
+violations honeyguide-input-missing-autocomplete
+  form > input:nth-of-type(1) | <input name="email"> | {"expected":"email","confidence":"high","autocomplete":null,"inCheckoutForm":true} | This checkout/identity field has no autocomplete token (expected "email"), so an agent cannot reliably fill it. |
+  form > input:nth-of-type(2) | <input name="phone"> | {"expected":"tel","confidence":"high","autocomplete":null,"inCheckoutForm":true} | This checkout/identity field has no autocomplete token (expected "tel"), so an agent cannot reliably fill it. |
+  form > input:nth-of-type(3) | <input name="zip"> | {"expected":"postal-code","confidence":"high","autocomplete":null,"inCheckoutForm":true} | This checkout/identity field has no autocomplete token (expected "postal-code"), so an agent cannot reliably fill it. |
+incomplete honeyguide-nonsemantic-control
+  div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div > div.card | <div class="card">Card</div> | {"name":"Card","via":"cursor-pointer","wrapsControl":false} | This element looks clickable but exposes no role. If it wraps a real link or button an agent can still act; otherwise confirm whether it is an interactive control. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":15,"hasSpaRoot":false,"elementCount":48} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## the other rules
+violations honeyguide-agent-blocking-captcha
+  body > div.g-recaptcha:nth-of-type(1) | <div class="g-recaptcha" data-sitekey="k"></div> | {"vendor":"reCAPTCHA"} | A CAPTCHA / bot challenge (reCAPTCHA) is on this path. Most autonomous agents are hard-blocked here and cannot proceed. |
+  iframe | <iframe title="captcha"></iframe> | {"vendor":"CAPTCHA"} | A CAPTCHA / bot challenge (CAPTCHA) is on this path. Most autonomous agents are hard-blocked here and cannot proceed. |
+incomplete honeyguide-disclosure-missing-expanded
+  button | <button aria-haspopup="menu">Menu</button> | {"role":"button","missing":"aria-expanded"} | This popup/disclosure trigger has no aria-expanded, so an agent cannot confirm whether the menu it controls is open: verify the flow still works without it. |
+incomplete honeyguide-canvas-no-fallback
+  body > canvas:nth-of-type(1) | <canvas width="400" height="300"></canvas> | {"hasFallbackContent":false,"hasName":false} | This canvas has no DOM/ARIA fallback. If it carries meaning or interaction, a DOM-reading agent cannot perceive it: add fallback content or a label. |
+incomplete honeyguide-pointer-only-interaction
+  li | <li draggable="true">Drag</li> | {"kind":"drag"} | This element looks operable only by a pointer gesture (hover/drag) with no obvious click or keyboard path: confirm an agent can perform the action without it. |
+  body > div:nth-of-type(3) | <div onmouseover="show()">Hover</div> | {"kind":"hover"} | This element looks operable only by a pointer gesture (hover/drag) with no obvious click or keyboard path: confirm an agent can perform the action without it. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":18,"hasSpaRoot":true,"elementCount":9} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+passes honeyguide-ambiguous-control-name
+  button | <button aria-haspopup="menu">Menu</button> | {"name":"menu"} | Element is operable by agents. |
+passes honeyguide-disclosure-missing-expanded
+  body > div:nth-of-type(2) | <div aria-haspopup="true" aria-expanded="false">Open</div> | {"role":"div","missing":null} | Element is operable by agents. |
+passes honeyguide-canvas-no-fallback
+  body > canvas:nth-of-type(2) | <canvas aria-label="Chart"></canvas> | {"hasFallbackContent":false,"hasName":true} | Element is operable by agents. |
+inapplicable honeyguide-nonsemantic-control
+inapplicable honeyguide-input-missing-autocomplete
+## seeded tree 1
+23 lines, sha256 e1445b7edcc32aadb5f8c15f9ad24cf028b2c5fb06b38193a19390010f77000e
+## seeded tree 2
+23 lines, sha256 e958e2e7fe746a1cc6bca451712b9cd75521817c6cc7ad1deeb81954bb7d37e2
+## seeded tree 3
+11 lines, sha256 b9c6875d70782aabfdada56f8d240bf109c78502a476dd93de5402202cffa8d7
+## seeded tree 4
+33 lines, sha256 b5ac079bad7c5f050c995748cdcb4b4f08258df3c6a22608d9804c9c71c1e5eb
+## seeded tree 5
+40 lines, sha256 861139aa9bfe4932255fedc853a1fa92c53177e92e643ce239fe9b7460768650
+## seeded tree 6
+11 lines, sha256 e73349ce8539005fcca34b4ba488d6d63addd3d19d5b7a1167cdaf88d3e168a0
+## seeded tree 7
+11 lines, sha256 a3225ec7fe57dcc24738c75becf6f8643b4b47141b66376b6e6302da7fa79273
+## seeded tree 8
+26 lines, sha256 d12c699a355281e2d88fe3e9a36793880b4e13a1ac6cefa27edc10ca5c4c8d87
+## seeded tree 9
+29 lines, sha256 5432202e5e03a72ed26b54a5022b27201c8747ca627228085f3c8f4684d0f83a
+## seeded tree 10
+65 lines, sha256 8c21e2092133769786fe83c821e6270d395b9dee9a82e8b9a3b2e5a3712183bf
+## seeded tree 11
+73 lines, sha256 7fdfb40a358e59f7663a0244f9e5f67697d6fa9321e4749ae93057d780d5994d
+## seeded tree 12
+19 lines, sha256 6e82a9195e53affac8e17f591e9349e0e6e2666615ca8e822e408e119e38ec82
+## seeded tree 13
+17 lines, sha256 5c90f818ad752feffa2a12bbf439209477d97dfd3eaf3ac208026967322bc511
+## seeded tree 14
+26 lines, sha256 cd60fb65bb19a837e48e29428445f5e3269b41b8882ab97f5df8066714af0c09
+## seeded tree 15
+18 lines, sha256 a851a322ca71c223f6dce5ed1f4258bf635118631d43e20843caa4e233eed892
+## seeded tree 16
+30 lines, sha256 5a9971b10cc6533c5c2582522614c4166a1eb3057bba31f32609332136a9b77b
+## seeded tree 17
+26 lines, sha256 d2e46204bb25a4f22e1f11e4dc5488b570a68f6865635ced2f4dd6ad19df0f10
+## seeded tree 18
+10 lines, sha256 f6fce1136f3a6e4f44430e4743709256120f7ba5debf3194ec038612e6cecabc
+## seeded tree 19
+60 lines, sha256 7d523208af7159b2d5ea9a20241e43b41a631befbfbf76671848482758adc523
+## seeded tree 20
+58 lines, sha256 80522d78570324d61c80a8e3ffddd5ea60e443947f1e4962ab9637b02e5fbf0d
+## seeded tree 21
+66 lines, sha256 a84a1fc18559e9e08adae90ec613e249c664068bfb39328033e63c8fc8517251
+## seeded tree 22
+39 lines, sha256 8a5e1cc9649bfa3cbd1758185b8e0027835f1073d479e6a887679eaa94f2f713
+## seeded tree 23
+23 lines, sha256 93d6ebab21c911ad633a63952d052e96844832e1280afc4db4ac4b39b2cc568b
+## seeded tree 24
+16 lines, sha256 53c5a5e5eace57df7cf4b0bca7dc88d37bc0912ef1a0ea31d62563b503e2367c
+## seeded tree 25
+30 lines, sha256 2bf8d7fa088804de9abec5455fc81d0f2898052f411ccfca145d84a5bb54443f
+## seeded tree 26
+50 lines, sha256 1c4d8cf06af8405f6cb21fecfcd25b5091647bf9811b0a5e76e465c007cb0541
+## seeded tree 27
+9 lines, sha256 80a4ba2364e933161805262ea5e22fed1aa17f40845a634901587d45008cdc6d
+## seeded tree 28
+39 lines, sha256 233b1091bfd01830f388702afde21f6226a578f656f7535089797f99c84baa05
+## seeded tree 29
+17 lines, sha256 d2a46a714682403106241b2e5470c701dda330ad169b9b2ce19c9dd651e32972
+## seeded tree 30
+60 lines, sha256 ab585cfb1e1925841d2d6b38f0a991dbe8f216f925a0b63a21dfda63a2e881b3
+## seeded tree 31
+51 lines, sha256 b9d4ea648e7ed5ecf303797260ef06ef5369a4c34ab89b7dd174136a812ad49b
+## seeded tree 32
+19 lines, sha256 6186801a16d2956ec43c0132f599c914ba1448f19b385cb9b624ed8ae53c11f0
+## seeded tree 33
+62 lines, sha256 206a440ceb884929683e47dc147194c2a04b2a26a1d48d8f6f10c52bcfa97a3f
+## seeded tree 34
+15 lines, sha256 1be2988a3183a24c8f9bd96c54d31e84a3a732097bdb328692257abf4bcf22a2
+## seeded tree 35
+98 lines, sha256 ac5c7084088b7c54df3d9cfe60eee7d85548df903473a5f083d4a353cff0cfb3
+## seeded tree 36
+95 lines, sha256 fa75f8d95f5859fb5d4fa9c40c98b6d91460f8bde816cf0735e873faecf61466
+## seeded tree 37
+17 lines, sha256 f85c9550048ec517dbdc978ccb1ca4214d8e7d62494b23749303d0978ee737c8
+## seeded tree 38
+57 lines, sha256 f398db962531106ad2669226fbd40c8ae91fc948aa43c1a3cd57da5bea02197a
+## seeded tree 39
+32 lines, sha256 494c9dd779b70f45c8d0969f92611330f9715cb17b54347531aa16e7bf0fe4f6
+## seeded tree 40
+87 lines, sha256 34901433da7da4af96dcd6915309b3e2d6155a80d05744afa17d0dc2b956bebe
+## seeded tree 41
+54 lines, sha256 ecf17190e35d89d34ceb8f5119a1fcffe053b4934c9931c5e9433235be9637b8
+## seeded tree 42
+13 lines, sha256 cc8fc9bd6ea2f70ac31a134aed2835307e2a0ba509d84de80f4ee816675b245e
+## seeded tree 43
+12 lines, sha256 fd7b922adb4edd6de44ab2d3744c35feeeb41e5be306db122691ca4845ee511b
+## seeded tree 44
+39 lines, sha256 bdb9a8365c689a6bfccb44906232c54548c372cd15365a5f7808ef19742097b1
+## seeded tree 45
+36 lines, sha256 77626f95fdbdab79a60ff9c73efac7ecebba5e7f5140e96e0d407e61241d6a7a
+## seeded tree 46
+43 lines, sha256 a561f46aa6c0158d58d88a5168166eaa9f63c68ed44d3f4225791ad57ead06f8
+## seeded tree 47
+43 lines, sha256 d9e1974462d51151941e77384bf0a11d05d0504778da947ca7c6c6452820a887
+## seeded tree 48
+26 lines, sha256 c8bb601ef34de372d6be7b28cd4daeb8111e5c753c9050c732e94de8516ad6dc
+## seeded tree 49
+52 lines, sha256 07383a9641d5c0e31349a2020e72ddf1af66311badabb309867a7207c22dfd33
+## seeded tree 50
+24 lines, sha256 4f63725b7459b6ae7116fb618451f232bc1497c1519c46e1c8b166767ad10c06
+## seeded tree 51
+12 lines, sha256 a5de56ce88775dcab473ecadb62cb6f775cff34c169d0ee92a1646be9cb0fb4b
+## seeded tree 52
+28 lines, sha256 379444821dd7a96d97dff6a4abafd243c2ff7329eea4ce49e19117b15d7a5141
+## seeded tree 53
+51 lines, sha256 a3cbd1a33f5984e0bf5a2d446c90932fbf0da2f7e206ae9d5b0cf33d698e6787
+## seeded tree 54
+24 lines, sha256 881f922bbc34aebf974582dbdf72100758a4ab6307d800522f09ee5cf57b2a0a
+## seeded tree 55
+61 lines, sha256 8006201021876412eda34cd0fd75ef997fead9ed2565abe949df2b84169dc524
+## seeded tree 56
+74 lines, sha256 fb9244d6e7f08c76800e02612d7631247d4364f948ba53dd7e0ad1e9703fedf4
+## seeded tree 57
+38 lines, sha256 021ac5adf1e0e9adf24a3e2c950d0f543f620bd1c1b5418fd9e7d537597b523c
+## seeded tree 58
+18 lines, sha256 b1865758ae9af3d7bcd2bbd150006bdc6c09032f783e2937542380e2b59930e8
+## seeded tree 59
+32 lines, sha256 4452ea8745205feed2885e9b73e8daeab13dca5cba8c46a2998fbffd498dad8d
+## seeded tree 60
+43 lines, sha256 37d18cd75998d29e8537fda6e964c322ce4a795cceeaa4d83b1f3a3685655554
+## webmcp-declarative.html
+incomplete honeyguide-input-missing-autocomplete
+  #phone | <input type="tel" name="phone" id="phone" required=""> | {"expected":"tel","confidence":"high","autocomplete":null,"inCheckoutForm":false} | This field looks like it may collect identity/address data but has no autocomplete token: add one (expected "tel") if an agent should fill it. |
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":72,"hasSpaRoot":false,"elementCount":17} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+passes honeyguide-ambiguous-control-name
+  main > form:nth-of-type(1) > button | <button type="submit">Check</button> | {"name":"check"} | Element is operable by agents. |
+  main > form:nth-of-type(2) > button | <button type="submit">Request</button> | {"name":"request"} | Element is operable by agents. |
+  main > form:nth-of-type(3) > button | <button type="submit">Search</button> | {"name":"search"} | Element is operable by agents. |
+inapplicable honeyguide-nonsemantic-control
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## webmcp-imperative.html
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":56,"hasSpaRoot":false,"elementCount":4} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+inapplicable honeyguide-nonsemantic-control
+inapplicable honeyguide-ambiguous-control-name
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
+## webmcp-tutorial.html
+incomplete honeyguide-client-rendered-shell
+  html | <html lang="en">...2 child element(s)...</html> | {"textLength":362,"hasSpaRoot":false,"elementCount":9} | The delivered HTML is nearly empty (likely client-side rendered). Non-JS agents and crawlers will see no content: verify server-side rendering or prerendering. |
+inapplicable honeyguide-nonsemantic-control
+inapplicable honeyguide-ambiguous-control-name
+inapplicable honeyguide-disclosure-missing-expanded
+inapplicable honeyguide-input-missing-autocomplete
+inapplicable honeyguide-canvas-no-fallback
+inapplicable honeyguide-pointer-only-interaction
+inapplicable honeyguide-agent-blocking-captcha
