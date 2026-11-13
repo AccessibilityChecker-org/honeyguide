@@ -478,7 +478,7 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
     const { scan } = await import('../index.js');
     const dom = new JSDOM(response.body, { url: `${site}/` });
     try {
-      const major = jsdomMajor(dom.window as unknown as Window);
+      const major = jsdomMajor(dom.window);
       if (major !== undefined && major < JSDOM_WITH_CASCADE) {
         return {
           error:
