@@ -33,6 +33,18 @@ interface DocumentCase {
 const OAUTH_SURFACE: Place = { applies: 'oauth-discovery' };
 const COMMERCE_SURFACE: Place = { applies: 'commerce-protocol' };
 
+const PROTECTED_RESOURCE: DocumentCase = {
+  name: 'OAuth protected resource metadata',
+  path: '/.well-known/oauth-protected-resource',
+  home: PLAIN_HOME,
+  fields: ['resource'],
+  places: [
+    OAUTH_SURFACE,
+    { passes: 'oauth-discovery', evidence: 'oauth-protected-resource' },
+    { signal: 'oauth-protected-resource' },
+  ],
+};
+
 const DOCUMENTS: readonly DocumentCase[] = [
   {
     name: 'MCP manifest',
@@ -125,17 +137,7 @@ const DOCUMENTS: readonly DocumentCase[] = [
     fields: ['issuer', 'authorization_endpoint', 'jwks_uri'],
     places: [{ passes: 'oauth-discovery', evidence: 'openid-configuration' }],
   },
-  {
-    name: 'OAuth protected resource metadata',
-    path: '/.well-known/oauth-protected-resource',
-    home: PLAIN_HOME,
-    fields: ['resource'],
-    places: [
-      OAUTH_SURFACE,
-      { passes: 'oauth-discovery', evidence: 'oauth-protected-resource' },
-      { signal: 'oauth-protected-resource' },
-    ],
-  },
+  PROTECTED_RESOURCE,
 ];
 
 const scanWith = async (
@@ -214,15 +216,12 @@ describe('required fields: a document without them counts nowhere', () => {
 });
 
 describe('required fields: OAuth metadata follows RFC 9728 and RFC 8414', () => {
-  const protectedResource = DOCUMENTS.find((document) => document.fields.includes('resource'));
-  if (protectedResource === undefined) throw new Error('no protected resource case');
-
   for (const field of ['authorization_servers', 'scopes_supported']) {
     it(`does not count protected resource metadata without \`resource\` (only \`${field}\`)`, async () => {
-      const report = await scanWith(PLAIN_HOME, protectedResource.path, {
+      const report = await scanWith(PLAIN_HOME, PROTECTED_RESOURCE.path, {
         [field]: ['https://auth.bakery.example'],
       });
-      assert.deepEqual(countedIn(report, protectedResource.places), []);
+      assert.deepEqual(countedIn(report, PROTECTED_RESOURCE.places), []);
     });
   }
 
