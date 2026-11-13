@@ -640,10 +640,9 @@ function pageOn(url: unknown, origin: string): string {
  * however the call ends, so a rejected scan does not leave sockets holding the
  * process open.
  *
- * An abort leaves requests unsent, so the work fails as an unreachable site or
- * a spent budget, or returns a report of what is left. The caller's signal
- * decides the outcome here, not the failure of one request: a transport can
- * hide the abort reason.
+ * The signal of the caller decides here whether the scan was aborted, not the
+ * failure of one request: a transport can hide the abort reason, and a late
+ * abort leaves a report.
  */
 async function withTransport<T>(
   validated: ValidatedOptions,
@@ -753,10 +752,8 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
-  // A page scan reports on the page. The origin checks alone pass the
-  // two-thirds rule, so a blocked page stops here, or it gets a score of
-  // content that the scanner did not read. Before the checks: some of them
-  // send requests of their own.
+  // The origin checks alone pass the two-thirds rule, so without this a blocked
+  // page gets a score. Before the checks: some of them send requests.
   assertReadable(
     response,
     isHomepage ? originContext.homeAccess : classifyAccess(response, context.document.text.length),

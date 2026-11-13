@@ -13,7 +13,7 @@ carries its own format version, and any calibration change is listed here.
   403, or with a bot challenge, the scanner makes no other request. It throws the new
   `TargetBlockedError` (`TARGET_BLOCKED`) with `access`, `status` and `vendor`. The CLI
   prints "could not scan". Before, the scanner graded the block page.
-- A blocked page of a site that answers (`scanPage`) gets no score: the scan throws
+- A blocked page of a site that answers (`scanPage`) gets no score. The scan throws
   `TargetBlockedError`, and the message names the page. `vendor` names the
   bot-protection vendor when the response names it (Cloudflare, AWS WAF, DataDome,
   HUMAN Security, Akamai). Each report has `access: "ok"`.
