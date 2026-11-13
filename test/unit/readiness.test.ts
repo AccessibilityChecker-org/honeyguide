@@ -25,7 +25,6 @@ import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
 
-/** Matches a request the scanner sends as one of its probe user agents. */
 const PROBE_NAMES = new RegExp(PROBE_USER_AGENTS.map(([name]) => name).join('|'), 'i');
 
 describe('readiness: a well-built store', () => {

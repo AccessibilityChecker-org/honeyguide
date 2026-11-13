@@ -8,7 +8,6 @@ import { wasNeverSent } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
 import { describeStatus, isChallengePage, isRootDisallowed, parseRobots } from '../support.js';
-import type { RobotsPolicy } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
@@ -246,7 +245,11 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
     };
   }
   const groups = parseRobots(robots.body, context.origin);
-  const note = trainingNote(groups);
+  const training = TRAINING_BOTS.filter((bot) => isRootDisallowed(groups, bot));
+  const note =
+    training.length === 0
+      ? ''
+      : `; training crawlers: na (not scored), ${training.length}/${TRAINING_BOTS.length} blocked: ${training.join(', ')}`;
   const blocked = SCORED_BOTS.filter((bot) => isRootDisallowed(groups, bot));
   const scope = `${SCORED_BOTS.length} search crawlers and assistant agents`;
   if (blocked.length === 0) {
@@ -270,12 +273,6 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
     evidence: `blocks ${blocked.length}/${scope} from /: ${listed}${note}`,
     problem: `robots.txt blocks ${blocked.length} of ${scope}`,
   };
-}
-
-function trainingNote(groups: RobotsPolicy): string {
-  const blocked = TRAINING_BOTS.filter((bot) => isRootDisallowed(groups, bot));
-  if (blocked.length === 0) return '';
-  return `; training crawlers: na (not scored), ${blocked.length}/${TRAINING_BOTS.length} blocked: ${blocked.join(', ')}`;
 }
 
 function sitemapDiscoverable(context: ScanContext): CheckResult {
