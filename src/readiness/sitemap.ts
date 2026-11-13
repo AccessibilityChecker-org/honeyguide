@@ -107,8 +107,8 @@ const isSitemap = (parsed: ParsedSitemap | null): boolean =>
  * The first sitemap that lists a URL of the site, else the first readable one.
  * Each attempt before it says why it failed.
  *
- * A site can declare a sitemap of another host first (www.bbc.com does), and
- * the order of the `Sitemap:` lines must not decide the grade.
+ * A site can declare a sitemap of another host first, and the order of the
+ * `Sitemap:` lines must not decide the grade.
  */
 function firstSitemap(
   attempts: readonly Attempt[],
@@ -209,8 +209,7 @@ async function readChild(
  * Read the files below an index one at a time, and stop once there are URLs to sample.
  *
  * The protocol defines an index as a list of sitemap files, but large sites
- * list an index in an index. The files of such a child come next, one level
- * only, and `MAX_CHILD_SITEMAPS` counts the requests on both levels.
+ * list an index in an index. The files of such a child come next, one level only.
  */
 async function readChildren(
   index: { readonly url: string; readonly locs: readonly string[] },

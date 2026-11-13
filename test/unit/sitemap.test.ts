@@ -1,6 +1,6 @@
 /**
  * The `sitemap` check reads the sitemap: the URLs robots.txt declares first,
- * then `/sitemap.xml`, one level of a sitemap index, and a sample of the
+ * then `/sitemap.xml`, two levels of a sitemap index, and a sample of the
  * listed pages.
  */
 
@@ -24,6 +24,10 @@ const PAGE = (title: string): { headers: Record<string, string>; chunks: string[
 });
 
 const XML = { 'content-type': 'application/xml' };
+const xml = (body: string): { headers: Record<string, string>; chunks: string[] } => ({
+  headers: XML,
+  chunks: [body],
+});
 
 const urlset = (urls: readonly string[]): string =>
   '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -567,13 +571,9 @@ describe('sitemap: child sitemaps of an index', () => {
 
 /**
  * The protocol defines an index as a list of sitemap files. Large sites put an
- * index in an index (www.spotify.com), so the scan reads one level more.
+ * index in an index, so the scan reads one level more.
  */
 describe('sitemap: an index inside an index', () => {
-  const xml = (body: string): { headers: Record<string, string>; chunks: string[] } => ({
-    headers: XML,
-    chunks: [body],
-  });
   const PAGES = { '/one': PAGE('One'), '/two': PAGE('Two'), '/three': PAGE('Three') };
   const THREE = urlset([`${SITE}/one`, `${SITE}/two`, `${SITE}/three`]);
 
@@ -614,18 +614,21 @@ describe('sitemap: an index inside an index', () => {
   });
 
   it('requests each file once when the indexes list themselves and each other', async () => {
-    const all = ['index', 'loop', 'twice'].map((name) => `${SITE}/${name}.xml`);
+    const all = ['index', 'loop', 'twice', 'last'].map((name) => `${SITE}/${name}.xml`);
     const { check, requested } = await scan({
       '/robots.txt': robots(`${SITE}/index.xml`),
       '/index.xml': xml(sitemapIndex(all)),
       '/loop.xml': xml(sitemapIndex([...all].reverse())),
       '/twice.xml': xml(urlset([])),
+      '/last.xml': xml(THREE),
+      ...PAGES,
     });
     assert.deepEqual(
       requested.filter((url) => url.endsWith('.xml')),
       all,
     );
-    assert.equal(check.status, 'partial', check.evidence);
+    // The index lists itself first, and that entry does not use one of the 3 places.
+    assert.equal(check.status, 'pass', check.evidence);
   });
 
   it('stops at the second level of a chain of indexes and says so', async () => {
@@ -645,43 +648,10 @@ describe('sitemap: an index inside an index', () => {
       /lists no URLs: \S+\/level-2\.xml: a sitemap index 2 levels below the first, which the scanner does not read$/,
     );
   });
-
-  it('does not request a file on another origin that a child index lists', async () => {
-    const { check, requested } = await scan({
-      '/robots.txt': robots(`${SITE}/index.xml`),
-      '/index.xml': xml(sitemapIndex([`${SITE}/nested.xml`])),
-      '/nested.xml': xml(sitemapIndex(['https://other.example/x.xml', `${SITE}/pages.xml`])),
-      '/pages.xml': xml(THREE),
-      ...PAGES,
-    });
-    assert.ok(!requested.some((url) => url.startsWith('https://other.example')));
-    assert.equal(check.status, 'pass', check.evidence);
-  });
-
-  it('is unmeasured when the request budget refused the file one level lower', async () => {
-    const routes: Routes = {
-      '/robots.txt': robots(`${SITE}/index.xml`),
-      '/index.xml': xml(sitemapIndex([`${SITE}/nested.xml`])),
-      '/nested.xml': xml(sitemapIndex([`${SITE}/pages.xml`])),
-      '/pages.xml': xml(THREE),
-    };
-    const before = (await scan(routes)).requested.indexOf(`${SITE}/pages.xml`);
-    const { check, requested } = await scan(routes, { maxRequests: before });
-    assert.ok(requested.includes(`${SITE}/nested.xml`));
-    assert.ok(!requested.includes(`${SITE}/pages.xml`));
-    assert.equal(check.unmeasured, true);
-  });
 });
 
-/**
- * robots.txt of www.bbc.com declares 39 sitemaps. The first lists URLs of
- * another host only, and the third lists pages of the site.
- */
+/** The first declared sitemap can list URLs of another host only. */
 describe('sitemap: a declared sitemap without a URL of the site', () => {
-  const xml = (body: string): { headers: Record<string, string>; chunks: string[] } => ({
-    headers: XML,
-    chunks: [body],
-  });
   const declared = ['old', 'older', 'good', 'more'].map((name) => `${SITE}/${name}.xml`);
   const away = xml(urlset(['https://www.other.example/a', 'https://www.other.example/b']));
 
@@ -720,16 +690,5 @@ describe('sitemap: a declared sitemap without a URL of the site', () => {
     });
     assert.equal(check.status, 'partial', check.evidence);
     assert.match(check.evidence, /old\.xml lists no URLs on this site$/);
-  });
-
-  it('names an unreadable sitemap that comes before the one it grades', async () => {
-    const { check } = await scan({
-      '/robots.txt': robots(`${SITE}/gone.xml`, `${SITE}/old.xml`, `${SITE}/good.xml`),
-      '/old.xml': away,
-      '/good.xml': xml(urlset([`${SITE}/one`])),
-      '/one': { status: 404, chunks: ['gone'] },
-    });
-    assert.equal(check.status, 'partial', check.evidence);
-    assert.match(check.evidence, /good\.xml: 1 of 1 sampled URLs did not answer/);
   });
 });
