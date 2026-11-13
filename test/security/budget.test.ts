@@ -7,8 +7,11 @@
  */
 
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
+
 import { describe, it } from 'vitest';
 
+import { AbortedError, DeadlineExceededError } from '../../src/errors.js';
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
@@ -195,9 +198,10 @@ describe('scan deadline', () => {
     const elapsed = Date.now() - startedAt;
 
     assert.equal(response.status, 0, 'a hung resolver must not produce a response');
-    assert.ok(
-      response.failure?.kind === 'timeout' || response.failure?.kind === 'aborted',
-      `expected a timeout, got ${JSON.stringify(response.failure)}`,
+    assert.equal(
+      response.failure?.kind,
+      'timeout',
+      `a hung resolver must end as a timeout, got ${JSON.stringify(response.failure)}`,
     );
     assert.ok(elapsed < 1_000, `waited ${elapsed}ms on a 120ms request timeout`);
   });
@@ -229,17 +233,24 @@ describe('scan deadline', () => {
     });
 
     // Abort only after the request is genuinely under way.
+    const startedAt = Date.now();
     const pending = client.get('https://example.com/');
     setTimeout(() => {
       controller.abort();
     }, 20);
 
     const response = await pending;
+    const elapsed = Date.now() - startedAt;
     assert.equal(response.status, 0);
-    assert.ok(
-      response.failure?.kind === 'aborted' || response.failure?.kind === 'timeout',
-      `expected cancellation, got ${JSON.stringify(response.failure)}`,
+    // This transport rejects with a plain AbortError that does not carry the
+    // abort reason, so the client cannot tell the caller abort from a timeout.
+    // Only the elapsed time shows that the abort, not the 30s timer, stopped it.
+    assert.equal(
+      response.failure?.kind,
+      'timeout',
+      `an AbortError without a reason must end as a timeout, got ${JSON.stringify(response.failure)}`,
     );
+    assert.ok(elapsed < 1_000, `the caller abort took ${elapsed}ms to stop the request`);
   });
 
   it('cancels a response whose body stalls after the headers arrive', async () => {
@@ -275,3 +286,131 @@ describe('scan deadline', () => {
     );
   });
 });
+
+/** A transport that waits for the request signal and rejects with its reason, as fetch does. */
+const fetchUntilAborted = (async (_url: string, init: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    const signal = init.signal;
+    if (signal === null || signal === undefined) return;
+    signal.addEventListener('abort', () => {
+      const reason: unknown = signal.reason;
+      reject(reason instanceof Error ? reason : new Error(String(reason)));
+    });
+  })) as unknown as typeof fetch;
+
+/** A resolver that never answers, so the address check waits until the budget stops it. */
+const hungResolver = async (): Promise<string[]> => new Promise<string[]>(() => undefined);
+
+function abortableClient(
+  budget: ScanBudget,
+  requestTimeoutMs: number,
+  resolve: (hostname: string) => Promise<readonly string[]> = stubResolver({}),
+): HttpClient {
+  return new HttpClient({
+    fetchImpl: fetchUntilAborted as never,
+    policy: new UrlPolicy({ resolve }),
+    budget,
+    userAgent: 'honeyguide-test',
+    requestTimeoutMs,
+    maxRetries: 0,
+    random: () => 0,
+    sleep: async () => undefined,
+  });
+}
+
+function cancellableBudget(signal: AbortSignal): ScanBudget {
+  return new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 10, signal });
+}
+
+describe('why a request stopped', () => {
+  it('reports a per-request timeout as a timeout with its limit', async () => {
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 10 });
+    const response = await abortableClient(budget, 40).get('https://example.com/');
+
+    assert.deepEqual(response.failure, { kind: 'timeout', message: 'request exceeded 40ms' });
+  });
+
+  it('shortens the request timeout to what is left of the scan deadline', async () => {
+    const clock = new FakeClock();
+    const budget = new ScanBudget({
+      deadlineMs: 1_000,
+      maxTotalBytes: KILOBYTE,
+      maxRequests: 10,
+      now: clock.now,
+    });
+    clock.advance(960);
+    const client = abortableClient(budget, 30_000);
+
+    const response = await client.get('https://example.com/');
+    assert.deepEqual(response.failure, { kind: 'timeout', message: 'request exceeded 40ms' });
+  });
+
+  it('reports a caller abort as an abort, during a request and during the address check', async () => {
+    const controller = new AbortController();
+    const budget = cancellableBudget(controller.signal);
+    const pending = Promise.all([
+      abortableClient(budget, 30_000).get('https://example.com/'),
+      abortableClient(budget, 30_000, hungResolver).get('https://example.com/'),
+    ]);
+    setTimeout(() => {
+      controller.abort('the user pressed stop');
+    }, 20);
+
+    const aborted = { kind: 'aborted', message: 'the scan was aborted by its caller' };
+    const [request, addressCheck] = await pending;
+    assert.deepEqual(request.failure, aborted);
+    assert.deepEqual(addressCheck.failure, aborted);
+  });
+
+  it('reports a hung address check as a timeout with its limit', async () => {
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 10 });
+    const response = await abortableClient(budget, 40, hungResolver).get('https://example.com/');
+
+    assert.deepEqual(response.failure, { kind: 'timeout', message: 'address check exceeded 40ms' });
+  });
+
+  it('gives a hook signal a Honeyguide reason for a timeout and for a caller abort', async () => {
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 10 });
+    const timed = budget.signalForRequest(20);
+    await new Promise((resolve) => {
+      timed.signal.addEventListener('abort', resolve);
+    });
+    assert.ok(timed.signal.reason instanceof DeadlineExceededError);
+    timed[Symbol.dispose]();
+
+    const controller = new AbortController();
+    const request = cancellableBudget(controller.signal).signalForRequest(30_000);
+    controller.abort('the user pressed stop');
+    assert.ok(request.signal.reason instanceof AbortedError);
+    request[Symbol.dispose]();
+  });
+
+  it('stops listening to the caller signal once a request is disposed', () => {
+    // One caller signal can serve many scans and many requests in each. A
+    // listener left on it for each one leaks, and past ten Node prints a warning.
+    const controller = new AbortController();
+    for (let scan = 0; scan < 3; scan += 1) {
+      const budget = cancellableBudget(controller.signal);
+      for (let request = 0; request < 3; request += 1) {
+        budget.signalForRequest(30_000)[Symbol.dispose]();
+      }
+    }
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+  });
+
+  it('holds the process open only while the work is pending', async () => {
+    // A caller hook can be a promise that holds no timer and no socket. Only
+    // this timer then stops Node from exiting before the limit ends the wait.
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 1 });
+    const before = heldTimers();
+    const pending = budget.race(Promise.resolve('settled'), 'hook', 30_000);
+    assert.equal(heldTimers(), before + 1);
+    assert.equal(await pending, 'settled');
+    assert.equal(heldTimers(), before);
+  });
+});
+
+/** The timers that keep this process alive. An unref'd or a cleared timer does not count. */
+function heldTimers(): number {
+  return process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length;
+}
