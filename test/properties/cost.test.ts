@@ -22,15 +22,6 @@ import { scan } from '../../src/index.js';
 import { stripJsCommentsAndStrings } from '../../src/readiness/emerging.js';
 import { assertCostOrder, assertLinearCost, JSDOM_SCAN_ORDER } from '../support/cost.js';
 
-/**
- * Sizes are calibrated, not maximal.
- *
- * A test-runner timeout cannot interrupt synchronous work — which is precisely
- * what these bugs are — so the only way a regression fails FAST is for the
- * input to be small enough that even the quadratic version finishes. A
- * property test nobody waits for is a property test nobody runs.
- */
-
 /** The inline style grows with the child count, so a cost per child times style length is quadratic. */
 const STYLE_CHARS_PER_CHILD = 5;
 
@@ -40,7 +31,11 @@ interface Shape {
   readonly what: string;
   /** How the cost may grow with `size`, when the shape has its own order. */
   readonly order?: number;
-  /** The count in `what`: how many times the large input repeats its unit. */
+  /**
+   * The count in `what`: how many times the large input repeats its unit. A
+   * test timeout cannot stop synchronous work, so each size is small enough
+   * that a quadratic version still finishes.
+   */
   readonly size: number;
   readonly markup: (size: number) => string;
 }
@@ -97,9 +92,7 @@ const PATHOLOGICAL_PAGES: readonly Shape[] = [
 describe('property: the HTML parser stays cheap on hostile markup', () => {
   for (const { what, size, markup } of PATHOLOGICAL_PAGES) {
     it(what, async () => {
-      // `parse` is eager — it tokenizes and builds the tree — so it has to be
-      // INSIDE the measurement. Calling it outside meant the first case here,
-      // named for the historical tokenizer quadratic, could not fail.
+      // `parse` tokenizes and builds the tree, so it is inside the measurement.
       await assertLinearCost(what, size, markup, (html) => {
         const doc = HtmlDocument.parse(html);
         const read = [
@@ -143,9 +136,7 @@ const PATHOLOGICAL_DOMS: readonly Shape[] = [
     markup: (size) => '<button>click here</button>'.repeat(size),
   },
   // `nonsemantic-control` reads the ancestors and the subtree of each node,
-  // so its cost is quadratic in nesting depth. An HTML parser stops at 512
-  // levels. A third factor of depth is the fault: a style read that goes up
-  // through each ancestor, for each descendant, took three minutes.
+  // so its cost is quadratic in nesting depth. The guarded fault is cubic.
   {
     what: '800 nested divs each with a click handler',
     order: 2,

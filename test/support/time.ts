@@ -13,13 +13,13 @@ const IDLE_TURNS = 50;
 export interface FakeTimeResult<Value> {
   /** Milliseconds on the fake clock between the start and the settlement. */
   readonly elapsedMs: number;
-  readonly outcome: PromiseSettledResult<Value>;
+  readonly value: Value;
 }
 
 /**
  * Run `work` on fake timers and advance the clock from timer to timer until
- * the promise settles. Fails when the promise is still pending and no timer is
- * left to fire: that code waits for something that never comes.
+ * the promise settles. Rejects as `work` rejects. Fails when the promise is
+ * still pending and no timer is left to fire.
  */
 export async function runOnFakeClock<Value>(
   work: () => Promise<Value>,
@@ -51,7 +51,8 @@ export async function runOnFakeClock<Value>(
       idleTurns += 1;
       if (idleTurns > IDLE_TURNS) throw new Error('the work is pending and no timer is left');
     }
-    return { elapsedMs: Date.now() - started, outcome };
+    if (outcome.status === 'rejected') throw outcome.reason;
+    return { elapsedMs: Date.now() - started, value: outcome.value };
   } finally {
     vi.useRealTimers();
   }

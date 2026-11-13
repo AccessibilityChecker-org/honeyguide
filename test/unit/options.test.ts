@@ -410,7 +410,7 @@ describe('options change what the scan does', () => {
       return routed(url, init);
     }) as unknown as typeof fetch;
 
-    const { elapsedMs, outcome: settled } = await runOnFakeClock(async () =>
+    const { elapsedMs, value: outcome } = await runOnFakeClock(async () =>
       checkReadiness('https://store.example', {
         fetch: slowFetch,
         resolveDns: stubResolver({}),
@@ -421,8 +421,6 @@ describe('options change what the scan does', () => {
         (error: unknown) => (error instanceof HoneyguideError ? error.code : 'foreign error'),
       ),
     );
-    assert.equal(settled.status, 'fulfilled');
-    const outcome = (settled as PromiseFulfilledResult<string>).value;
 
     assert.equal(elapsedMs, 1_000, `a 1000ms deadline let the scan run for ${elapsedMs}ms`);
     // A report (cut short and saying so), or the scan's own deadline/budget
@@ -447,19 +445,17 @@ describe('options change what the scan does', () => {
       });
     }) as unknown as typeof fetch;
 
-    const { outcome } = await runOnFakeClock(async () =>
-      checkReadiness('https://slow.example', {
-        fetch: slowFetch,
-        resolveDns: stubResolver({}),
-        timeoutMs: 120,
-        uaProbes: false,
-      }),
-    );
-    assert.equal(outcome.status, 'rejected');
-    assert.ok(
-      honeyguideError('TARGET_UNREACHABLE', { kind: 'timeout' })(
-        (outcome as PromiseRejectedResult).reason,
-      ),
+    await assert.rejects(
+      async () =>
+        runOnFakeClock(async () =>
+          checkReadiness('https://slow.example', {
+            fetch: slowFetch,
+            resolveDns: stubResolver({}),
+            timeoutMs: 120,
+            uaProbes: false,
+          }),
+        ),
+      honeyguideError('TARGET_UNREACHABLE', { kind: 'timeout' }),
     );
     assert.ok(waits.length > 0, 'no request reached the transport');
     assert.deepEqual([...new Set(waits)], [120], 'each request ends at its 120ms timeout');

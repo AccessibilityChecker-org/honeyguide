@@ -99,7 +99,7 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
 
     currentFetch = stalling;
     const sink = collector();
-    const { outcome } = await runOnFakeClock(async () => {
+    const { value: code } = await runOnFakeClock(async () => {
       started = Date.now();
       return main(
         [TARGET, '--dom', '--deadline=3000', '--allow-private-addresses', '--no-ua-probes'],
@@ -107,7 +107,7 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
       );
     });
 
-    assert.deepEqual(outcome, { status: 'fulfilled', value: 0 }, sink.out.join('\n'));
+    assert.equal(code, 0, sink.out.join('\n'));
     // Bounded by the wall clock the banner printed, not by a second budget of
     // the same size: the audit spent 1.8s of the 3s, so the DOM phase gets
     // what is left, and its request ends when the one deadline ends.
@@ -118,9 +118,6 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
 
 describe('CLI: --dom reads the tree that a browser builds', () => {
   it('stops at the nesting depth where an HTML parser stops', async () => {
-    // jsdom has no depth limit, and a rule that reads the ancestors of each
-    // node is quadratic in depth: 60 KB of nested divs blocked the command
-    // for seconds, and 120 KB overflowed the stack.
     const depth = MAX_TREE_DEPTH * 2;
     const deep = `<title>Deep</title>${'<div onclick="x()">'.repeat(depth)}x`;
     currentFetch = routedFetch({

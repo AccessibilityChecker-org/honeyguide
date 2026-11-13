@@ -36,9 +36,9 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
-- `--dom` stops at 512 levels of nesting, where an HTML parser in a browser stops. A
-  60 KB page of nested elements with click handlers blocked the command for seconds,
-  and a 120 KB page ended the DOM scan with a stack overflow.
+- `--dom` stops at 512 levels of nesting, where an HTML parser in a browser stops. The
+  cost of the DOM scan is quadratic in nesting depth. A 60 KB page of nested elements
+  with click handlers ended the DOM scan with a stack overflow.
 
 ## 1.0.0
 
