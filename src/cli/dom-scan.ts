@@ -84,7 +84,7 @@ export async function scanInWorker(options: DomWorkerScan): Promise<DomFindings 
         );
       };
       if (stop.aborted) onStop();
-      else stop.addEventListener('abort', onStop, { once: true });
+      else stop.addEventListener('abort', onStop);
 
       worker.on('error', (error: Error & { code?: string }) => {
         resolve(

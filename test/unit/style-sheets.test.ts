@@ -39,6 +39,13 @@ describe('style sheets: jsdom applies a sheet that the scan fetched', () => {
     assert.deepEqual([page.read, page.unread], [1, 0]);
   });
 
+  it('applies a sheet with an http: URL', async () => {
+    const page = await loadPage(link('http://cdn.example.net/site.css'), {
+      'http://cdn.example.net/site.css': css(HIDE_LINK),
+    });
+    assert.deepEqual([page.linkReported, page.read, page.unread], [false, 1, 0]);
+  });
+
   it('follows a redirect to an origin that the page names', async () => {
     const page = await loadPage(link('/site.css') + link('https://cdn.example.net/other.css'), {
       'https://shop.example/site.css': {

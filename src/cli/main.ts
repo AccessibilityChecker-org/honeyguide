@@ -417,11 +417,8 @@ async function domPhase(
   // is not a side door around address pinning any more than around the budget.
   const policy = new UrlPolicy({ allowPrivateAddresses: args.allowPrivateAddresses });
   const chosen = await transportFor(dependencies.fetch, policy);
-  // When the phase ends, the requests that are still open end with it.
-  const ended = new AbortController();
   const stop = AbortSignal.any([
     AbortSignal.timeout(remaining),
-    ended.signal,
     ...(dependencies.signal === undefined ? [] : [dependencies.signal]),
   ]);
   try {
@@ -437,7 +434,6 @@ async function domPhase(
       worker: dependencies.domWorker ?? {},
     });
   } finally {
-    ended.abort();
     await chosen.close();
   }
 }

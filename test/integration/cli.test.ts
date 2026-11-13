@@ -8,6 +8,8 @@
  */
 
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
 import { main } from '../../src/cli/main.js';
@@ -489,6 +491,18 @@ describe('CLI: a page cannot make --dom run without end or use all memory', () =
     assert.match(text, /DOM scan stopped: the 2000ms deadline ended before the DOM scan/);
   });
 
+  it('gives the HTTP status when the request of the DOM phase for the page fails', async () => {
+    const routes: Routes = {
+      ...ROUTES,
+      '/': (request) =>
+        request.headers['user-agent'] === 'Honeyguide-DOM/1.0'
+          ? { status: 500, chunks: ['no'] }
+          : { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
+    };
+    const { dom } = await outcomeOf(routes, {});
+    assert.deepEqual(dom, { error: 'DOM scan skipped: HTTP 500' });
+  });
+
   it('gives the deadline as the cause when the audit leaves no time for the DOM phase', async () => {
     // The audit ends after 700 of the 1,000 ms, and the DOM phase needs 500.
     const slow: Routes = {
@@ -622,6 +636,46 @@ describe('CLI: end to end', () => {
   it('prints usage and exits 2 when given nothing', async () => {
     const sink = collector();
     assert.equal(await main([], dependenciesFor(sink)), 2);
+  });
+});
+
+describe('CLI: the command as the package ships it', () => {
+  it('finds its own worker and the installed jsdom, and ends after the DOM phase', async () => {
+    const { createServer } = await import('node:http');
+    const { execFile } = await import('node:child_process');
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(RICH_HOME);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    try {
+      // A worker that the command does not stop keeps the process open. The
+      // limit of 60 seconds then stops the process; the command needs about 1.
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [
+          fileURLToPath(new URL('../../bin/honeyguide.js', import.meta.url)),
+          `http://127.0.0.1:${address.port}`,
+          '--dom',
+          '--json',
+          '--fail-on=0',
+          '--allow-private-addresses',
+          '--no-ua-probes',
+        ],
+        { timeout: 60_000 },
+      );
+      const { dom } = JSON.parse(stdout) as { dom: Record<string, unknown> };
+      assert.equal(dom['error'], undefined);
+      assert.equal(dom['requests'], 1);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    }
   });
 });
 
