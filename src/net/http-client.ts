@@ -233,6 +233,7 @@ export class HttpClient {
   private async attemptWithRetries(url: string, options: RequestOptions): Promise<HttpResponse> {
     const maxAttempts = options.noRetry === true ? 1 : this.options.maxRetries + 1;
     let last: HttpResponse | null = null;
+    let attempts = 0;
 
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       if (attempt > 0) {
@@ -240,7 +241,14 @@ export class HttpClient {
         await this.options.sleep(this.backoffDelay(attempt));
       }
       last = await this.attemptOnce(url, options);
+      attempts += 1;
       if (!this.isRetryable(last)) return last;
+    }
+    if (last !== null && last.failure !== null && attempts > 1) {
+      // "request exceeded 3000ms" after two attempts reads as a 3-second wait
+      // to a person who waited more than 6 seconds.
+      const message = `${last.failure.message}; ${attempts} attempts`;
+      return { ...last, failure: { ...last.failure, message } };
     }
     return last ?? failed(url, { kind: 'budget', message: 'no attempt was made' });
   }

@@ -65,7 +65,14 @@ import type { UrlPolicy } from './url-policy.js';
 export interface PinnedFetchOptions {
   /** The policy whose approved addresses this fetch is allowed to reach. */
   readonly policy: UrlPolicy;
+  /**
+   * The time to open one connection, over all approved addresses together.
+   * Default 10 000 ms, the connect timeout of undici.
+   */
+  readonly connectTimeoutMs?: number;
 }
+
+const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 
 export interface PinnedFetch {
   readonly fetch: FetchLike;
@@ -110,7 +117,7 @@ class PinTable {
 export async function createPinnedFetch(options: PinnedFetchOptions): Promise<PinnedFetch> {
   const { Agent, buildConnector, fetch: undiciFetch } = await loadUndici();
   const pins = new PinTable();
-  const plainConnector = buildConnector({});
+  const connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
 
   const agent = new Agent({
     connect: (connectOptions, callback) => {
@@ -128,10 +135,11 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
       }
       connectToFirstReachable(
         {
-          connector: plainConnector,
+          connectorFor: (timeout) => buildConnector({ timeout }),
           options: connectOptions,
           servername: hostname,
           addresses: approved,
+          deadline: Date.now() + connectTimeoutMs,
         },
         callback,
       );
@@ -179,11 +187,13 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
 }
 
 interface Attempt {
-  readonly connector: Connector;
+  readonly connectorFor: (timeoutMs: number) => Connector;
   readonly options: ConnectOptions;
   /** The hostname the certificate is checked against. */
   readonly servername: string;
   readonly addresses: readonly string[];
+  /** When the attempt on the last address must end, in epoch milliseconds. */
+  readonly deadline: number;
 }
 
 /**
@@ -192,6 +202,14 @@ interface Attempt {
  * Only a failure to CONNECT moves on to the next address. Every candidate came
  * from the same policy decision, so trying the next one repeats an approved
  * choice; it never widens it.
+ *
+ * The addresses share one deadline, and each address gets an equal part of
+ * the time that is left. An aborted request does not stop a connection
+ * attempt, so a separate timeout per address kept the scan open long after
+ * the request timed out. Node's own fallback gives each address but the last
+ * 250 ms, which here would also have to cover the TLS handshake. The connect
+ * timer of undici can fire about one second late, so no address starts after
+ * the deadline.
  */
 function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): void {
   const [address, ...remaining] = attempt.addresses;
@@ -202,7 +220,12 @@ function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): v
     );
     return;
   }
-  attempt.connector(
+  // At least 1 ms: undici reads a timeout of 0 as no timeout.
+  const timeout = Math.max(
+    1,
+    Math.floor((attempt.deadline - Date.now()) / attempt.addresses.length),
+  );
+  attempt.connectorFor(timeout)(
     {
       ...attempt.options,
       hostname: address,
@@ -212,7 +235,7 @@ function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): v
     // The callback's arguments are a tagged pair -- `[null, socket]` or
     // `[error, null]` -- so they are forwarded as the tuple they arrived as.
     (...outcome) => {
-      if (outcome[0] !== null && remaining.length > 0) {
+      if (outcome[0] !== null && remaining.length > 0 && Date.now() < attempt.deadline) {
         connectToFirstReachable({ ...attempt, addresses: remaining }, callback);
         return;
       }
