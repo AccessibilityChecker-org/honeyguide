@@ -247,6 +247,68 @@ describe('HTTP client: response size limits', () => {
   });
 });
 
+describe('HTTP client: a body read error', () => {
+  const reset = (): Error => Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+
+  it('reports a connection reset during a streamed body as a network failure', async () => {
+    const { client, budget } = harness(
+      () => ({ chunks: ['<html><body>partial'], bodyError: reset() }),
+      { maxRetries: 0, maxTotalBytes: 1000 },
+    );
+    const response = await client.get('https://example.com/');
+    assert.equal(response.ok, false);
+    assert.equal(response.status, 0);
+    assert.equal(response.failure?.kind, 'network');
+    assert.match(response.failure?.message ?? '', /ECONNRESET/);
+    assert.equal(response.body, '');
+    assert.equal(budget.bytesRemaining, 1000 - '<html><body>partial'.length);
+  });
+
+  it('reports a failed read on a fetch stand-in without a stream as a network failure', async () => {
+    const textOnly = (async () => ({
+      status: 200,
+      url: 'https://example.com/',
+      headers: new Headers({ 'content-type': 'text/html' }),
+      body: null,
+      text: async () => {
+        throw reset();
+      },
+    })) as unknown as typeof fetch;
+    const client = new HttpClient({
+      fetchImpl: textOnly,
+      policy: new UrlPolicy({ resolve: stubResolver({}) }),
+      budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 10 }),
+      userAgent: 'honeyguide-test',
+      defaultMaxBytes: MEGABYTE,
+      maxRetries: 0,
+      random: () => 0,
+      sleep: async () => undefined,
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.ok, false);
+    assert.equal(response.status, 0);
+    assert.equal(response.failure?.kind, 'network');
+    assert.equal(response.body, '');
+  });
+
+  it('retries a body read error like any other network failure', async () => {
+    let attempt = 0;
+    const { client } = harness(
+      () => {
+        attempt += 1;
+        return attempt === 1
+          ? { chunks: ['partial'], bodyError: reset() }
+          : { chunks: ['complete'] };
+      },
+      { maxRetries: 1 },
+    );
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure, null);
+    assert.equal(response.body, 'complete');
+    assert.equal(attempt, 2);
+  });
+});
+
 describe('HTTP client: deadlines, retries and breakers', () => {
   it('makes no further requests once the scan deadline passes', async () => {
     const clock = new FakeClock();
