@@ -34,7 +34,9 @@ describe('parseLinkHeader', () => {
   });
 
   it('skips a malformed link and keeps the ones after it', () => {
-    const links = parseLinkHeader('garbage; rel="x", </ok>; rel="z", <unclosed; rel="y"');
+    const links = parseLinkHeader(
+      'garbage; title="a, </evil>; rel=x", </bad> junk; rel="w", </ok>; rel="z", <unclosed; rel="y"',
+    );
     assert.deepEqual(
       links.map((link) => link.target),
       ['/ok'],

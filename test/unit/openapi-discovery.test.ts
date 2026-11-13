@@ -32,10 +32,11 @@ function homeWithLink(link: string): StubResponseSpec {
 }
 
 describe('OpenAPI discovery: the homepage Link header', () => {
-  it('finds a document named by rel="service-desc" at a path no other probe tries', async () => {
+  it('finds a document named by rel="service-desc" and reads it before a fixed path', async () => {
     const report = await scanRoutes('https://api.example', {
       '/': homeWithLink('</docs/v3/spec.json>; rel="service-desc"; type="application/json"'),
       '/docs/v3/spec.json': { chunks: [OPENAPI_GOOD] },
+      '/openapi.json': { chunks: [SWAGGER_2] },
     });
     const checks = checksById(report);
     assert.equal(checks['openapi-spec']?.status, 'pass', checks['openapi-spec']?.evidence);
