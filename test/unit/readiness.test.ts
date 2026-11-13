@@ -699,10 +699,13 @@ describe('readiness: regexes over site-controlled documents', () => {
         mcpCard: llms,
         openapi: llms,
         openapiWellKnown: llms,
+        swagger: llms,
+        apiDocs: llms,
         apiCatalog: llms,
         oauthProtectedResource: llms,
         oauthAuthorizationServer: llms,
       },
+      linkedApiDescriptions: [llms],
     } as unknown as ScanContext;
 
     const started = Date.now();

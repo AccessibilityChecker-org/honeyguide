@@ -45,6 +45,10 @@ describe('guidance catalog', () => {
       for (const step of entry.steps) {
         assert.ok(step.length > 10, `${check.id} has a fix step that is not a sentence`);
       }
+      assert.ok(
+        entry.steps.every((step) => step.trim() !== ''),
+        `${check.id} has an empty fix step`,
+      );
       assert.ok(Array.isArray(entry.standards), `${check.id} needs a standards array`);
       for (const sample of [entry.good, entry.bad]) {
         if (sample !== undefined) {

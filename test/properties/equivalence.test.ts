@@ -57,12 +57,15 @@ function contextFor(body: string): ScanContext {
       agentsMd: absent,
       openapi: absent,
       openapiWellKnown: absent,
+      swagger: absent,
+      apiDocs: absent,
       apiCatalog: absent,
       oauthProtectedResource: absent,
       oauthAuthorizationServer: absent,
       mcpJson: absent,
       mcpCard: absent,
     },
+    linkedApiDescriptions: [],
   } as unknown as ScanContext;
 }
 

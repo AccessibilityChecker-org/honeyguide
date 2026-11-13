@@ -28,7 +28,8 @@ import {
   type ScanContext,
   type UaProbe,
 } from './types.js';
-import { parseOpenApi, summarizeJsonLd } from './support.js';
+import { apiDescriptionLinks } from './link-header.js';
+import { OPENAPI_KEYS, openApiResponses, parseOpenApi, summarizeJsonLd } from './support.js';
 import { PROBE_USER_AGENTS } from './bots.js';
 
 export const DEFAULT_USER_AGENT =
@@ -66,6 +67,8 @@ const RESOURCE_KINDS: Readonly<Record<ResourceKey, DocumentKind>> = {
   agentsMd: 'text',
   openapi: 'json',
   openapiWellKnown: 'json',
+  swagger: 'json',
+  apiDocs: 'json',
   mcpJson: 'json',
   mcpCard: 'json',
   a2aCard: 'json',
@@ -225,6 +228,7 @@ export interface OriginContext {
   readonly home: HttpResponse;
   readonly homeDocument: HtmlDocument;
   readonly resources: ResourceMap;
+  readonly linkedApiDescriptions: readonly HttpResponse[];
   readonly fixedPages: FixedPages;
   readonly uaProbes: readonly UaProbe[] | null;
   readonly sampled: readonly InteriorPage[];
@@ -267,8 +271,9 @@ export async function buildOriginContext(
   // One fan-out. Interior pages depend only on the homepage's links, so they
   // go out alongside the well-known documents rather than in a second wave
   // after them; two waves cost a whole round of latency on every scan.
-  const [resources, fixedPages, uaProbes, sampled] = await Promise.all([
+  const [resources, linkedApiDescriptions, fixedPages, uaProbes, sampled] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
+    fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.json),
     fetchFixedPages(http, origin, caps),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
@@ -286,7 +291,8 @@ export async function buildOriginContext(
   // Validation runs a JSON-schema validator over a stranger's document, so it
   // is bounded like a request is; a document that takes longer than one is
   // reported as unparseable rather than allowed to hold the scan.
-  const openapi = await boundedOpenApi(http, resources, options.timeoutMs, warnings);
+  const candidates = openApiResponses(resources, linkedApiDescriptions);
+  const openapi = await boundedOpenApi(http, candidates, options.timeoutMs, warnings);
 
   return {
     origin,
@@ -294,6 +300,7 @@ export async function buildOriginContext(
     home,
     homeDocument,
     resources,
+    linkedApiDescriptions,
     fixedPages,
     uaProbes,
     sampled,
@@ -315,6 +322,7 @@ function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[
     home,
     homeDocument: HtmlDocument.parse(''),
     resources,
+    linkedApiDescriptions: [],
     fixedPages: {
       robots: home,
       notFound: home,
@@ -382,6 +390,7 @@ export function buildPageContext(
     contact: fixedPages.contact,
     privacy: fixedPages.privacy,
     resources,
+    linkedApiDescriptions: originContext.linkedApiDescriptions,
     uaProbes,
     interiorPages: readable,
     access,
@@ -407,6 +416,7 @@ export function buildPageContext(
   // Recording the read instead makes it `na` and `unmeasured`, like every
   // other check starved of a request.
   recordGroupReads(context, access, { sampled, readable, uaProbes });
+  recordLinkedReads(context, access, originContext.linkedApiDescriptions);
   return context;
 }
 
@@ -440,6 +450,61 @@ async function fetchWellKnownResources(
     }),
   );
   return Object.fromEntries(settled) as ResourceMap;
+}
+
+/**
+ * Fetch the API descriptions the homepage's `Link` header names.
+ *
+ * A target that is one of the fixed OpenAPI paths is skipped, because the
+ * well-known fan-out already fetches it. The fixed paths count on the final
+ * origin too: a homepage that redirects to `www` resolves `</openapi.json>`
+ * there, and the apex path usually redirects to the same document.
+ */
+async function fetchLinkedApiDescriptions(
+  http: HttpClient,
+  home: HttpResponse,
+  origins: readonly string[],
+  maxBytes: number,
+): Promise<HttpResponse[]> {
+  const fetched = new Set(
+    origins.flatMap((origin) => OPENAPI_KEYS.map((key) => `${origin}${RESOURCE_PATHS[key]}`)),
+  );
+  const urls = apiDescriptionLinks(home.headers.get('link'), home.url, fetched);
+  return Promise.all(urls.map((url) => http.get(url, { maxBytes })));
+}
+
+/**
+ * Policy refusals that a public client meets too: the target is not on the
+ * public web. The site chose that target, so the refusal is a fact about the
+ * site and grades like a target that did not answer.
+ */
+const SITE_DEFECT_REFUSALS: ReadonlySet<string> = new Set(['non-public-address', 'local-hostname']);
+
+function wasRefusedByScanner(response: HttpResponse): boolean {
+  const { failure } = response;
+  if (failure === null || !wasNeverSent(failure)) return false;
+  return !(failure.kind === 'blocked' && SITE_DEFECT_REFUSALS.has(failure.reason ?? ''));
+}
+
+/**
+ * A Link target that the scanner refused is a document the scan did not read,
+ * so a check that reads the list is marked unmeasured, like a check that reads
+ * a refused well-known document.
+ */
+function recordLinkedReads(
+  context: ScanContext,
+  access: ResourceAccess,
+  linked: readonly HttpResponse[],
+): void {
+  if (!linked.some((response) => wasRefusedByScanner(response))) return;
+  Object.defineProperty(context, 'linkedApiDescriptions', {
+    enumerable: true,
+    configurable: true,
+    get: (): readonly HttpResponse[] => {
+      access.note();
+      return linked;
+    },
+  });
 }
 
 interface FixedPages {
@@ -615,11 +680,11 @@ function internalPath(
 
 async function boundedOpenApi(
   http: HttpClient,
-  resources: ResourceMap,
+  candidates: readonly HttpResponse[],
   timeoutMs: number,
   warnings: string[],
 ): Promise<OpenApiSummary | null> {
-  for (const response of [resources.openapi, resources.openapiWellKnown]) {
+  for (const response of candidates) {
     try {
       const parsed = await http.budget.race(parseOpenApi(response), 'OpenAPI parse', timeoutMs);
       if (parsed !== null) return parsed;

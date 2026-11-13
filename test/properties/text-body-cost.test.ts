@@ -93,6 +93,8 @@ function contextFor(body: string): ScanContext {
       'agentsMd',
       'openapi',
       'openapiWellKnown',
+      'swagger',
+      'apiDocs',
       'apiCatalog',
       'oauthProtectedResource',
       'oauthAuthorizationServer',
@@ -106,6 +108,7 @@ function contextFor(body: string): ScanContext {
     text: '',
     document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
     resources,
+    linkedApiDescriptions: [response],
   } as unknown as ScanContext;
 }
 

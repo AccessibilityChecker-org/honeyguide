@@ -45,6 +45,8 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     'llms',
     'openapi',
     'openapiWellKnown',
+    'swagger',
+    'apiDocs',
     'apiCatalog',
     'oauthProtectedResource',
     'oauthAuthorizationServer',
@@ -62,6 +64,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
     jsonLd: { types: new Set<string>() },
     resources: all,
+    linkedApiDescriptions: [],
   } as unknown as ScanContext;
 }
 
