@@ -169,6 +169,14 @@ describe('terminal output: the text report', () => {
     assert.ok(report.includes(`1 tool(s) exposed: ${BIDI_VISIBLE}`), 'the name of an MCP tool');
   });
 
+  it('tells a backslash that the site sent from one that the CLI wrote', async () => {
+    const spelled = String.raw`safe\x1b[2J`;
+    const routes = siteThatSends(`${spelled} \u001b[2J`);
+    const { out } = await run(ARGS, routedFetch(routes).fetch);
+    const report = out.join('\n');
+    assert.ok(report.includes(String.raw`types: safe\\x1b[2J \x1b[2J, Organization`), report);
+  });
+
   it('keeps the colours of the CLI, and no other escape sequence', async () => {
     const { out } = await run(ARGS, routedFetch(HOSTILE_ROUTES).fetch, true);
     const report = out.join('\n');

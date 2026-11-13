@@ -10,9 +10,14 @@
  * A bidirectional control character changes the order in which a terminal
  * shows the text around it. Letters of a right-to-left script are not in this set.
  */
-const CONTROL = /[\p{Cc}\p{Bidi_Control}]/gu;
+const CONTROL = /[\\\p{Cc}\p{Bidi_Control}]/gu;
 const JSON_UNESCAPED = /[\u007f-\u009f\p{Bidi_Control}]/gu;
-const NAMED: Readonly<Record<string, string>> = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
+const NAMED: Readonly<Record<string, string>> = {
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\\': '\\\\',
+};
 const BYTE_LIMIT = 0x100;
 
 function hex(code: number, width: number): string {
@@ -26,7 +31,8 @@ function visible(char: string): string {
 
 /**
  * `text` with each C0 and C1 control character, DEL, and each bidirectional
- * control character in a visible form, such as `\x1b` and `‮`.
+ * control character in a visible form, such as `\x1b` and `\u202e`. A backslash
+ * becomes `\\`, so text from the site cannot spell a visible form.
  */
 export function printable(text: string): string {
   return text.replace(CONTROL, visible);

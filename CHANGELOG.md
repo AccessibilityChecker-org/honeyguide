@@ -83,7 +83,8 @@ carries its own format version, and any calibration change is listed here.
   document or a certificate name, and so move the cursor, erase lines or set the window
   title. The CLI also prints each Unicode bidirectional control character in a visible
   form, such as `\u202e`, so a site cannot show a name in an order that differs from
-  its bytes. Letters of a right-to-left script stay as they are. With `--json`, DEL, the
+  its bytes. Letters of a right-to-left script stay as they are. A backslash in that
+  text prints as `\\`. With `--json`, DEL, the
   C1 control characters and the bidirectional control characters get a `\u` escape, and
   a JSON parser reads the same text.
 - A site that answers HTTP 429 no longer reads as a site without the resource. The HTTP
