@@ -778,8 +778,8 @@ export async function readBodyCapped(
   } catch (error) {
     // Stop the transfer rather than leaving it open behind us.
     await reader.cancel().catch(() => undefined);
-    // A body that stops before its end is not the resource. Returning the part
-    // that arrived as `truncated` made a reset look like a spent byte budget.
+    // A body that stops before its end is not the resource: the caller gets the
+    // error, never the part that arrived.
     throw error;
   } finally {
     reader.releaseLock();
