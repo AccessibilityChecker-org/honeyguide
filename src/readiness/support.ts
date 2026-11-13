@@ -743,47 +743,40 @@ export function hasApiSurface(context: ScanContext): boolean {
 }
 
 function linksShowApi(context: ScanContext): boolean {
-  const links = resolvedLinks(context);
-  if (links.length === 0) return false;
+  const hrefs = context.document.links();
+  if (hrefs.length === 0) return false;
+  // Relative links resolve against the page itself, which may sit below a redirect.
+  const links = hrefs.flatMap((link) => {
+    try {
+      return [new URL(link.href, context.home.url)];
+    } catch {
+      return [];
+    }
+  });
   const ownHosts = new Set([
     new URL(context.origin).hostname,
     new URL(context.finalOrigin).hostname,
   ]);
-  if (links.some((url) => isApiLink(url, ownHosts))) return true;
+  // A link to the scanned host is navigation, even when that host is `developer.`.
+  const isOtherHost = (url: URL, prefix: RegExp): boolean =>
+    prefix.test(url.hostname) && !ownHosts.has(url.hostname);
+  if (
+    links.some((url) => API_LINK_PATH.test(url.pathname) || isOtherHost(url, /^developers?\./i))
+  ) {
+    return true;
+  }
   // A documentation site such as MDN says "API reference" about APIs it does
   // not serve, so the prose counts only next to a link to an API document.
-  return API_PROSE.test(context.text) && links.some((url) => isApiDocumentLink(url, ownHosts));
+  return (
+    API_PROSE.test(context.text) &&
+    links.some((url) => API_DOCUMENT_PATH.test(url.pathname) || isOtherHost(url, /^api\./i))
+  );
 }
 
 // A bare `graphql` or `swagger` segment deeper in a path is often a tag or a
 // category page about that word, so it counts only at the root or under `/api`.
 const API_DOCUMENT_PATH =
   /\/(?:openapi|swagger)\.(?:json|ya?ml)$|\/(?:api-reference|api-docs|redoc)(?:\/|$)|^(?:\/api)?\/(?:openapi|swagger|graphql|graphiql)\/?$/i;
-
-/** Relative links resolve against the page itself, which may sit below a redirect. */
-function resolvedLinks(context: ScanContext): URL[] {
-  const links = context.document.links();
-  if (links.length === 0) return [];
-  const base = URL.canParse(context.home.url) ? context.home.url : `${context.finalOrigin}/`;
-  return links.flatMap((link) => {
-    try {
-      return [new URL(link.href, base)];
-    } catch {
-      return [];
-    }
-  });
-}
-
-/** A link to the scanned host is navigation, even when that host is `developer.`. */
-function isApiLink(url: URL, ownHosts: ReadonlySet<string>): boolean {
-  if (API_LINK_PATH.test(url.pathname)) return true;
-  return /^developers?\./i.test(url.hostname) && !ownHosts.has(url.hostname);
-}
-
-function isApiDocumentLink(url: URL, ownHosts: ReadonlySet<string>): boolean {
-  if (API_DOCUMENT_PATH.test(url.pathname)) return true;
-  return /^api\./i.test(url.hostname) && !ownHosts.has(url.hostname);
-}
 
 const PURCHASE_PATHS: ReadonlySet<string> = new Set(['/cart', '/checkout']);
 const ADD_TO_CART = /add to (?:cart|bag)/i;
