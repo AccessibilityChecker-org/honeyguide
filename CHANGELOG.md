@@ -27,10 +27,10 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
-- **Breaking:** the error class `UrlBlockedError` is now `UrlRefusedError`, and its
-  `code` `URL_BLOCKED` is now `URL_REFUSED`. The `failure.kind` of a request that the
-  URL policy refused is now `refused`, not `blocked`. The word "blocked" stays free for
-  a site that blocks the scanner.
+- **Breaking:** the error class `UrlBlockedError` is now `UrlRefusedError`. Its `code`
+  is `URL_REFUSED`, not `URL_BLOCKED`. The `failure.kind` of a request that the URL
+  policy refused is `refused`, not `blocked`. The word "blocked" stays free for a site
+  that blocks the scanner.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the
@@ -56,7 +56,7 @@ carries its own format version, and any calibration change is listed here.
 - A connection that resets during a response body is a network failure. The HTTP
   client returned the part that arrived as a complete response, or reported a spent
   byte budget. A homepage that reset this way stopped the scan with `BUDGET_EXCEEDED`
-  and the advice to raise `maxTotalBytes`; it now stops the scan with
+  and the advice to raise `maxTotalBytes`. It now stops the scan with
   `TARGET_UNREACHABLE`.
 
 ## 1.0.0
