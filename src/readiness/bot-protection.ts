@@ -84,14 +84,14 @@ const BOT_PROTECTION: readonly BotProtection[] = [
     // Seen on zillow.com, HTTP 403: `x-px-blocked: 1` and the captcha page.
     // Seen on fiverr.com, HTTP 403: the `_pxhd` cookie and the captcha page.
     challengePage: [/px-captcha/i],
-    blockHeaders: [['x-px-blocked', /^1$/]],
+    blockHeaders: [['x-px-blocked', ANY_VALUE]],
     blockCookies: ['_pxhd'],
   },
   {
     vendor: 'Akamai',
     // Seen on homedepot.com (`AkamaiGHost`) and zalando.nl (`AkamaiNetStorage`),
     // HTTP 403: the edge server wrote the response, not the site.
-    blockHeaders: [['server', /^Akamai(?:GHost|NetStorage)/i]],
+    blockHeaders: [['server', /Akamai(?:GHost|NetStorage)/i]],
   },
 ];
 
@@ -168,8 +168,6 @@ export function classifyAccess(response: HttpResponse, textLength: number): Page
 
 /** The block in words, for a warning, an evidence string or an error message. */
 export function describeBlock(verdict: PageAccess): string {
-  const vendor = verdict.vendor === null ? '' : `, ${verdict.vendor}`;
-  return verdict.access === 'challenged'
-    ? `a bot challenge (HTTP ${verdict.status}${vendor})`
-    : `HTTP ${verdict.status}${verdict.vendor === null ? '' : ` (${verdict.vendor})`}`;
+  const response = `HTTP ${verdict.status}${verdict.vendor === null ? '' : ` (${verdict.vendor})`}`;
+  return verdict.access === 'challenged' ? `a bot challenge, ${response}` : response;
 }

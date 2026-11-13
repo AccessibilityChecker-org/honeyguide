@@ -60,6 +60,23 @@ function harness(
   return { client, budget, requests: stub.requests };
 }
 
+describe('HTTP client: response headers', () => {
+  it('keeps each Set-Cookie of a response', async () => {
+    const headers = new Headers({ 'x-other': 'kept' });
+    headers.append('set-cookie', 'first=1; Path=/');
+    headers.append('set-cookie', 'second=2; Path=/');
+    const client = new HttpClient({
+      fetchImpl: async () => new Response('ok', { headers }),
+      policy: new UrlPolicy({ resolve: stubResolver({}) }),
+      budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 5 }),
+      userAgent: 'honeyguide-test',
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.headers.text('set-cookie'), 'first=1; Path=/\nsecond=2; Path=/');
+    assert.equal(response.headers.text('x-other'), 'kept');
+  });
+});
+
 describe('HTTP client: redirects are revalidated', () => {
   it('refuses a redirect from a public origin into a private address', async () => {
     const { client } = harness((url) =>

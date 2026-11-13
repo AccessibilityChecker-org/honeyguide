@@ -312,11 +312,15 @@ export async function buildOriginContext(
   // to a site that refused the first one would only confirm the refusal.
   const homeAccess = classifyAccess(home, homeDocument.text.length);
   if (homeAccess.access !== 'ok') {
-    const block = `the homepage answered the scanner with ${describeBlock(homeAccess)}`;
-    warnings.push(`${block}, so the scanner requested no other path of the site`);
-    const skipped = http.abandon(origin, `not requested: ${block}`);
-    http.abandon(finalOrigin, `not requested: ${block}`);
-    return unreachableOrigin(origin, home, warnings, { homeAccess, unfetched: skipped });
+    const message = `not requested: the homepage answered the scanner with ${describeBlock(homeAccess)}`;
+    const unfetched: HttpResponse = {
+      ...home,
+      status: 0,
+      ok: false,
+      body: '',
+      failure: { kind: 'circuit-open', message },
+    };
+    return unreachableOrigin(origin, home, warnings, { homeAccess, unfetched });
   }
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
@@ -471,15 +475,12 @@ export function buildPageContext(
   if (page.response !== originContext.home && page.response.ok && page.response.truncated) {
     warnings.push(`${page.url} was larger than the response cap and was read only in part`);
   }
-  const pageAccess =
-    page.response === originContext.home
-      ? originContext.homeAccess
-      : classifyAccess(page.response, document.text.length);
+  const pageAccess = classifyAccess(page.response, document.text.length);
   const pageBlock =
     pageAccess.access === 'ok'
       ? null
       : `${page.url} answered the scanner with ${describeBlock(pageAccess)}`;
-  if (pageBlock !== null && page.response !== originContext.home) {
+  if (pageBlock !== null) {
     warnings.push(`${pageBlock}, so the checks of its content were not measured`);
   }
 

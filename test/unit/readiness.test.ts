@@ -780,6 +780,12 @@ describe('readiness: challenge-page detection', () => {
       'the real interstitial must still be detected',
     );
   });
+
+  it('searches only the start of a body for a challenge signature', () => {
+    const late = `${'<p>real page text</p>'.repeat(4_000)}<script>_cf_chl_opt = {}</script>`;
+    assert.equal(isChallengePage(late), false);
+    assert.equal(isChallengePage('<script>_cf_chl_opt = {}</script>'), true);
+  });
 });
 
 describe('readiness: interior page sampling', () => {

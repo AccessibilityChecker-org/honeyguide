@@ -201,8 +201,7 @@ export class HttpClient {
     Pick<HttpClientOptions, 'fetchImpl' | 'policy' | 'budget'>;
   private readonly gate: ConcurrencyGate;
   private readonly breaker = new Map<string, number>();
-  /** Origin to the reason that the client stopped contacting it. */
-  private readonly abandonedOrigins = new Map<string, string>();
+  private readonly abandonedOrigins = new Set<string>();
   private rateLimitedCount = 0;
 
   constructor(options: HttpClientOptions) {
@@ -228,18 +227,6 @@ export class HttpClient {
   /** How many requests ended as HTTP 429 after the retry policy gave up. */
   get rateLimited(): number {
     return this.rateLimitedCount;
-  }
-
-  /**
-   * Stop contacting the origin of `url`. The client sends no later request to
-   * it and answers each one as `circuit-open` with `reason`.
-   *
-   * @returns that answer, for a caller that fills in the requests it skips.
-   */
-  abandon(url: string, reason: string): HttpResponse {
-    const origin = originOf(url);
-    if (origin !== null) this.abandonedOrigins.set(origin, reason);
-    return failed(url, { kind: 'circuit-open', message: reason });
   }
 
   async get(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
@@ -418,12 +405,16 @@ export class HttpClient {
   /** One hop: breaker, policy, budget, request, then redirect handling. */
   private async sendOneHop(hop: Hop, options: RequestOptions): Promise<HopOutcome> {
     const origin = originOf(hop.url);
-    const abandoned = origin === null ? undefined : this.abandonedOrigins.get(origin);
-    if (abandoned !== undefined) {
+    if (origin !== null && this.abandonedOrigins.has(origin)) {
       // Nothing is sent, so this counts as a refusal: a check that reads the
       // result must report `na`, not the absence of whatever it asked for.
       this.options.budget.noteRefusal();
-      return done(failed(hop.url, { kind: 'circuit-open', message: abandoned }));
+      return done(
+        failed(hop.url, {
+          kind: 'circuit-open',
+          message: `stopped contacting ${origin} after ${this.options.circuitBreakerThreshold} consecutive failures`,
+        }),
+      );
     }
 
     if (!isPermittedOrigin(hop.url, options.allowedOrigins)) {
@@ -579,12 +570,7 @@ export class HttpClient {
     if (failure.kind !== 'network' && failure.kind !== 'timeout') return;
     const count = (this.breaker.get(origin) ?? 0) + 1;
     this.breaker.set(origin, count);
-    if (count >= this.options.circuitBreakerThreshold) {
-      this.abandonedOrigins.set(
-        origin,
-        `stopped contacting ${origin} after ${count} consecutive failures`,
-      );
-    }
+    if (count >= this.options.circuitBreakerThreshold) this.abandonedOrigins.add(origin);
   }
 
   private recordSuccess(origin: string | null): void {
