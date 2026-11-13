@@ -117,12 +117,15 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
       const approved = pins.addressesFor(hostname);
       if (approved.length === 0) {
         // Not a hostname this fetch approved: never invent a destination.
-        callback(
-          new UnsupportedEnvironmentError(
-            `refusing to connect to ${hostname}: no policy-approved address is pinned for it`,
-          ),
-          null,
+        const refusal = new UnsupportedEnvironmentError(
+          `refusing to connect to ${hostname}: no policy-approved address is pinned for it`,
         );
+        // Reported on a later tick, as a real connect failure is. After a body
+        // is cancelled, undici 7 reconnects for the cancelled request once the
+        // pin is gone, and a refusal in the same call leaves `close()` pending.
+        queueMicrotask(() => {
+          callback(refusal, null);
+        });
         return;
       }
       connectToFirstReachable(
