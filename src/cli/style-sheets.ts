@@ -7,8 +7,8 @@
  * it gives the text to jsdom in a `<style>` element at the position of the
  * `<link>` element.
  *
- * Every limit comes from 56 real pages with 465 sheets, measured in November
- * 2026. A sheet that the scan does not apply stays in the unread count.
+ * Every limit comes from 56 real pages with 465 sheets. A sheet that the scan
+ * does not apply stays in the unread count.
  */
 
 import type { HttpClient } from '../net/http-client.js';
@@ -28,10 +28,8 @@ export const MAX_STYLE_SHEET_REQUESTS = MAX_STYLE_SHEETS + 20;
 export const MAX_STYLE_SHEET_BYTES = 4 * MEBIBYTE;
 
 /**
- * The sheet bytes that jsdom gets for one page, and the bytes added to the
- * budget of the DOM phase. A sheet that the page names twice counts twice,
- * because jsdom gets two copies. The sheets of the largest page are 3.8 MB
- * together.
+ * The sheet bytes that jsdom gets for one page. A sheet that the page names
+ * twice counts twice. The sheets of the largest page are 3.8 MB together.
  */
 export const MAX_STYLE_SHEET_TOTAL_BYTES = 8 * MEBIBYTE;
 
@@ -86,9 +84,8 @@ export function countStyleSheets(doc: Document): number {
 /**
  * Fetch the sheets of the page and give them to jsdom.
  *
- * The scan follows an `@import` rule in a sheet of the page, because the 560
- * false findings on docs.python.org come from such a sheet. It does not follow
- * an `@import` rule in an imported sheet.
+ * The scan follows an `@import` rule in a sheet of the page, and not in an
+ * imported sheet.
  */
 export async function loadStyleSheets(doc: Document, source: SheetSource): Promise<StyleSheetLoad> {
   const fetcher = new SheetFetcher(source, new URL(doc.URL).origin);

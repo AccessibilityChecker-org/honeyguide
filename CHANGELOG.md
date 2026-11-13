@@ -47,7 +47,7 @@ carries its own format version, and any calibration change is listed here.
   a sheet hides is not reported and a pointer cursor from a sheet is seen. On 56 real
   pages, 650 findings that Chrome does not give and 277 findings that only Chrome gave
   became 1 and 0. The scan fetches each sheet through its own HTTP client, with the
-  address policy and the budgets; jsdom sends no request. It follows an `@import` rule in
+  address policy and the budgets. jsdom sends no request. It follows an `@import` rule in
   a sheet of the page. Limits: 100 sheets, 4 MiB for one sheet, 8 MiB for one page, 4
   origins other than the page. `--no-style-sheets` turns the requests off.
 - `honeyguide --dom` reports `dom.readStyleSheets`, `dom.unreadStyleSheets`,

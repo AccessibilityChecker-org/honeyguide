@@ -211,16 +211,13 @@ function subtreeInaccessible(element: Element): boolean {
 /**
  * Where `display` and `visibility` are read from.
  *
- * In a browser and in jsdom 31 or later, the real computed style: media
- * queries, specificity, cascade layers and the rules of the browser itself
- * (a closed `<dialog>`, a `popover`) decide what a user sees, and only the
- * cascade knows them.
+ * In a browser and in jsdom 31 or later, the computed style. Only the cascade
+ * knows a media query, specificity, a cascade layer and the rules of the
+ * browser itself (a closed `<dialog>`, a `popover`).
  *
- * An older jsdom has no such cascade, and its `getComputedStyle` resolves
- * inherited properties by walking every ancestor on every call, so on nested
- * markup the cost is quadratic -- eight hundred nested divs took over a
- * second. There, the element's own declared style is read, plus one pass over
- * the document's stylesheets for the selectors that hide.
+ * An older jsdom has no cascade, and its `getComputedStyle` walks every
+ * ancestor on every call. There, the element's own declared style is read,
+ * plus one pass over the document's stylesheets for the selectors that hide.
  */
 function styleReaderFor(element: Element): typeof window.getComputedStyle {
   const view = element.ownerDocument.defaultView;
@@ -259,7 +256,7 @@ function lacksCascade(view: Window): boolean {
  * The major version of the jsdom behind this window, or `undefined` for a
  * browser. jsdom names itself in its user agent; there is no other flag.
  */
-export function jsdomMajor(view: Window): number | undefined {
+export function jsdomMajor(view: Pick<Window, 'navigator'>): number | undefined {
   const major = /jsdom\/(\d+)/i.exec(view.navigator.userAgent)?.[1];
   return major === undefined ? undefined : Number(major);
 }

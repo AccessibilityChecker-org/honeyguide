@@ -21,7 +21,7 @@ import {
 import type { FetchLike } from '../../src/net/http-client.js';
 import { BUILT_DOM_WORKER } from '../support/dom-worker.js';
 import { routedFetch } from '../support/readiness.js';
-import { HIDE_LINK, css, loadPage } from '../support/style-sheets.js';
+import { HIDE_LINK, POINTER_CARD, css, loadPage } from '../support/style-sheets.js';
 
 const link = (href: string): string => `<link rel="stylesheet" href="${href}">`;
 
@@ -102,13 +102,26 @@ describe('style sheets: the hosts that get a request', () => {
     assert.deepEqual([page.read, page.unread], [MAX_OTHER_ORIGINS + 1, 3]);
   });
 
-  it('counts another port and another scheme of the page host as other origins', async () => {
+  it('counts another port of the page host as another origin', async () => {
     const ports = Array.from({ length: MAX_OTHER_ORIGINS + 2 }, (_unused, index) => 8000 + index);
     const page = await loadPage(
       ports.map((port) => link(`https://shop.example:${port}/a.css`)).join(''),
       {},
     );
     assert.equal(page.requested.length, MAX_OTHER_ORIGINS);
+  });
+
+  it('gives no place in the origin limit to a URL that the scan cannot fetch', async () => {
+    const hosts = Array.from(
+      { length: MAX_OTHER_ORIGINS },
+      (_unused, index) => `h${index}.example.net`,
+    );
+    const page = await loadPage(
+      hosts.map((host) => link(`ftp://files.${host}/a.css`)).join('') +
+        hosts.map((host) => link(`https://${host}/a.css`)).join(''),
+      Object.fromEntries(hosts.map((host) => [`https://${host}/a.css`, css('')])),
+    );
+    assert.deepEqual([page.read, page.unread], [MAX_OTHER_ORIGINS, MAX_OTHER_ORIGINS]);
   });
 
   it('does not follow a redirect to an origin that the page does not name', async () => {
@@ -201,7 +214,7 @@ describe('style sheets: the number and the size of the sheets', () => {
         chunks: [HIDE_LINK],
         infinite: true,
       },
-      'https://shop.example/site.css': css('.card { cursor: pointer }'),
+      'https://shop.example/site.css': css(POINTER_CARD),
     });
     assert.deepEqual([page.linkReported, page.cardReported], [true, true]);
     assert.deepEqual([page.read, page.unread], [1, 1]);
@@ -295,7 +308,7 @@ describe('style sheets: jsdom itself sends no request', () => {
     let hits = 0;
     const server = createServer((_request, response) => {
       hits += 1;
-      response.end('.vague { display: none }');
+      response.end(HIDE_LINK);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

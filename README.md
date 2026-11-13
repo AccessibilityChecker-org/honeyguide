@@ -255,12 +255,12 @@ The DOM rules are static analysis. They can't see `addEventListener` handlers, C
 instead of violation. `honeyguide --dom` reads the homepage HTML and its external style
 sheets with jsdom 31 or later, as a 1024 by 768 screen with scripts off. On 56 real pages
 it gives the findings that Chrome gives for the same bytes, except for 1 finding on 1
-page. It follows an `@import` rule in a sheet of the page, and not in an imported sheet. A sheet that the scan
-could not read stays in `dom.unreadStyleSheets`: a control that such a sheet hides is
-still reported, and a pointer cursor from such a sheet is not seen. A sheet that a script
-loads is not read. For the page as a user gets it, load
-`honeyguide/browser-bundle` in a browser. The readiness audit is fetch-based: JSON-LD injected by JavaScript
-is invisible to it, and applicability detection (API surface, commerce) is heuristic; the
+page. It follows an `@import` rule in a sheet of the page, and not in an imported sheet.
+A sheet that the scan could not read stays in `dom.unreadStyleSheets`: a control that
+such a sheet hides is still reported, and a pointer cursor from such a sheet is not seen.
+A sheet that a script loads is not read. For the page as a user gets it, load
+`honeyguide/browser-bundle` in a browser. The readiness audit is fetch-based: JSON-LD
+injected by JavaScript is invisible to it, and applicability detection (API surface, commerce) is heuristic; the
 evidence strings say what was and wasn't detected so you can audit the call. Honeyguide
 finds necessary conditions for agent operability, not sufficient ones. The definitive
 test is still driving a real agent through your funnel.
