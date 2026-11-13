@@ -6,7 +6,7 @@
  * than allowed to stop the links after it.
  */
 
-interface LinkValue {
+export interface LinkValue {
   /** The URI-Reference between the angle brackets, not yet resolved. */
   readonly target: string;
   /** Relation types from the first `rel` parameter, lowercased. */
