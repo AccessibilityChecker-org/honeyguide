@@ -291,7 +291,7 @@ export async function buildOriginContext(
   // after them; two waves cost a whole round of latency on every scan.
   const [resources, linkedApiDescriptions, fixedPages, uaProbes, sampled] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
-    fetchLinkedApiDescriptions(http, home, origin, caps.json),
+    fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.json),
     fetchFixedPages(http, origin, caps),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
@@ -477,34 +477,52 @@ const MAX_LINKED_API_DESCRIPTIONS = 3;
  * Fetch the API descriptions the homepage's `Link` header names.
  *
  * A target that is one of the fixed OpenAPI paths is skipped, because the
- * well-known fan-out already fetches it.
+ * well-known fan-out already fetches it. The fixed paths count on the final
+ * origin too: a homepage that redirects to `www` resolves `</openapi.json>`
+ * there, and the apex path usually redirects to the same document.
  */
 async function fetchLinkedApiDescriptions(
   http: HttpClient,
   home: HttpResponse,
-  origin: string,
+  origins: readonly string[],
   maxBytes: number,
 ): Promise<HttpResponse[]> {
-  const fetched = new Set(OPENAPI_KEYS.map((key) => `${origin}${RESOURCE_PATHS[key]}`));
+  const fetched = new Set(
+    origins.flatMap((origin) => OPENAPI_KEYS.map((key) => `${origin}${RESOURCE_PATHS[key]}`)),
+  );
   const urls = apiDescriptionLinks(
     home.headers.get('link'),
     home.url,
     MAX_LINKED_API_DESCRIPTIONS,
-  ).filter((url) => !fetched.has(url));
+    fetched,
+  );
   return Promise.all(urls.map((url) => http.get(url, { maxBytes })));
 }
 
 /**
- * A refused Link target is a document the scan did not read, so a check that
- * reads the list is marked unmeasured, like a check that reads a refused
- * well-known document.
+ * Policy refusals that a public client meets too: the target is not on the
+ * public web. The site chose that target, so the refusal is a fact about the
+ * site and grades like a target that did not answer.
+ */
+const SITE_DEFECT_REFUSALS: ReadonlySet<string> = new Set(['non-public-address', 'local-hostname']);
+
+function wasRefusedByScanner(response: HttpResponse): boolean {
+  const { failure } = response;
+  if (failure === null || !wasNeverSent(failure)) return false;
+  return !(failure.kind === 'blocked' && SITE_DEFECT_REFUSALS.has(failure.reason ?? ''));
+}
+
+/**
+ * A Link target that the scanner refused is a document the scan did not read,
+ * so a check that reads the list is marked unmeasured, like a check that reads
+ * a refused well-known document.
  */
 function recordLinkedReads(
   context: ScanContext,
   access: ResourceAccess,
   linked: readonly HttpResponse[],
 ): void {
-  if (!linked.some((response) => wasNeverFetched(response))) return;
+  if (!linked.some((response) => wasRefusedByScanner(response))) return;
   Object.defineProperty(context, 'linkedApiDescriptions', {
     enumerable: true,
     configurable: true,

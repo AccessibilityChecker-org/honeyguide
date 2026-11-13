@@ -154,7 +154,8 @@ export function parseLinkHeader(header: string): LinkValue[] {
 
 /**
  * Absolute http(s) URLs of the API descriptions a `Link` header names, in
- * header order, without duplicates and at most `limit` of them.
+ * header order, without duplicates and at most `limit` of them. A URL in
+ * `skip` is left out and does not count toward the limit.
  *
  * Targets resolve against the URL of the response that carried the header. A
  * target on another origin is kept: the site declared it, and every request
@@ -164,6 +165,7 @@ export function apiDescriptionLinks(
   header: string | undefined,
   base: string,
   limit: number,
+  skip: ReadonlySet<string> = new Set(),
 ): string[] {
   if (header === undefined || header === '') return [];
   const urls: string[] = [];
@@ -171,7 +173,7 @@ export function apiDescriptionLinks(
     if (urls.length >= limit) break;
     if (!link.rels.some((rel) => API_DESCRIPTION_RELS.has(rel))) continue;
     const url = resolveHttpUrl(link.target, base);
-    if (url !== null && !urls.includes(url)) urls.push(url);
+    if (url !== null && !skip.has(url) && !urls.includes(url)) urls.push(url);
   }
   return urls;
 }

@@ -23,7 +23,8 @@ carries its own format version, and any calibration change is listed here.
 - OpenAPI discovery reads the homepage's `Link` header (RFC 8288). The scanner requests
   up to 3 targets with `rel="service-desc"` or `rel="describedby"`, and tries
   `/swagger.json` and `/api-docs` too. A target on another origin counts, because the
-  site declared it. The URL policy and `allowedHosts` still apply to it.
+  site declared it. The URL policy and `allowedHosts` still apply to it. A target at a
+  private address grades as a missing document, because no public client can read it.
 
 ### Changed
 
