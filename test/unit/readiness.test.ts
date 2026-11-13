@@ -551,7 +551,12 @@ describe('readiness: a catch-all page is not the page asked for', () => {
     const byId = checksById(report);
 
     assert.equal(byId['agent-friendly-404']?.status, 'fail', 'the soft 404 is detected');
-    for (const id of ['pricing-discoverable', 'cart-reachable', 'trust-pages']) {
+    for (const id of [
+      'pricing-discoverable',
+      'cart-reachable',
+      'trust-pages',
+      'commerce-protocol',
+    ]) {
       assert.equal(byId[id]?.status, 'fail', `${id}: ${byId[id]?.evidence ?? 'missing'}`);
     }
     assert.match(byId['cart-reachable']?.evidence ?? '', /catch-all/);

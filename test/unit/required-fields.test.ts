@@ -165,7 +165,9 @@ const describePlace = (place: Place): string => {
 
 const holds = (report: ReadinessReport, place: Place): boolean => {
   if ('signal' in place) {
-    return report.buckets.emerging.signals.some((signal) => signal.id === place.signal);
+    return report.buckets.emerging.signals.some(
+      (signal) => signal.id === place.signal && signal.evidence !== '',
+    );
   }
   const checks = checksById(report);
   if ('applies' in place) return checks[place.applies]?.status !== 'na';
