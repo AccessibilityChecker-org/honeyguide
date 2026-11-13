@@ -6,7 +6,7 @@
 
 import { JSDOM } from 'jsdom';
 
-import { scan as honeyguideScan } from '../../src/index.js';
+import { scanDom } from '../../src/index.js';
 import type { EnrichedResults } from '../../src/results.js';
 
 export interface ScanFixtureOptions {
@@ -19,7 +19,7 @@ export function scanHtml(html: string, options: ScanFixtureOptions = {}): Enrich
     pretendToBeVisual: true,
   });
   try {
-    return honeyguideScan(
+    return scanDom(
       dom.window.document as unknown as Document,
       options.only === undefined ? {} : { rules: [options.only] },
     );

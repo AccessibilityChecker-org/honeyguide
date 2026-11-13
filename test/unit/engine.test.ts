@@ -8,7 +8,7 @@ import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
 import { InvalidArgumentError } from '../../src/errors.js';
-import { enrich, getRule, meta, rules, scan } from '../../src/index.js';
+import { enrich, getRule, meta, rules, scanDom } from '../../src/index.js';
 import { runRules } from '../../src/core/engine.js';
 import { defineRule } from '../../src/define-rule.js';
 import { AGENT_IMPACT } from '../../src/severity.js';
@@ -67,7 +67,7 @@ describe('scan results', () => {
 describe('scan input validation', () => {
   it('rejects an HTML string with a message that says what to do', () => {
     assert.throws(
-      () => scan('<div>not a document</div>' as unknown as Document),
+      () => scanDom('<div>not a document</div>' as unknown as Document),
       (error: unknown) =>
         error instanceof InvalidArgumentError &&
         error.message.includes('must be a Document or Element'),
@@ -76,7 +76,7 @@ describe('scan input validation', () => {
 
   it('rejects other non-nodes', () => {
     for (const value of [42, [], true, Symbol('x')]) {
-      assert.throws(() => scan(value as unknown as Document), InvalidArgumentError);
+      assert.throws(() => scanDom(value as unknown as Document), InvalidArgumentError);
     }
   });
 
@@ -84,13 +84,16 @@ describe('scan input validation', () => {
     const dom = new JSDOM('<!doctype html><body><p>hi</p></body>');
     const document = dom.window.document as unknown as Document;
     try {
-      assert.throws(() => scan(document, 'nonsense' as never), /scan\(options\) must be an object/);
       assert.throws(
-        () => scan(document, { rules: 'nonsemantic-control' } as never),
-        /scan\(options\)\.rules must be an array of strings/,
+        () => scanDom(document, 'nonsense' as never),
+        /scanDom\(options\) must be an object/,
       );
       assert.throws(
-        () => scan(document, { rules: ['no-such-rule'] }),
+        () => scanDom(document, { rules: 'nonsemantic-control' } as never),
+        /scanDom\(options\)\.rules must be an array of strings/,
+      );
+      assert.throws(
+        () => scanDom(document, { rules: ['no-such-rule'] }),
         /names unknown rule\(s\): honeyguide-no-such-rule/,
       );
     } finally {
@@ -102,7 +105,7 @@ describe('scan input validation', () => {
     const dom = new JSDOM('<!doctype html><body><p>hi</p></body>');
     try {
       assert.throws(
-        () => scan(dom.window.document as unknown as Document, { rulez: ['x'] } as never),
+        () => scanDom(dom.window.document as unknown as Document, { rulez: ['x'] } as never),
         /unknown option\(s\): rulez/,
       );
     } finally {
@@ -115,7 +118,7 @@ describe('scan input validation', () => {
     try {
       assert.throws(
         () =>
-          scan(dom.window.document as unknown as Document, {
+          scanDom(dom.window.document as unknown as Document, {
             rules: ['nonsemantic-control', 'nonsemantic-controll'],
           }),
         /names unknown rule\(s\): honeyguide-nonsemantic-controll/,
@@ -130,7 +133,7 @@ describe('scan input validation', () => {
     try {
       const main = dom.window.document.querySelector('main');
       assert.ok(main);
-      const results = scan(main as unknown as Element);
+      const results = scanDom(main as unknown as Element);
       assert.ok(results.violations.length >= 1);
     } finally {
       dom.window.close();
@@ -195,7 +198,7 @@ describe('reported targets', () => {
     const dom = new JSDOM(html);
     try {
       const doc = dom.window.document;
-      const results = scan(doc as unknown as Document);
+      const results = scanDom(doc as unknown as Document);
       const findings = [...results.violations, ...results.incomplete];
       assert.ok(findings.length > 0, 'fixture produced no findings to check');
       for (const finding of findings) {
@@ -320,7 +323,7 @@ describe('what a rule records reaches the result', () => {
   it('leaves relatedTargets empty for a rule that names none', () => {
     const dom = new JSDOM('<!doctype html><body><div onclick="x()">Buy</div></body>');
     try {
-      const results = scan(dom.window.document as unknown as Document);
+      const results = scanDom(dom.window.document as unknown as Document);
       assert.deepEqual([...(results.violations[0]?.nodes[0]?.relatedTargets ?? ['missing'])], []);
     } finally {
       dom.window.close();
@@ -340,7 +343,7 @@ describe('cost of serializing results', () => {
       const dom = new JSDOM(`<!doctype html><body><div>${links}</div></body>`);
       try {
         const started = Date.now();
-        const results = scan(dom.window.document as unknown as Document, {
+        const results = scanDom(dom.window.document as unknown as Document, {
           rules: ['ambiguous-control-name'],
         });
         const reported =
@@ -365,7 +368,7 @@ describe('cost of serializing results', () => {
     );
     try {
       const doc = dom.window.document as unknown as Document;
-      const results = scan(doc);
+      const results = scanDom(doc);
       const targets = [...results.violations, ...results.incomplete]
         .flatMap((finding) => finding.nodes)
         .map((node) => node.target[0] ?? '');
@@ -411,7 +414,7 @@ describe('targets', () => {
     );
     try {
       const doc = dom.window.document as unknown as Document;
-      const results = scan(doc);
+      const results = scanDom(doc);
       const targets = results.violations.flatMap((finding) =>
         finding.nodes.map((node) => node.target[0] ?? ''),
       );
@@ -442,7 +445,7 @@ describe('targets across the shapes that collide', () => {
       const dom = new JSDOM(`<!doctype html><body>${body}</body>`);
       try {
         const doc = dom.window.document as unknown as Document;
-        const targets = scan(doc).violations.flatMap((finding) =>
+        const targets = scanDom(doc).violations.flatMap((finding) =>
           finding.nodes.map((node) => node.target[0] ?? ''),
         );
         assert.ok(targets.length >= 2, body);
@@ -460,7 +463,7 @@ describe('targets across the shapes that collide', () => {
         '<div onclick="b()" title="a<b>c &quot;q&quot; &amp;">text</div></body>',
     );
     try {
-      const html = scan(dom.window.document as unknown as Document)
+      const html = scanDom(dom.window.document as unknown as Document)
         .violations.flatMap((finding) => finding.nodes.map((node) => node.html))
         .join('\n');
       assert.match(html, /<img onclick="a\(\)" alt="x" src="t.png">/);

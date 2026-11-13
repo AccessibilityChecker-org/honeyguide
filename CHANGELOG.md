@@ -22,6 +22,14 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- Breaking: the package has the subpaths `.`, `./readiness`, `./rules`, `./axe`,
+  `./browser` and `./browser-bundle`. The subpaths `honeyguide/guidance`,
+  `honeyguide/html` and `honeyguide/net` are removed. `honeyguide/readiness` exports
+  `GUIDANCE`. The HTML parser and the pinned transport are internal code.
+- Breaking: `scan` is now `scanDom` in `honeyguide`, in `honeyguide/browser` and on
+  `window.Honeyguide`. The `ScanOptions` type is now `DomScanOptions`. The error messages
+  and the `details.path` of the function use the new name.
+- Breaking: `normalizeSite` in `honeyguide/readiness` is now `normaliseSite`.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

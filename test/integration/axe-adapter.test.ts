@@ -13,7 +13,7 @@ import { describe, it } from 'vitest';
 import { InvalidArgumentError } from '../../src/errors.js';
 import { configure, run, toAxePayload } from '../../src/adapters/axe.js';
 import { enrich } from '../../src/results.js';
-import { scan } from '../../src/index.js';
+import { scanDom } from '../../src/index.js';
 import type { EnrichedFinding } from '../../src/results.js';
 
 /**
@@ -105,7 +105,7 @@ describe('axe adapter', () => {
     const adapterDom = new JSDOM(fixture);
     const previous = installGlobals(adapterDom);
     try {
-      const standalone = scan(standaloneDom.window.document as unknown as Document);
+      const standalone = scanDom(standaloneDom.window.document as unknown as Document);
       const viaAxe = await run(axe, adapterDom.window.document.documentElement);
 
       const adapterDoc = adapterDom.window.document as unknown as Document;

@@ -14,8 +14,8 @@
  *   wcag      the accessibility criterion, on the few checks that restate one
  *
  * Kept separate from the check definitions so the check files stay readable as
- * logic. Exported on its own (`honeyguide/guidance`) so a consumer can build a
- * reference table without running a scan.
+ * logic. `honeyguide/readiness` exports it, so a consumer can build a reference
+ * table without running a scan.
  *
  * A test asserts that every check id has an entry here and that no entry is
  * orphaned, so this catalog and the check registry cannot drift apart.

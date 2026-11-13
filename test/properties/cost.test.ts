@@ -18,7 +18,7 @@ import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
 import { HtmlDocument } from '../../src/html/document.js';
-import { scan } from '../../src/index.js';
+import { scanDom } from '../../src/index.js';
 import { stripJsCommentsAndStrings } from '../../src/readiness/emerging.js';
 
 /**
@@ -134,14 +134,14 @@ const PATHOLOGICAL_DOMS: readonly { readonly what: string; readonly body: string
   },
 ];
 
-describe('property: scan() stays cheap on hostile DOMs', () => {
+describe('property: scanDom() stays cheap on hostile DOMs', () => {
   for (const { what, body } of PATHOLOGICAL_DOMS) {
     it(what, () => {
       const dom = new JSDOM(`<!doctype html><html lang="en"><body>${body}</body></html>`);
       try {
         const doc = dom.window.document as unknown as Document;
         timed(what, () => {
-          scan(doc);
+          scanDom(doc);
         });
       } finally {
         dom.window.close();

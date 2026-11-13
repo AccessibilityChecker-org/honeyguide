@@ -35,7 +35,7 @@ function detectVendor(node: Element): string {
   return 'CAPTCHA';
 }
 
-export default defineRule({
+export const agentBlockingCaptcha = defineRule({
   id: 'agent-blocking-captcha',
   name: 'Agent-blocking CAPTCHA',
   agentImpact: AGENT_IMPACT.SERIOUS,

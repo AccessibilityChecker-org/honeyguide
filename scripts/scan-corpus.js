@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { scan, meta } from '../dist/index.js';
+import { scanDom, meta } from '../dist/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const listPath = process.argv[2];
@@ -56,7 +56,7 @@ async function fetchHtml(url) {
 function honeyguideOn(html) {
   const dom = new JSDOM(html, { virtualConsole: silent });
   try {
-    const r = scan(dom.window.document);
+    const r = scanDom(dom.window.document);
     const byRule = {};
     for (const b of ['violations', 'incomplete']) {
       for (const f of r[b]) byRule[f.id] = (byRule[f.id] || 0) + f.nodes.length;

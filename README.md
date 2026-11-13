@@ -37,7 +37,7 @@ source rather than hand-maintained. Two layers:
 1. **Readiness audit** (`npx honeyguide`): 37 site-level checks over up to 5 pages. Can an
    agent find, fetch, and read the site, and does the site speak the agent protocols it
    claims to?
-2. **DOM rules** (`import { scan }`): 8 element-level rules that run against a real
+2. **DOM rules** (`import { scanDom }`): 8 element-level rules that run against a real
    document and name the exact control that will strand an agent. Optional adapter for
    axe-core setups.
 
@@ -150,9 +150,9 @@ The readiness audit reads raw server HTML. The DOM rules run against a real docu
 (browser, jsdom, Playwright) and report the offending nodes:
 
 ```js
-import { scan } from 'honeyguide';
+import { scanDom } from 'honeyguide';
 
-const results = scan(document); // synchronous, no network
+const results = scanDom(document); // synchronous, no network
 for (const v of results.violations) {
   console.log(v.honeyguide.agentImpact, v.id, v.nodes[0].target, '→', v.honeyguide.remediation);
 }

@@ -17,7 +17,7 @@ import { join } from 'node:path';
 
 import { JSDOM, VirtualConsole } from 'jsdom';
 
-import { scan, metaById } from '../dist/index.js';
+import { scanDom, metaById } from '../dist/index.js';
 
 const runDir = process.argv[2];
 if (!runDir) {
@@ -45,7 +45,7 @@ for (const snapshot of snapshots) {
   const html = readFileSync(snapshot.path, 'utf8');
   const dom = new JSDOM(html, { virtualConsole: new VirtualConsole() });
   try {
-    const results = scan(dom.window.document);
+    const results = scanDom(dom.window.document);
     const stage = (byStage[snapshot.stage] ??= {});
     for (const finding of results.violations) {
       honeyguideRules[finding.id] = (honeyguideRules[finding.id] ?? 0) + finding.nodes.length;

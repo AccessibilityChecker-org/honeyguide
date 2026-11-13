@@ -116,7 +116,7 @@ The full guidance catalog is importable without running a scan, for building a
 reference table:
 
 ```js
-import { GUIDANCE } from 'honeyguide/guidance';
+import { GUIDANCE } from 'honeyguide/readiness';
 ```
 
 ## Severity: two scales, on purpose

@@ -82,7 +82,7 @@ export interface ScanResults {
   readonly inapplicable: RuleResult[];
 }
 
-export interface ScanOptions {
+export interface DomScanOptions {
   /** Restrict the run to these rule ids, with or without the `honeyguide-` prefix. */
   readonly rules?: readonly string[];
 }
@@ -130,8 +130,8 @@ function resolveScope(root: unknown): Scope {
     const globalDocument = typeof document === 'undefined' ? null : document;
     if (globalDocument === null) {
       throw new InvalidArgumentError(
-        'scan() found no global document. Pass a Document or Element explicitly, ' +
-          'for example scan(new JSDOM(html).window.document).',
+        'scanDom() found no global document. Pass a Document or Element explicitly, ' +
+          'for example scanDom(new JSDOM(html).window.document).',
       );
     }
     return { document: globalDocument, root: globalDocument };
@@ -139,7 +139,7 @@ function resolveScope(root: unknown): Scope {
 
   if (!isScannable(root)) {
     throw new InvalidArgumentError(
-      'scan(root) must be a Document or Element. Received ' +
+      'scanDom(root) must be a Document or Element. Received ' +
         `${describeRoot(root)}. If you have an HTML string, parse it first ` +
         '(jsdom, Playwright, or the browser DOM).',
       { details: { received: describeRoot(root) } },
@@ -154,13 +154,13 @@ function resolveScope(root: unknown): Scope {
     const owner = root.ownerDocument;
     if (owner == null) {
       throw new InvalidArgumentError(
-        'scan(root) received an Element that is not attached to a Document.',
+        'scanDom(root) received an Element that is not attached to a Document.',
       );
     }
     return { document: owner, root: root as unknown as Element };
   }
   throw new InvalidArgumentError(
-    `scan(root) must be a Document or Element, received a node of type ${root.nodeType}.`,
+    `scanDom(root) must be a Document or Element, received a node of type ${root.nodeType}.`,
     { details: { nodeType: root.nodeType } },
   );
 }
@@ -177,15 +177,15 @@ function describeRoot(value: unknown): string {
 const KNOWN_SCAN_OPTIONS = ['rules'] as const;
 
 function selectRules(options: unknown): readonly Rule[] {
-  const parsed = optionsObject(options, 'scan(options)');
+  const parsed = optionsObject(options, 'scanDom(options)');
   // A misspelled option is silently the default scan otherwise, which is a
   // different scan from the one that was asked for.
-  assertKnownKeys(parsed, KNOWN_SCAN_OPTIONS, 'scan(options)');
+  assertKnownKeys(parsed, KNOWN_SCAN_OPTIONS, 'scanDom(options)');
 
   const requested = parsed['rules'];
   if (requested === undefined) return allRules.filter((rule) => rule.enabled);
 
-  assertStringArray(requested, 'scan(options).rules');
+  assertStringArray(requested, 'scanDom(options).rules');
   const known = new Set(allRules.map((rule) => rule.id));
   const wanted = requested.map((id) =>
     id.startsWith(`${HONEYGUIDE_TAG}-`) ? id : `${HONEYGUIDE_TAG}-${id}`,
@@ -195,7 +195,7 @@ function selectRules(options: unknown): readonly Rule[] {
   const unknown = wanted.filter((id) => !known.has(id));
   if (unknown.length > 0) {
     throw new InvalidArgumentError(
-      `scan(options).rules names unknown rule(s): ${unknown.join(', ')}. ` +
+      `scanDom(options).rules names unknown rule(s): ${unknown.join(', ')}. ` +
         `Known ids: ${[...known].join(', ')}`,
       { details: { unknown, known: [...known] } },
     );
@@ -203,7 +203,7 @@ function selectRules(options: unknown): readonly Rule[] {
 
   const selected = allRules.filter((rule) => rule.enabled && wanted.includes(rule.id));
   if (selected.length === 0) {
-    throw new InvalidArgumentError('scan(options).rules matched no enabled rule.', {
+    throw new InvalidArgumentError('scanDom(options).rules matched no enabled rule.', {
       details: { requested: wanted },
     });
   }

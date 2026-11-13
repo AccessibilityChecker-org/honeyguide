@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
-import { scan } from '../../src/index.js';
+import { scanDom } from '../../src/index.js';
 import { needsReview, scanHtml, violated } from '../support/dom.js';
 
 describe('nonsemantic-control', () => {
@@ -95,7 +95,10 @@ describe('input-missing-autocomplete', () => {
     try {
       const doc = dom.window.document as unknown as Document;
       const reported = (): string[] =>
-        [...scan(doc, { rules: [only] }).violations, ...scan(doc, { rules: [only] }).incomplete]
+        [
+          ...scanDom(doc, { rules: [only] }).violations,
+          ...scanDom(doc, { rules: [only] }).incomplete,
+        ]
           .flatMap((finding) => finding.nodes)
           .map((node) => String(node.data?.['expected'] ?? '?'));
 
@@ -286,7 +289,7 @@ describe('the anti-flicker root does not hide the page', () => {
           '<div onclick="go()">Buy now</div><a href="/x">click here</a></body></html>',
       );
       try {
-        const results = scan(dom.window.document as unknown as Document);
+        const results = scanDom(dom.window.document as unknown as Document);
         assert.equal(violated(results, 'nonsemantic-control'), true, root);
         assert.equal(violated(results, 'ambiguous-control-name'), true, root);
       } finally {

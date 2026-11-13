@@ -7,7 +7,7 @@ open a public issue for anything exploitable.
 
 ## Two surfaces, two threat models
 
-**The DOM rules** (`import { scan }`) are static analysis over a document you already
+**The DOM rules** (`import { scanDom }`) are static analysis over a document you already
 have. No network, no filesystem, no subprocess, no dynamic evaluation. The only untrusted
 input is the document itself, and the engine treats a rule that throws as inconclusive
 rather than letting it fail the scan.

@@ -14,7 +14,7 @@ import { attribute } from '../dom-utils.js';
  * the detectable signals rather than failing. Intentionally low recall and high
  * precision: when it fires, it is worth a look.
  */
-export default defineRule({
+export const pointerOnlyInteraction = defineRule({
   id: 'pointer-only-interaction',
   name: 'Pointer-only interaction (experimental)',
   agentImpact: AGENT_IMPACT.MODERATE,
