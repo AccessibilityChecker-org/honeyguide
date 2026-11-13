@@ -753,15 +753,16 @@ function linksShowApi(context: ScanContext): boolean {
       return [];
     }
   });
-  const ownHosts = new Set([
-    new URL(context.origin).hostname,
-    new URL(context.finalOrigin).hostname,
-  ]);
-  // A link to the scanned host is navigation, even when that host is `developer.`.
-  const isOtherHost = (url: URL, prefix: RegExp): boolean =>
-    prefix.test(url.hostname) && !ownHosts.has(url.hostname);
+  // A `developer.` or `api.` host counts only below the host where the homepage
+  // landed, without `www.`. Without a public-suffix list, a parent such as `co.uk`
+  // is not safe, so a sibling of `blog.example.com` does not count.
+  const site = siteDomain(new URL(context.finalOrigin).hostname);
+  const isSiteSubdomain = (url: URL, prefix: RegExp): boolean => {
+    const host = withoutTrailingDot(url.hostname);
+    return prefix.test(host) && host.endsWith(`.${site}`);
+  };
   if (
-    links.some((url) => API_LINK_PATH.test(url.pathname) || isOtherHost(url, /^developers?\./i))
+    links.some((url) => API_LINK_PATH.test(url.pathname) || isSiteSubdomain(url, /^developers?\./i))
   ) {
     return true;
   }
@@ -769,9 +770,13 @@ function linksShowApi(context: ScanContext): boolean {
   // not serve, so the prose counts only next to a link to an API document.
   return (
     API_PROSE.test(context.text) &&
-    links.some((url) => API_DOCUMENT_PATH.test(url.pathname) || isOtherHost(url, /^api\./i))
+    links.some((url) => API_DOCUMENT_PATH.test(url.pathname) || isSiteSubdomain(url, /^api\./i))
   );
 }
+
+const withoutTrailingDot = (host: string): string => host.replace(/\.$/, '');
+
+const siteDomain = (host: string): string => withoutTrailingDot(host).replace(/^www\./, '');
 
 // A bare `graphql` or `swagger` segment deeper in a path is often a tag or a
 // category page about that word, so it counts only at the root or under `/api`.

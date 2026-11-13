@@ -448,7 +448,7 @@ describe('readiness: API-surface detection', () => {
     }
   });
 
-  it('gives an API to a site that links to a separate developer host', async () => {
+  it('gives an API to a site that links to its developer subdomain', async () => {
     // A broken href before it must not stop the scan of the links that follow.
     const home = docsHome(`<a href="http://[broken">Old post</a>
       <a href="https://developer.acme.example/">Developers</a>`);
@@ -480,10 +480,66 @@ describe('readiness: API-surface detection', () => {
     }
   });
 
-  it('gives an API to API prose next to a link to a separate api. host', async () => {
-    const home = docsHome('<p>Read the API docs.</p><a href="https://api.other.example/">API</a>');
-    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+  it('gives an API to API prose next to a link to an api. subdomain of the www. host', async () => {
+    const home = docsHome('<p>Read the API docs.</p><a href="https://api.acme.example/">API</a>');
+    for (const status of await apiStatuses('https://www.acme.example', homeOnly(home))) {
       assert.doesNotMatch(status, /=na$/, `${status} on API prose with an api. host link`);
+    }
+  });
+
+  it('does not give an API to a site that links to the developer host of another domain', async () => {
+    // astro.build links to developer.chrome.com, the documentation of Chrome.
+    const home = docsHome(`<p>Read the API docs.</p>
+      <a href="https://developer.chrome.com/">Chrome</a><a href="https://api.chrome.com/">API</a>`);
+    for (const status of await apiStatuses('https://astro.build', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a link to the developer host of another domain`);
+    }
+  });
+
+  it('does not take the last two labels as the domain of the scanned site', async () => {
+    const home = docsHome('<a href="https://developer.other.co.uk/">Partner</a>');
+    for (const status of await apiStatuses('https://example.co.uk', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a developer host under the same public suffix`);
+    }
+  });
+
+  it('does not count the developer host of a sibling subdomain', async () => {
+    const home = docsHome('<a href="https://developer.acme.example/">Developers</a>');
+    for (const status of await apiStatuses('https://blog.acme.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a blog that links to a sibling developer host`);
+    }
+  });
+
+  it('compares a developer host without case or a trailing dot', async () => {
+    const home = docsHome('<a href="https://DEVELOPER.Acme.Example./">Developers</a>');
+    for (const status of await apiStatuses('https://ACME.example.', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host in upper case`);
+    }
+  });
+
+  it('compares a developer host on an IDN domain', async () => {
+    const home = docsHome('<a href="https://developer.bäckerei.example/">Entwickler</a>');
+    for (const status of await apiStatuses('https://xn--bckerei-5wa.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host of an IDN domain`);
+    }
+  });
+
+  it('takes the domain of the scanned site from the host where the homepage landed', async () => {
+    const routes = (link: string): Routes => ({
+      '/': { status: 301, headers: { location: 'https://www.acme.example/en/' } },
+      '/en/': { headers: { 'content-type': 'text/html' }, chunks: [docsHome(link)] },
+    });
+    for (const status of await apiStatuses(
+      'https://old.example',
+      routes('<a href="https://developer.acme.example/">Developers</a>'),
+    )) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host of the final domain`);
+    }
+    for (const status of await apiStatuses(
+      'https://old.example',
+      routes('<a href="https://developer.old.example/">Old</a>'),
+    )) {
+      assert.match(status, /=na$/, `${status} on a developer host of the typed domain`);
     }
   });
 
