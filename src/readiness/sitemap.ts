@@ -37,6 +37,7 @@ interface ParsedSitemap {
 /** The origin a sitemap belongs to, and the sitemaps its robots.txt declares. */
 export interface SitemapTarget {
   readonly origin: string;
+  /** Where the homepage landed. `/sitemap.xml` and a relative `Sitemap:` URL resolve against it. */
   readonly finalOrigin: string;
   readonly declared: readonly string[];
   readonly maxBytes: number;
@@ -67,13 +68,13 @@ export async function fetchSitemap(
     return { url, response, parsed: parseResponse(response) };
   };
 
-  const declared = resolveDeclared(target.declared, target.origin);
+  const declared = resolveDeclared(target.declared, target.finalOrigin);
   const tried = declared.slice(0, MAX_DECLARED_SITEMAPS);
   // Together, because a declared sitemap that hangs must not hold up the next one.
   const attempts = await Promise.all(tried.map(attempt));
   const declaredSitemap = firstSitemap(attempts, findings);
   const sourceDeclared = declaredSitemap !== null;
-  const fallback = `${target.origin}/sitemap.xml`;
+  const fallback = `${target.finalOrigin}/sitemap.xml`;
   // A declared `/sitemap.xml` that failed does not need a second request.
   const chosen =
     declaredSitemap ??

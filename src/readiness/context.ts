@@ -458,19 +458,21 @@ async function fetchFixedPages(
   caps: Readonly<Record<DocumentKind, number>>,
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
-  const robotsRequest = http.get(`${origin}/robots.txt`, { maxBytes: caps.text });
+  // A crawler that follows the homepage redirect reads the files on that host,
+  // so robots.txt, the sitemap and the soft-404 probe come from `finalOrigin`.
+  const robotsRequest = http.get(`${finalOrigin}/robots.txt`, { maxBytes: caps.text });
   // The sitemap waits for robots.txt only, because the URLs it declares come first.
   const sitemapRequest = robotsRequest.then(async (robots) =>
     fetchSitemap(http, {
       origin,
       finalOrigin,
-      declared: robots.ok ? parseRobots(robots.body, origin).sitemaps() : [],
+      declared: robots.ok ? parseRobots(robots.body, finalOrigin).sitemaps() : [],
       maxBytes: caps.text,
     }),
   );
   const [robots, notFound, markdown, sitemap, about, contact, privacy] = await Promise.all([
     robotsRequest,
-    http.get(`${origin}${probePath}`, { maxBytes: caps.html }),
+    http.get(`${finalOrigin}${probePath}`, { maxBytes: caps.html }),
     http.get(origin, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
     sitemapRequest,
     firstAnswering(http, [`${origin}/about`, `${origin}/about-us`], caps.html),

@@ -29,6 +29,10 @@ carries its own format version, and any calibration change is listed here.
   partial. A scan reads at most 3 declared sitemaps, 3 child sitemaps and 512 KiB per
   sitemap. The check reports a gzip `.xml.gz` file as found but not read. A default scan
   makes about 45 requests.
+- The scan reads robots.txt, the sitemap and the soft-404 probe on the host where the
+  homepage lands, because a crawler reads the files of that host. A site whose apex
+  redirects to `www` is now graded on the `www` files. When that host is not the host in
+  the URL, the evidence of `ai-crawler-access`, `sitemap` and `agent-friendly-404` names it.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

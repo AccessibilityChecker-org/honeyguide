@@ -213,8 +213,24 @@ function agentUaReachability(context: ScanContext): CheckResult {
   return { status: 'fail', evidence: `all AI agent user-agents blocked: ${describe()}` };
 }
 
+/**
+ * The host where the homepage landed, when it is not the host that the user
+ * typed. robots.txt, the sitemap and the soft-404 probe come from that host,
+ * so the evidence names it.
+ */
+function landedHost(context: ScanContext): string | null {
+  const landed = new URL(context.finalOrigin).host;
+  return landed === new URL(context.origin).host ? null : landed;
+}
+
+function robotsFile(context: ScanContext): string {
+  const host = landedHost(context);
+  return host === null ? 'robots.txt' : `${host}/robots.txt`;
+}
+
 function aiCrawlerAccess(context: ScanContext): CheckResult {
   const { robots } = context;
+  const file = robotsFile(context);
   // RFC 9309 §2.3.1.4: a 5xx for robots.txt means "unavailable", and a crawler
   // MUST assume the whole site is disallowed until it recovers. That is the
   // opposite of the 4xx case, and reporting both as "default-allow" credited a
@@ -222,7 +238,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   if (robots.status >= 500) {
     return {
       status: 'fail',
-      evidence: `robots.txt returned ${describeStatus(robots)}: crawlers must treat the site as fully disallowed while it does`,
+      evidence: `${file} returned ${describeStatus(robots)}: crawlers must treat the site as fully disallowed while it does`,
       // The generic heading and its steps talk about Disallow rules; there is
       // no file to review. The fix is to make the path answer at all.
       problem: 'robots.txt is failing to load, which crawlers treat as a blanket disallow',
@@ -231,15 +247,15 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   if (!robots.ok) {
     return {
       status: 'partial',
-      evidence: `no robots.txt (${describeStatus(robots)}): default-allow, but policy is undeclared`,
+      evidence: `no ${file} (${describeStatus(robots)}): default-allow, but policy is undeclared`,
     };
   }
-  const groups = parseRobots(robots.body, context.origin);
+  const groups = parseRobots(robots.body, context.finalOrigin);
   const blocked = AI_BOTS.filter((bot) => isRootDisallowed(groups, bot));
   if (blocked.length === 0) {
     return {
       status: 'pass',
-      evidence: `robots.txt present; none of ${AI_BOTS.length} known AI agents blocked from /`,
+      evidence: `${file} present; none of ${AI_BOTS.length} known AI agents blocked from /`,
     };
   }
   const listed = blocked.slice(0, 6).join(', ');
@@ -262,7 +278,8 @@ function sitemapDiscoverable(context: ScanContext): CheckResult {
   const { sitemap } = context;
   // A sitemap request the budget or the URL policy refused is no evidence.
   if (sitemap.incomplete) context.access.note();
-  if (sitemap.source === null) return unreadSitemap(sitemap);
+  const file = robotsFile(context);
+  if (sitemap.source === null) return unreadSitemap(sitemap, file);
 
   const where = `${sitemap.source}${sitemap.isIndex ? ' (a sitemap index)' : ''}`;
   const listed = gradeListedUrls(sitemap, where);
@@ -270,12 +287,12 @@ function sitemapDiscoverable(context: ScanContext): CheckResult {
 
   const answered = `${sitemap.samples.length} of ${sitemap.samples.length} sampled URLs answer`;
   if (sitemap.sourceDeclared) {
-    return { status: 'pass', evidence: `declared in robots.txt: ${where}, ${answered}` };
+    return { status: 'pass', evidence: `declared in ${file}: ${where}, ${answered}` };
   }
   const declared =
     sitemap.problems.length > 0
       ? `; ${sitemap.problems.join('; ')}`
-      : ' and not declared in robots.txt';
+      : ` and not declared in ${file}`;
   return { status: 'partial', evidence: `${where} is readable, ${answered}${declared}` };
 }
 
@@ -299,7 +316,7 @@ function gradeListedUrls(sitemap: SitemapReport, where: string): CheckResult | n
 }
 
 /** No sitemap could be read: say why, for each URL that was tried. */
-function unreadSitemap(sitemap: SitemapReport): CheckResult {
+function unreadSitemap(sitemap: SitemapReport, file: string): CheckResult {
   const reasons = sitemap.problems.join('; ');
   // A gzip sitemap is a real sitemap that the scanner cannot open.
   if (sitemap.compressed) {
@@ -307,31 +324,32 @@ function unreadSitemap(sitemap: SitemapReport): CheckResult {
   }
   const declared =
     sitemap.declared.length > 0
-      ? `robots.txt declares ${sitemap.declared.length} sitemap(s), but none could be read`
-      : 'no Sitemap: line in robots.txt';
+      ? `${file} declares ${sitemap.declared.length} sitemap(s), but none could be read`
+      : `no Sitemap: line in ${file}`;
   return { status: 'fail', evidence: `${declared}: ${reasons}` };
 }
 
 function agentFriendly404(context: ScanContext): CheckResult {
   const { notFound } = context;
   const status = notFound.status;
+  const host = landedHost(context);
+  const path = host === null ? 'nonexistent path' : `nonexistent path on ${host}`;
   if (status === 404 || status === 410) {
     const helpful = /sitemap|llms\.txt/i.test(notFound.body) || notFound.body.includes('href=');
     const extra = helpful ? ' and the body links somewhere useful' : '';
-    return { status: 'pass', evidence: `nonexistent path returns HTTP ${status}${extra}` };
+    return { status: 'pass', evidence: `${path} returns HTTP ${status}${extra}` };
   }
   if (status === 200) {
     return {
       status: 'fail',
-      evidence:
-        'nonexistent path returns HTTP 200 (soft 404): agents cannot tell a miss from a hit',
+      evidence: `${path} returns HTTP 200 (soft 404): agents cannot tell a miss from a hit`,
     };
   }
   if (status === 0) {
     const reason = notFound.failure?.message ?? 'network error';
     return { status: 'partial', evidence: `probe failed (${reason})` };
   }
-  return { status: 'partial', evidence: `nonexistent path returns HTTP ${status}` };
+  return { status: 'partial', evidence: `${path} returns HTTP ${status}` };
 }
 
 function redirectHygiene(context: ScanContext): CheckResult {
