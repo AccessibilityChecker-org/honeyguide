@@ -11,7 +11,6 @@ import { describe, it } from 'vitest';
 
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
-import type { HttpResponse } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import { FakeClock, stubResolver } from '../support/net.js';
 import { runOnFakeClock } from '../support/time.js';
@@ -192,11 +191,9 @@ describe('scan deadline', () => {
       sleep: async () => undefined,
     });
 
-    const { elapsedMs, outcome } = await runOnFakeClock(async () =>
+    const { elapsedMs, value: response } = await runOnFakeClock(async () =>
       client.get('https://example.com/'),
     );
-    assert.equal(outcome.status, 'fulfilled');
-    const response = (outcome as PromiseFulfilledResult<HttpResponse>).value;
 
     assert.equal(response.status, 0, 'a hung resolver must not produce a response');
     assert.ok(
@@ -268,11 +265,9 @@ describe('scan deadline', () => {
       sleep: async () => undefined,
     });
 
-    const { elapsedMs, outcome } = await runOnFakeClock(async () =>
+    const { elapsedMs, value: response } = await runOnFakeClock(async () =>
       client.get('https://example.com/'),
     );
-    assert.equal(outcome.status, 'fulfilled');
-    const response = (outcome as PromiseFulfilledResult<HttpResponse>).value;
 
     assert.equal(elapsedMs, 150, 'the read ends at the 150ms request timeout');
     assert.ok(
