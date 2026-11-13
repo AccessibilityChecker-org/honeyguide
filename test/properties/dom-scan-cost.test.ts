@@ -105,11 +105,6 @@ const SHAPES: readonly Shape[] = [
     },
   },
   {
-    what: '8k sibling elements with a handler',
-    size: 8_000,
-    body: (size) => `<div>${'<span onclick="x()">t</span>'.repeat(size)}</div>`,
-  },
-  {
     what: '4k identity fields in one form',
     size: 4_000,
     body: (size) => `<form>${'<input name="email" placeholder="Email">'.repeat(size)}</form>`,

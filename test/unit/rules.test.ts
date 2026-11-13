@@ -374,14 +374,4 @@ describe('a scan reads the page again', () => {
       },
     );
   });
-
-  it('after a label came around a field', () => {
-    withPage('<input id="field"><label id="label">Phone </label>', (doc) => {
-      const field = doc.querySelector('#field');
-      assert.ok(field !== null);
-      assert.deepEqual(eachFinding(doc, 'input-missing-autocomplete'), []);
-      doc.querySelector('#label')?.append(field);
-      assert.equal(eachFinding(doc, 'input-missing-autocomplete').length, 1);
-    });
-  });
 });

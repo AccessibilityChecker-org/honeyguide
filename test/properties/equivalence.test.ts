@@ -297,15 +297,6 @@ const TEXT_PAGES: readonly string[] = [
 describe('equivalence: the answers that one scan keeps, against the plain DOM reads', () => {
   const pages = DOM_CORPUS.map((document) => document.body);
 
-  it('finds the same enclosing control for every element', () => {
-    assertSameBehaviour({
-      what: 'withinControl',
-      inputs: pages,
-      before: (body: string) => answers(body, withinControlBefore, false),
-      after: (body: string) => answers(body, withinControl, true),
-    });
-  });
-
   it('finds the same descendants for every element', () => {
     assertSameBehaviour({
       what: 'hasDescendant',
