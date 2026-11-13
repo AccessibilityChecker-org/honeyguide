@@ -639,10 +639,9 @@ function pageOn(url: unknown, origin: string): string {
  * however the call ends, so a rejected scan does not leave sockets holding the
  * process open.
  *
- * An abort leaves requests unsent, so the work fails as an unreachable site or
- * a spent budget, or returns a report of what is left. The caller's signal
- * decides the outcome here, not the failure of one request: a transport can
- * hide the abort reason.
+ * The signal of the caller decides here whether the scan was aborted, not the
+ * failure of one request: a transport can hide the abort reason, and a late
+ * abort leaves a report.
  */
 async function withTransport<T>(
   validated: ValidatedOptions,

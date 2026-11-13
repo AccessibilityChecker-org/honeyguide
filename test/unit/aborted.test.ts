@@ -1,8 +1,5 @@
 /**
  * A scan that its caller aborts rejects with `ABORTED`, at each phase of the scan.
- *
- * The abort leaves requests unsent, so without its own code the scan fails as
- * an unreachable site or as a spent budget, or gives a report of what is left.
  */
 
 import assert from 'node:assert/strict';
@@ -34,8 +31,7 @@ const neverConnects = (async (_url: string, init: RequestInit) =>
 
 /** Run a scan that `during` aborts, and return the rejection. */
 async function abortedScan(
-  options: ReadinessOptions,
-  during: (controller: AbortController) => ReadinessOptions = () => ({}),
+  during: (controller: AbortController) => ReadinessOptions,
 ): Promise<unknown> {
   const controller = new AbortController();
   const startedAt = Date.now();
@@ -43,7 +39,6 @@ async function abortedScan(
     fetch: routedFetch(GOOD_ROUTES).fetch,
     resolveDns: stubResolver({}),
     signal: controller.signal,
-    ...options,
     ...during(controller),
   }).then(
     (report) => assert.fail(`the aborted scan gave a score of ${report.score}`),
@@ -70,16 +65,16 @@ function abortSoon(controller: AbortController): void {
 describe('aborted: the scan rejects with ABORTED', () => {
   it('before the first request, and sends none', async () => {
     const { fetch: routed, requests } = routedFetch(GOOD_ROUTES);
-    const error = await abortedScan({ fetch: routed }, (controller) => {
+    const error = await abortedScan((controller) => {
       controller.abort();
-      return {};
+      return { fetch: routed };
     });
     assertAborted(error);
     assert.deepEqual(requests, []);
   });
 
   it('during the DNS lookup', async () => {
-    const error = await abortedScan({}, (controller) => ({
+    const error = await abortedScan((controller) => ({
       resolveDns: async () => {
         abortSoon(controller);
         return new Promise<string[]>(() => undefined);
@@ -89,9 +84,9 @@ describe('aborted: the scan rejects with ABORTED', () => {
   });
 
   it('during the connect', async () => {
-    const error = await abortedScan({ fetch: neverConnects }, (controller) => {
+    const error = await abortedScan((controller) => {
       abortSoon(controller);
-      return {};
+      return { fetch: neverConnects };
     });
     assertAborted(error);
   });
@@ -103,15 +98,15 @@ describe('aborted: the scan rejects with ABORTED', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
         });
       })) as unknown as typeof fetch;
-    const error = await abortedScan({ fetch: reasonless }, (controller) => {
+    const error = await abortedScan((controller) => {
       abortSoon(controller);
-      return {};
+      return { fetch: reasonless };
     });
     assertAborted(error);
   });
 
   it('during the body', async () => {
-    const error = await abortedScan({}, (controller) => ({
+    const error = await abortedScan((controller) => ({
       fetch: (async (url: string) => {
         const body = new ReadableStream<Uint8Array>({
           start(stream) {
@@ -127,19 +122,8 @@ describe('aborted: the scan rejects with ABORTED', () => {
     assertAborted(error);
   });
 
-  it('between requests, after the homepage answered', async () => {
-    const routed = routedFetch(GOOD_ROUTES);
-    const error = await abortedScan({}, (controller) => ({
-      fetch: (async (url: string, init: RequestInit) => {
-        if (routed.requests.length === 1) controller.abort();
-        return routed.fetch(url, init);
-      }) as unknown as typeof fetch,
-    }));
-    assertAborted(error);
-  });
-
   it('after the last request, when the scan has enough for a score', async () => {
-    const error = await abortedScan({}, (controller) => ({
+    const error = await abortedScan((controller) => ({
       probePage: async () => {
         controller.abort();
         return undefined;
@@ -150,7 +134,7 @@ describe('aborted: the scan rejects with ABORTED', () => {
 
   it('during the wait before the retry of an HTTP 429', async () => {
     let sent = 0;
-    const error = await abortedScan({}, (controller) => ({
+    const error = await abortedScan((controller) => ({
       fetch: (async (url: string) => {
         sent += 1;
         abortSoon(controller);

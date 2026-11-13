@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
 import { main } from '../../src/cli/main.js';
+import { AbortedError } from '../../src/errors.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
@@ -316,14 +317,24 @@ describe('CLI: an abort (SIGINT)', () => {
   async function abortedRun(
     argv: readonly string[],
     at: (userAgent: string) => boolean,
-  ): Promise<{ code: number; sink: ReturnType<typeof collector>; sentAfterAbort: number }> {
+  ): Promise<{
+    code: number;
+    sink: ReturnType<typeof collector>;
+    sentAfterAbort: number;
+    /** The abort reason of the request that `at` matched. */
+    stoppedBy: unknown;
+  }> {
     const controller = new AbortController();
     const routed = routedFetch(ROUTES).fetch;
     let sentAfterAbort = 0;
+    let stoppedBy: unknown;
     currentFetch = (async (url: string, init: RequestInit) => {
       const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
       if (controller.signal.aborted) sentAfterAbort += 1;
-      if (at(agent)) controller.abort();
+      if (at(agent)) {
+        controller.abort();
+        stoppedBy = init.signal?.reason;
+      }
       return routed(url, init);
     }) as unknown as typeof fetch;
     const sink = collector();
@@ -331,7 +342,7 @@ describe('CLI: an abort (SIGINT)', () => {
       ...dependenciesFor(sink),
       signal: controller.signal,
     });
-    return { code, sink, sentAfterAbort };
+    return { code, sink, sentAfterAbort, stoppedBy };
   }
 
   it('exits 130 and prints no report when the audit is aborted', async () => {
@@ -346,10 +357,11 @@ describe('CLI: an abort (SIGINT)', () => {
   });
 
   it('exits 130 and prints no report when the DOM phase is aborted', async () => {
-    const { code, sink } = await abortedRun(['--dom'], (agent) =>
+    const { code, sink, stoppedBy } = await abortedRun(['--dom'], (agent) =>
       agent.startsWith('Honeyguide-DOM'),
     );
     assert.equal(code, 130);
+    assert.ok(stoppedBy instanceof AbortedError, 'the abort stops the DOM request');
     assert.deepEqual(sink.out, []);
     assert.match(sink.err.join('\n'), /\[ABORTED\]$/);
   });
