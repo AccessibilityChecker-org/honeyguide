@@ -6,7 +6,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { CHECKS, CORE_POINTS, checkReadiness } from '../../src/readiness/index.js';
+import {
+  CHECKS,
+  CORE_POINTS,
+  PROBE_USER_AGENTS,
+  checkReadiness,
+} from '../../src/readiness/index.js';
 import {
   hasApiSurface,
   isChallengePage,
@@ -19,6 +24,9 @@ import type { ScanContext } from '../../src/readiness/types.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
+
+/** Matches a request the scanner sends as one of its probe user agents. */
+const PROBE_NAMES = new RegExp(PROBE_USER_AGENTS.map(([name]) => name).join('|'), 'i');
 
 describe('readiness: a well-built store', () => {
   it('passes every applicable check and lands agent-ready', async () => {
@@ -180,7 +188,7 @@ describe('readiness: sites that fail the fundamentals', () => {
     const wafFetch = (async (url: string, init: RequestInit) => {
       const headers = (init.headers ?? {}) as Record<string, string>;
       const userAgent = headers['user-agent'] ?? '';
-      if (/ClaudeBot|GPTBot|PerplexityBot/i.test(userAgent)) {
+      if (PROBE_NAMES.test(userAgent)) {
         return new Response('Forbidden', { status: 403 });
       }
       return routed(url, init);
@@ -190,7 +198,7 @@ describe('readiness: sites that fail the fundamentals', () => {
     const checks = checksById(report);
     assert.equal(checks['ai-crawler-access']?.status, 'pass', 'robots.txt says allowed');
     assert.equal(checks['agent-ua-reachability']?.status, 'fail', 'the WAF says otherwise');
-    assert.match(checks['agent-ua-reachability']?.evidence ?? '', /ClaudeBot/);
+    assert.match(checks['agent-ua-reachability']?.evidence ?? '', /Claude-User/);
   });
 
   it('fails a meta-refresh stub and a noindex homepage', async () => {
@@ -829,7 +837,7 @@ describe('readiness: politeness and opt-ins', () => {
     const watchFetch = (async (_url: string, init: RequestInit) => {
       const headers = (init.headers ?? {}) as Record<string, string>;
       const userAgent = headers['user-agent'] ?? '';
-      if (/ClaudeBot|GPTBot|PerplexityBot/i.test(userAgent)) seen.push(userAgent);
+      if (PROBE_NAMES.test(userAgent)) seen.push(userAgent);
       return new Response('not found', { status: 404 });
     }) as unknown as typeof fetch;
 
@@ -1012,6 +1020,73 @@ describe('readiness: trust pages behind a shared navigation menu', () => {
     const report = await scanRoutes('https://nav.example', routes, { uaProbes: false });
     const trust = report.checks.find((check) => check.id === 'trust-pages');
     assert.equal(trust?.status, 'pass', trust?.evidence);
+  });
+});
+
+describe('readiness: robots.txt bot groups', () => {
+  const TRAINING_CRAWLERS = [
+    'GPTBot',
+    'ClaudeBot',
+    'anthropic-ai',
+    'Google-Extended',
+    'CCBot',
+    'Bytespider',
+    'Applebot-Extended',
+    'Amazonbot',
+    'meta-externalagent',
+  ];
+  const blockAll = (bots: readonly string[]): string =>
+    bots.map((bot) => `User-agent: ${bot}\nDisallow: /\n`).join('\n');
+  const accessWith = async (robots: string) => {
+    const report = await scanRoutes(
+      'https://groups.example',
+      { ...GOOD_ROUTES, '/robots.txt': { chunks: [robots] } },
+      { uaProbes: false },
+    );
+    return checksById(report)['ai-crawler-access'];
+  };
+
+  it('gives full points for access when robots.txt blocks only training crawlers', async () => {
+    const check = await accessWith(blockAll(TRAINING_CRAWLERS));
+    assert.equal(check?.status, 'pass', check?.evidence);
+    assert.match(check?.evidence ?? '', /training crawlers.*na.*not scored/);
+    assert.match(check?.evidence ?? '', /GPTBot/);
+  });
+
+  it('still scores a block of an assistant agent', async () => {
+    const check = await accessWith(blockAll(['Claude-User']));
+    assert.equal(check?.status, 'partial', check?.evidence);
+    assert.match(check?.evidence ?? '', /Claude-User/);
+  });
+
+  it('still scores a block of a search crawler', async () => {
+    const check = await accessWith(blockAll(['OAI-SearchBot']));
+    assert.equal(check?.status, 'partial', check?.evidence);
+    assert.match(check?.evidence ?? '', /OAI-SearchBot/);
+  });
+
+  it('sends the user-agent probe as assistant agents, not as training crawlers', async () => {
+    const seen: string[] = [];
+    const { fetch: routed } = routedFetch(GOOD_ROUTES);
+    const watchFetch = (async (url: string, init: RequestInit) => {
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      const userAgent = headers['user-agent'] ?? '';
+      if (userAgent.includes('compatible;')) seen.push(userAgent);
+      return routed(url, init);
+    }) as unknown as typeof fetch;
+
+    const report = await scanWithFetch('https://probe.example', watchFetch, { uaProbes: true });
+    for (const agent of ['ChatGPT-User', 'Claude-User', 'Perplexity-User']) {
+      assert.ok(
+        seen.some((userAgent) => userAgent.includes(agent)),
+        `${agent} not sent: ${seen.join(' | ')}`,
+      );
+    }
+    assert.ok(!seen.some((userAgent) => /ClaudeBot|GPTBot/.test(userAgent)), seen.join(' | '));
+
+    const check = checksById(report)['agent-ua-reachability'];
+    assert.equal(check?.status, 'pass', check?.evidence);
+    assert.match(check?.evidence ?? '', /does not come from the IP addresses of/);
   });
 });
 

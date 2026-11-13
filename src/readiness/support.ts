@@ -27,26 +27,6 @@ import {
 } from '../validate.js';
 import type { JsonLdSummary, OpenApiSummary, ScanContext } from './types.js';
 
-/** AI crawlers whose access the robots.txt check reports on. */
-export const AI_BOTS: readonly string[] = [
-  'GPTBot',
-  'ChatGPT-User',
-  'OAI-SearchBot',
-  'Google-Extended',
-  'PerplexityBot',
-  'Perplexity-User',
-  'ClaudeBot',
-  'Claude-User',
-  'Claude-SearchBot',
-  'anthropic-ai',
-  'CCBot',
-  'Bytespider',
-  'Applebot-Extended',
-  'Amazonbot',
-  'meta-externalagent',
-  'DuckAssistBot',
-];
-
 /**
  * A parsed robots.txt, answering the one question the checks ask of it.
  *

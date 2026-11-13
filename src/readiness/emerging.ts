@@ -9,8 +9,8 @@
 
 import { CODE_CONTAINERS } from '../html/document.js';
 import type { ScanContext, EmergingSignal } from './types.js';
+import { AI_BOTS } from './bots.js';
 import {
-  AI_BOTS,
   elementsWithAttribute,
   escapeRegExp,
   isUsefulJsonDocument,

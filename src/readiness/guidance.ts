@@ -52,14 +52,14 @@ Content-Type: text/html; charset=utf-8`,
     meaning:
       'Bot protection that blocks anything without a browser-shaped user agent also blocks the assistants your customers use. The page loads perfectly for you and returns a challenge page to them, so the failure is invisible from the inside.',
     steps: [
-      'Allow the published agent user agents through your WAF: GPTBot, ClaudeBot, PerplexityBot, Google-Extended and the rest.',
+      'Allow the published assistant agents through your WAF: ChatGPT-User, Claude-User, Perplexity-User and the rest.',
       'Rate-limit them rather than blocking them outright if traffic is a concern.',
       'Test with curl and an agent user agent from an address outside your network.',
     ],
     good: {
       label: 'Verify it yourself',
       lang: 'bash',
-      code: 'curl -sI -A "Mozilla/5.0 (compatible; ClaudeBot/1.0)" https://example.com | head -1',
+      code: 'curl -sI -A "Mozilla/5.0 (compatible; Claude-User/1.0)" https://example.com | head -1',
     },
   },
 
@@ -85,10 +85,10 @@ Sitemap: https://example.com/sitemap.xml`,
     bad: {
       label: 'Blocked without meaning to',
       lang: 'text',
-      code: `User-agent: GPTBot
+      code: `User-agent: ChatGPT-User
 Disallow: /
 
-User-agent: ClaudeBot
+User-agent: Claude-User
 Disallow: /`,
     },
     docs: { label: 'robots.txt specification', url: 'https://www.rfc-editor.org/rfc/rfc9309.html' },

@@ -6,16 +6,23 @@
 
 import { wasNeverSent } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import {
-  AI_BOTS,
-  describeStatus,
-  isChallengePage,
-  isRootDisallowed,
-  parseRobots,
-} from '../support.js';
+import { AI_BOTS, SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
+import { describeStatus, isChallengePage, isRootDisallowed, parseRobots } from '../support.js';
+import type { RobotsPolicy } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
+
+/** The share of scored bots blocked at which the robots.txt check fails. */
+const FAIL_SHARE = 0.75;
+/** How many blocked bots the evidence names before it cuts the list. */
+const LISTED_BOTS = 6;
+/**
+ * A WAF can allow a bot only from the IP addresses of its provider, so a
+ * pass or a block here is evidence about the user-agent rules only.
+ */
+const PROBE_ORIGIN_NOTE =
+  'a probe carries the user-agent name only and does not come from the IP addresses of its provider';
 
 function httpAccessibility(context: ScanContext): CheckResult {
   const { home } = context;
@@ -202,15 +209,18 @@ function agentUaReachability(context: ScanContext): CheckResult {
     const names = probes.map((probe) => probe.name).join(', ');
     return {
       status: 'pass',
-      evidence: `homepage served to all ${probes.length} AI agent user-agents (${names})`,
+      evidence: `homepage served to all ${probes.length} AI agent user-agents (${names}); ${PROBE_ORIGIN_NOTE}`,
     };
   }
   const describe = (): string =>
     blocked.map((probe) => `${probe.name} (${describeStatus(probe.response)})`).join(', ');
   if (blocked.length < probes.length) {
-    return { status: 'partial', evidence: `blocked for: ${describe()}` };
+    return { status: 'partial', evidence: `blocked for: ${describe()}; ${PROBE_ORIGIN_NOTE}` };
   }
-  return { status: 'fail', evidence: `all AI agent user-agents blocked: ${describe()}` };
+  return {
+    status: 'fail',
+    evidence: `all AI agent user-agents blocked: ${describe()}; ${PROBE_ORIGIN_NOTE}`,
+  };
 }
 
 function aiCrawlerAccess(context: ScanContext): CheckResult {
@@ -235,27 +245,39 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
     };
   }
   const groups = parseRobots(robots.body, context.origin);
-  const blocked = AI_BOTS.filter((bot) => isRootDisallowed(groups, bot));
+  const note = trainingNote(groups);
+  const blocked = SCORED_BOTS.filter((bot) => isRootDisallowed(groups, bot));
+  const scope = `${SCORED_BOTS.length} search crawlers and assistant agents`;
   if (blocked.length === 0) {
     return {
       status: 'pass',
-      evidence: `robots.txt present; none of ${AI_BOTS.length} known AI agents blocked from /`,
+      evidence: `robots.txt present; none of ${scope} blocked from /${note}`,
     };
   }
-  const listed = blocked.slice(0, 6).join(', ');
-  if (blocked.length >= AI_BOTS.length * 0.75 || isRootDisallowed(groups, '*')) {
+  const listed = blocked.slice(0, LISTED_BOTS).join(', ');
+  if (blocked.length >= SCORED_BOTS.length * FAIL_SHARE || isRootDisallowed(groups, '*')) {
     return {
       status: 'fail',
-      evidence: `blocks ${blocked.length}/${AI_BOTS.length} AI agents from /: ${listed}…`,
+      evidence: `blocks ${blocked.length}/${scope} from /: ${listed}…${note}`,
     };
   }
   // The generic partial heading says there is no robots.txt; there is one, and
   // it blocks some crawlers. The heading has to describe THIS outcome.
   return {
     status: 'partial',
-    evidence: `blocks ${blocked.length}/${AI_BOTS.length} AI agents from /: ${listed}`,
-    problem: `robots.txt blocks ${blocked.length} of ${AI_BOTS.length} known AI crawlers`,
+    evidence: `blocks ${blocked.length}/${scope} from /: ${listed}${note}`,
+    problem: `robots.txt blocks ${blocked.length} of ${scope}`,
   };
+}
+
+/**
+ * A block of training crawlers is a policy choice that does not stop a person
+ * who asks an assistant, so the check reports it and gives it no score.
+ */
+function trainingNote(groups: RobotsPolicy): string {
+  const blocked = TRAINING_BOTS.filter((bot) => isRootDisallowed(groups, bot));
+  if (blocked.length === 0) return '';
+  return `; training crawlers: na (not scored), ${blocked.length}/${TRAINING_BOTS.length} blocked: ${blocked.join(', ')}`;
 }
 
 function sitemapDiscoverable(context: ScanContext): CheckResult {
@@ -357,7 +379,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 7,
     remediation:
-      'Your WAF or bot manager is turning away AI agents at the door. Add the agent user-agents you want to serve (ClaudeBot, GPTBot, PerplexityBot, ChatGPT-User) to its allow rules. This check tests real requests, so fixing robots.txt alone will not change the result.',
+      'Your WAF or bot manager is turning away AI agents at the door. Add the assistant agents you want to serve (ChatGPT-User, Claude-User, Perplexity-User) to its allow rules. This check tests real requests, so fixing robots.txt alone will not change the result.',
     run: agentUaReachability,
   },
   {
