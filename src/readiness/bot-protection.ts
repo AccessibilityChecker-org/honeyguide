@@ -1,18 +1,12 @@
 /**
  * Does a response come from the site, or from bot protection in front of it?
  *
- * A block page is not the site. A scan that grades it reports the title and
- * the headings of a page that the bot protection wrote, so the scan must
- * know the difference before any check reads the body.
- *
  * A wrong "blocked" verdict costs a site its score, so the rules lean towards
  * "not blocked":
  *
- * - A challenge header counts at each status, because only a challenge
- *   response carries it.
+ * - A challenge header counts at each status.
  * - The text of a challenge page counts on a response that is not 2xx, or on
- *   a 2xx page with almost no text of its own. An article that quotes
- *   "Just a moment..." is not a challenge page.
+ *   a 2xx page with almost no text of its own.
  * - The block marks only name the vendor of a response that is already HTTP
  *   401 or 403. Most of them are also on the normal pages of a protected site.
  */
@@ -36,17 +30,12 @@ interface BotProtection {
 
 const ANY_VALUE = /./;
 
-/**
- * The vendors that the scanner knows. Each mark has a source: the vendor
- * docs, or a response that a real site sent to the scanner in November 2026.
- */
+/** A mark with no docs reference comes from a captured response. */
 const BOT_PROTECTION: readonly BotProtection[] = [
   {
     vendor: 'Cloudflare',
     // Docs: "Detect a Challenge Page response" (developers.cloudflare.com).
-    // Seen on indeed.com, glassdoor.com, udemy.com and canva.com, HTTP 403.
     challengeHeader: ['cf-mitigated', /^challenge$/i],
-    // `_cf_chl_opt` was in each of those four bodies.
     challengePage: [
       /cf-browser-verification/i,
       /_cf_chl_opt/i,
@@ -54,43 +43,36 @@ const BOT_PROTECTION: readonly BotProtection[] = [
       /Checking your browser/i,
     ],
     blockPage: [
-      // Seen on upwork.com: HTTP 403, "Sorry, you have been blocked".
       /cf-error-details/i,
       // The gap holds a hostname, so it has a length limit and no `.*`. With
-      // `.*`, a crafted 1 MiB body held the event loop for 37 seconds, and no
-      // deadline or abort signal can fire while the event loop is held.
+      // `.*`, a crafted body holds the event loop, and no deadline can fire.
       /Access denied \| [^|<>\n]{0,255} used Cloudflare/i,
     ],
   },
   {
     vendor: 'AWS WAF',
     // Docs: "CAPTCHA and Challenge in AWS WAF" (docs.aws.amazon.com).
-    // Seen on imdb.com: HTTP 202, `x-amzn-waf-action: challenge`, empty body.
     challengeHeader: ['x-amzn-waf-action', /^(?:challenge|captcha)$/i],
-    // Seen on booking.com: HTTP 202 without the header. Only the challenge
-    // page calls these two functions; a normal page calls `getToken`.
+    // Only the challenge page calls these two functions; a normal page calls
+    // `getToken`.
     challengePage: [/AwsWafIntegration\.(?:saveReferrer|checkForceRefresh)/],
   },
   {
     vendor: 'DataDome',
-    // Seen on leboncoin.fr, etsy.com and g2.com, HTTP 403: `x-dd-b`, the
-    // `datadome` cookie, and a page that loads its script from this host.
+    // The challenge page loads its script from this host.
     challengePage: [/captcha-delivery\.com/i],
     blockHeaders: [['x-dd-b', ANY_VALUE]],
     blockCookies: ['datadome'],
   },
   {
     vendor: 'HUMAN Security',
-    // Seen on zillow.com, HTTP 403: `x-px-blocked: 1` and the captcha page.
-    // Seen on fiverr.com, HTTP 403: the `_pxhd` cookie and the captcha page.
     challengePage: [/px-captcha/i],
     blockHeaders: [['x-px-blocked', ANY_VALUE]],
     blockCookies: ['_pxhd'],
   },
   {
     vendor: 'Akamai',
-    // Seen on homedepot.com (`AkamaiGHost`) and zalando.nl (`AkamaiNetStorage`),
-    // HTTP 403: the edge server wrote the response, not the site.
+    // The edge server wrote the response, not the site.
     blockHeaders: [['server', /Akamai(?:GHost|NetStorage)/i]],
   },
 ];
@@ -105,8 +87,8 @@ const BOT_PROTECTION: readonly BotProtection[] = [
 const CHALLENGE_SCAN_CHARS = 64 * 1024;
 
 /**
- * A page with less text than this has no content of its own. The challenge
- * pages that the scanner received had from 0 to 600 characters of text.
+ * A page with less text than this has no content of its own. The captured
+ * challenge pages had from 0 to 600 characters of text.
  */
 const THIN_PAGE_CHARS = 1_000;
 
