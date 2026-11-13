@@ -606,7 +606,7 @@ function trustPageUrls(
   // sequential request on a site that has no such page.
   const localized = locale === null ? [] : [`${homeLinks.finalOrigin}/${locale}${paths[0]}`];
   const first = linkedTrustPage(kind, origin, homeLinks, locale) ?? `${origin}${paths[0]}`;
-  const rest = [...new Set([...rooted, ...localized])].filter((url) => url !== first);
+  const rest = [...rooted, ...localized].filter((url) => url !== first);
   return [first, ...rest];
 }
 
@@ -619,43 +619,28 @@ function linkedTrustPage(
 ): string | null {
   const pattern = TRUST_PATTERNS[kind];
   for (const link of homeLinks.document.links()) {
-    const href = resolveAgainst(link.href, homeLinks.homeUrl);
-    const candidate = href === null ? null : internalPath(href, origin, homeLinks.finalOrigin);
-    if (candidate === null) continue;
-    if (namesTrustPage(pattern, link.text, localSegments(candidate.path, locale))) {
+    // A relative link resolves against the page it is on. On a homepage that
+    // redirects to `/en-US/`, `about` means `/en-US/about`, not `/about`.
+    const candidate = internalPath(link.href, homeLinks.homeUrl, origin, homeLinks.finalOrigin);
+    if (candidate !== null && namesTrustPage(pattern, link.text, candidate.path, locale)) {
       return candidate.url;
     }
   }
   return null;
 }
 
-/** The path segments after the locale prefix, when the path has one. */
-function localSegments(path: string, locale: string | null): readonly string[] {
-  const segments = path.split('/').filter((segment) => segment !== '');
-  return locale !== null && segments[0] === locale ? segments.slice(1) : segments;
-}
-
+/** Does this link name the trust page, by its text or by its path after the locale? */
 function namesTrustPage(
   pattern: TrustPattern,
   linkText: string,
-  segments: readonly string[],
+  path: string,
+  locale: string | null,
 ): boolean {
+  const all = path.split('/').filter((segment) => segment !== '');
+  const segments = locale !== null && all[0] === locale ? all.slice(1) : all;
   if (segments.length === 0 || segments.length > MAX_TRUST_LINK_DEPTH) return false;
   if (pattern.text.test(linkText.trim().replace(/\s+/g, ' '))) return true;
   return segments.length <= MAX_SLUG_ONLY_DEPTH && pattern.slug.test(segments.at(-1) ?? '');
-}
-
-/**
- * A relative link resolves against the page it is on. On a homepage that
- * redirects to `/en-US/`, `about` means `/en-US/about`, not `/about`.
- */
-function resolveAgainst(href: string, base: string): string | null {
-  if (href.startsWith('#') || NON_HTTP_SCHEME.test(href)) return null;
-  try {
-    return new URL(href, base).href;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -680,8 +665,7 @@ function localePrefix(homeLinks: HomeLinks): string | null {
 /**
  * The first of these URLs that gives a real page, tried in sequence because
  * most sites answer the first URL. A stub or a copy of the homepage does not
- * stop the search. When no URL gives a real page, the check judges the first
- * that answered.
+ * stop the search.
  */
 async function firstRealPage(
   getPage: PageGetter,
@@ -689,18 +673,16 @@ async function firstRealPage(
   homeText: string,
 ): Promise<HttpResponse> {
   const primary = await getPage(urls[0]);
-  if (primary.ok && isRealPage(primary, homeText)) return primary;
-  let firstOk = primary.ok ? primary : null;
+  if (isRealPage(primary, homeText)) return primary;
   for (const url of urls.slice(1)) {
     const variant = await getPage(url);
-    if (!variant.ok) continue;
     if (isRealPage(variant, homeText)) return variant;
-    firstOk ??= variant;
   }
-  return firstOk ?? primary;
+  return primary;
 }
 
 function isRealPage(response: HttpResponse, homeText: string): boolean {
+  if (!response.ok) return false;
   const text = normalisedText(response);
   return text.length >= TRUST_PAGE_MIN_CHARS && text !== homeText;
 }
@@ -760,7 +742,7 @@ export function sampleInternalLinks(
   const bySegment = new Map<string, string[]>();
 
   for (const link of document.links()) {
-    const candidate = internalPath(link.href, origin, finalOrigin);
+    const candidate = internalPath(link.href, `${finalOrigin}/`, origin, finalOrigin);
     if (candidate === null || seenPaths.has(candidate.path)) continue;
     seenPaths.add(candidate.path);
     const segment = candidate.path.split('/')[1] ?? '';
@@ -784,6 +766,7 @@ export function sampleInternalLinks(
 
 function internalPath(
   href: string,
+  base: string,
   origin: string,
   finalOrigin: string,
 ): { url: string; path: string } | null {
@@ -791,7 +774,7 @@ function internalPath(
   if (NON_CONTENT_EXTENSION.test(href)) return null;
   let url: URL;
   try {
-    url = new URL(href, `${finalOrigin}/`);
+    url = new URL(href, base);
   } catch {
     return null;
   }
