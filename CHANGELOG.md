@@ -39,6 +39,11 @@ carries its own format version, and any calibration change is listed here.
 - The pinned transport uses undici 8. Over HTTPS, a scan now also accepts zstd
   compression. The scan stays on HTTP/1.1.
 
+### Fixed
+
+- On Node 26, a scan of an `https://` URL with an IP address as the host failed before
+  the TLS handshake. The transport now sends no server name for an IP address.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this

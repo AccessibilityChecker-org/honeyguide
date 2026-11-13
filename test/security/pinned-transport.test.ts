@@ -254,6 +254,12 @@ describe('pinned transport: the connector itself', () => {
       await named.close();
     }
   });
+
+  it('opens a TLS connection to an IP literal without a server name', async () => {
+    const hello = await clientHello(pinned, '127.0.0.1');
+    assert.ok(hello.length > 0, 'no ClientHello arrived');
+    assert.ok(!hello.includes('127.0.0.1'), 'the ClientHello named an IP address');
+  });
 });
 
 /**

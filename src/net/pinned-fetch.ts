@@ -59,6 +59,7 @@ async function loadUndici(): Promise<UndiciModule> {
 
 import { UnsupportedEnvironmentError } from '../errors.js';
 import type { FetchLike } from './http-client.js';
+import { isIpLiteral } from './ip.js';
 import type { UrlPolicy } from './url-policy.js';
 
 export interface PinnedFetchOptions {
@@ -210,8 +211,10 @@ function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): v
     {
       ...attempt.options,
       hostname: address,
-      // The certificate is checked against the name, not the address.
-      servername: attempt.options.servername ?? attempt.servername,
+      // The certificate is checked against the name, not the address. An IP
+      // literal gets no server name (RFC 6066), and Node 26 refuses one.
+      servername:
+        attempt.options.servername ?? (isIpLiteral(attempt.servername) ? '' : attempt.servername),
     },
     // The callback's arguments are a tagged pair -- `[null, socket]` or
     // `[error, null]` -- so they are forwarded as the tuple they arrived as.
