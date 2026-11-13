@@ -755,8 +755,6 @@ function linksShowApi(context: ScanContext): boolean {
   return API_PROSE.test(context.text) && links.some((url) => isApiDocumentLink(url, ownHosts));
 }
 
-const DEVELOPER_HOST = /^developers?\./i;
-const API_HOST = /^api\./i;
 // A bare `graphql` or `swagger` segment deeper in a path is often a tag or a
 // category page about that word, so it counts only at the root or under `/api`.
 const API_DOCUMENT_PATH =
@@ -779,12 +777,12 @@ function resolvedLinks(context: ScanContext): URL[] {
 /** A link to the scanned host is navigation, even when that host is `developer.`. */
 function isApiLink(url: URL, ownHosts: ReadonlySet<string>): boolean {
   if (API_LINK_PATH.test(url.pathname)) return true;
-  return DEVELOPER_HOST.test(url.hostname) && !ownHosts.has(url.hostname);
+  return /^developers?\./i.test(url.hostname) && !ownHosts.has(url.hostname);
 }
 
 function isApiDocumentLink(url: URL, ownHosts: ReadonlySet<string>): boolean {
   if (API_DOCUMENT_PATH.test(url.pathname)) return true;
-  return API_HOST.test(url.hostname) && !ownHosts.has(url.hostname);
+  return /^api\./i.test(url.hostname) && !ownHosts.has(url.hostname);
 }
 
 const PURCHASE_PATHS: ReadonlySet<string> = new Set(['/cart', '/checkout']);
