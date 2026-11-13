@@ -14,8 +14,7 @@
  *
  *   - origin-derived (`/api/mcp`, `/mcp` on the probe origin, and the
  *     `mcp.<domain>` convention) are built from the operator's own input and
- *     are probed by default. The target controls the homepage redirect, so
- *     the probe origin follows it only within one site: see `probeOrigin`.
+ *     are probed by default (see `probeOrigin`)
  *   - target-supplied endpoints are probed ONLY when same-origin, unless the
  *     operator names the extra hosts explicitly
  *
@@ -130,12 +129,9 @@ function startsWithIgnoringCase(haystack: string, lowerNeedle: string, at: numbe
 }
 
 /**
- * The origin that the active probes contact.
- *
- * The scan reads the site where the homepage landed, but a probe sends POST
- * requests, and the target chooses the redirect. The probe follows the
- * redirect to `www.` or to HTTPS on the same host. It follows a redirect to
- * another site only when the operator permitted that host.
+ * The origin that the active probes contact. A probe sends POST requests and the
+ * target chooses the homepage redirect, so the probe follows it to `www.` or to
+ * HTTPS on the same host only, or to a host that the operator permitted.
  */
 export function probeOrigin(context: ScanContext): string {
   const { origin, finalOrigin, options } = context;

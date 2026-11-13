@@ -109,9 +109,9 @@ of a responsive site takes a few seconds.
 domain), the scan reads the site where the homepage landed. Every request after the
 homepage goes to that host, except the AI user-agent probes, which start at the URL you
 gave. Under `--probe`, the MCP session follows a redirect to `www.` or to HTTPS only; it
-goes to another site only when you name that host. The report names the landing place as `finalUrl`, and the CLI prints it under the
-site. A redirect can depend on the location of the scanner: when two scans of one site
-differ, compare `finalUrl` first.
+goes to another site only when you name that host. The report names the landing place
+as `finalUrl`, and the CLI prints it under the site. A redirect can depend on the
+location of the scanner: when two scans of one site differ, compare `finalUrl` first.
 
 **Scanning many pages of one site?** Almost all of that is about the _origin_, not the
 page. Fetch it once and reuse it:
