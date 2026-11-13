@@ -90,9 +90,14 @@ describe('check-package: the output of npm pack --json', () => {
       assert.equal(status, 0);
     });
 
-    it(`names a file that the package from ${npm} does not have`, () => {
-      const { status, text } = check(print(COMPLETE.filter((path) => path !== 'dist/index.js')));
-      assert.match(text, /^Package is missing required files:\n {2}dist\/index\.js\n/);
+    it(`names each file that the package from ${npm} does not have`, () => {
+      // An export target, the bin file, and the module that the bin file imports.
+      const absent = ['bin/honeyguide.js', 'dist/cli/main.js', 'dist/index.js'];
+      const { status, text } = check(print(COMPLETE.filter((path) => !absent.includes(path))));
+      assert.ok(
+        text.startsWith(`Package is missing required files:\n  ${absent.join('\n  ')}\n`),
+        text,
+      );
       assert.equal(status, 1);
     });
 
