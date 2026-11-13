@@ -20,10 +20,7 @@ import type { SheetSource } from './style-sheets.js';
 
 /**
  * The heap of the worker. Node stops the worker at this limit and the command
- * continues. Of 56 real pages, measured in November 2026, the largest needs
- * 448 MB and the next one 256 MB; half of them need 96 MB or less. A style
- * sheet of 272 kB that makes jsdom use 3 GB stops here.
- *
+ * continues. The largest of 56 real pages needs 448 MB.
  * `node --max-old-space-size` replaces this limit with its own value.
  */
 const MAX_HEAP_MB = 1536;
