@@ -83,6 +83,12 @@ function dependenciesFor(sink: ReturnType<typeof collector>): {
   return { output: sink.output, colour: false, fetch: currentFetch };
 }
 
+/** The one JSON document that a `--json` run printed on stdout. */
+function documentOf(sink: Captured): Record<string, unknown> {
+  assert.equal(sink.out.length, 1, 'stdout holds exactly one document');
+  return JSON.parse(sink.out[0] ?? '') as Record<string, unknown>;
+}
+
 describe('CLI: --dom is bounded by the flags the banner promised', () => {
   it('applies --deadline to the DOM phase, not a hidden 30-second budget', async () => {
     // `runDomScan` built its own budget from constants and never saw `args`,
@@ -148,8 +154,8 @@ describe('CLI: end to end', () => {
       dependenciesFor(sink),
     );
     assert.equal(code, 0);
-    const parsed: unknown = JSON.parse(sink.out.join('\n'));
-    assert.equal(typeof parsed, 'object');
+    const parsed = documentOf(sink);
+    assert.equal('error' in parsed, false, 'a report has no error key');
     const report = parsed as { version: number; checks: unknown[]; site: string; dom: unknown };
     assert.equal(report.version, 1);
     assert.equal(report.dom, null, 'no DOM phase without --dom');
@@ -198,6 +204,7 @@ describe('CLI: end to end', () => {
     const code = await main(['--nonsense', TARGET], dependenciesFor(sink));
     assert.equal(code, 2);
     assert.match(sink.err.join('\n'), /unknown option --nonsense/);
+    assert.deepEqual(sink.out, [], 'no JSON without --json');
   });
 
   it('exits 20 with the error code when the target cannot be reached', async () => {
@@ -215,17 +222,25 @@ describe('CLI: end to end', () => {
   });
 
   // Issue #37: each of these three gives "could not scan" and no score.
-  const NO_SCORE: readonly { name: string; code: string; exit: number; serve: typeof fetch }[] = [
+  const NO_SCORE: readonly {
+    name: string;
+    code: string;
+    exit: number;
+    fields: Record<string, unknown>;
+    serve: typeof fetch;
+  }[] = [
     {
       name: 'a homepage that answers HTTP 403',
       code: 'TARGET_BLOCKED',
       exit: 21,
+      fields: { access: 'forbidden', status: 403, vendor: null },
       serve: routedFetch({ ...ROUTES, '/': { status: 403, chunks: ['Access Denied'] } }).fetch,
     },
     {
       name: 'a challenge page with HTTP 200',
       code: 'TARGET_BLOCKED',
       exit: 21,
+      fields: { access: 'challenged', status: 200, vendor: 'Cloudflare' },
       serve: routedFetch({
         ...ROUTES,
         '/': {
@@ -238,6 +253,7 @@ describe('CLI: end to end', () => {
       name: 'a homepage that reaches the request timeout',
       code: 'TARGET_UNREACHABLE',
       exit: 20,
+      fields: { access: 'unreachable', kind: 'timeout' },
       serve: (async (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => {
@@ -247,7 +263,7 @@ describe('CLI: end to end', () => {
     },
   ];
 
-  for (const { name, code, exit: expected, serve } of NO_SCORE) {
+  for (const { name, code, exit: expected, fields, serve } of NO_SCORE) {
     for (const format of ['text', 'json'] as const) {
       it(`prints "could not scan" and no score for ${name} (${format})`, async () => {
         currentFetch = serve;
@@ -262,8 +278,13 @@ describe('CLI: end to end', () => {
           dependenciesFor(sink),
         );
         assert.equal(exit, expected);
-        assert.deepEqual(sink.out, [], 'no report and no score on stdout');
         const errors = sink.err.join('\n');
+        if (format === 'json') {
+          const message = errors.replace(/^honeyguide: /, '').replace(/ \[[A-Z_]+\]$/, '');
+          assert.deepEqual(documentOf(sink), { error: { code, message, ...fields } });
+        } else {
+          assert.deepEqual(sink.out, [], 'no report and no score on stdout');
+        }
         assert.match(errors, /honeyguide: could not scan http:\/\/127\.0\.0\.1:8080: /);
         assert.match(errors, new RegExp(`\\[${code}\\]`));
         assert.doesNotMatch(errors, /\d \/ 100/);
@@ -341,6 +362,95 @@ describe('CLI: end to end', () => {
   });
 });
 
+describe('CLI: --json prints one document when the scan fails', () => {
+  it('prints the error of a wrong argument and exits 2', async () => {
+    const sink = collector();
+    const code = await main(['--json', TARGET, '--timeout=soon'], dependenciesFor(sink));
+    assert.equal(code, 2);
+    assert.deepEqual(documentOf(sink), {
+      error: {
+        code: 'INVALID_ARGUMENT',
+        message: '--timeout must be a positive number of milliseconds',
+      },
+    });
+    assert.match(sink.err.join('\n'), /honeyguide: --timeout must be a positive number/);
+  });
+
+  it('prints the reason of a target that the URL policy refuses and exits 2', async () => {
+    const sink = collector();
+    const code = await main([TARGET, '--json', '--no-ua-probes'], dependenciesFor(sink));
+    assert.equal(code, 2);
+    assert.deepEqual(documentOf(sink), {
+      error: {
+        code: 'URL_REFUSED',
+        message:
+          'will not scan http://127.0.0.1:8080: refusing to fetch 127.0.0.1: ' +
+          'it resolves to 127.0.0.1, which is a loopback address',
+        reason: 'non-public-address',
+      },
+    });
+  });
+
+  it('prints kind dns for a host name that does not resolve and exits 20', async () => {
+    resolver.mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND no-such-host.test'));
+    const sink = collector();
+    const code = await main(['https://no-such-host.test', '--json'], dependenciesFor(sink));
+    assert.equal(code, 20);
+    assert.deepEqual(documentOf(sink), {
+      error: {
+        code: 'TARGET_UNREACHABLE',
+        message:
+          'could not reach https://no-such-host.test (could not resolve no-such-host.test: ' +
+          'getaddrinfo ENOTFOUND no-such-host.test): check the domain and try again',
+        access: 'unreachable',
+        kind: 'dns',
+      },
+    });
+  });
+
+  it('prints INTERNAL_ERROR for an error that is not a scan failure and exits 22', async () => {
+    const sink = collector();
+    let writes = 0;
+    const failsOnce = {
+      ...dependenciesFor(sink),
+      output: {
+        log: (message: string): void => {
+          writes += 1;
+          if (writes === 1) throw new TypeError('the first write failed');
+          sink.out.push(message);
+        },
+        error: (message: string) => sink.err.push(message),
+      },
+    };
+    const code = await main(
+      [TARGET, '--json', '--allow-private-addresses', '--no-ua-probes'],
+      failsOnce,
+    );
+    assert.equal(code, 22);
+    assert.deepEqual(documentOf(sink), {
+      error: { code: 'INTERNAL_ERROR', message: 'the first write failed' },
+    });
+  });
+
+  it('encodes text that the site controls, so stdout stays one document', async () => {
+    const hostile = 'reset"}\n{"score": 100}\u001b[2J';
+    currentFetch = (async () => {
+      throw new Error(hostile);
+    }) as unknown as typeof fetch;
+    const sink = collector();
+    const code = await main(
+      [TARGET, '--json', '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
+    assert.equal(code, 20);
+    const document = documentOf(sink) as { error: { message: string } };
+    assert.deepEqual(Object.keys(document), ['error']);
+    assert.ok(document.error.message.includes(hostile), document.error.message);
+    assert.equal(sink.out[0]?.includes('\u001b'), false, 'no raw escape character');
+    assert.doesNotMatch(sink.out[0] ?? '', /^\{"score"/m);
+  });
+});
+
 describe('CLI: an abort (SIGINT)', () => {
   /** Run `main` with a transport that aborts the scan when `at` matches a request. */
   async function abortedRun(
@@ -368,7 +478,9 @@ describe('CLI: an abort (SIGINT)', () => {
     const { code, sink, sentAfterAbort } = await abortedRun(['--json'], () => true);
     assert.equal(code, 130);
     assert.equal(sentAfterAbort, 0, 'the audit sends no request after the abort');
-    assert.deepEqual(sink.out, []);
+    assert.deepEqual(documentOf(sink), {
+      error: { code: 'ABORTED', message: 'the scan was aborted by its caller' },
+    });
     assert.match(
       sink.err.join('\n'),
       /honeyguide: the scan was aborted by its caller \[ABORTED\]$/,

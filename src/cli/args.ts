@@ -69,7 +69,8 @@ export const EXIT = {
 
 export const USAGE = `usage: honeyguide <domain-or-url> [options]
 
-  --json                    full JSON report on stdout
+  --json                    one JSON document on stdout: the report, or
+                            { "error": { "code", "message", ... } } when there is none
   --dom                     also run the DOM rules against the homepage HTML (needs jsdom)
   --probe                   open a live MCP session and grade its contract
   --probe-cross-origin      let the probe follow MCP endpoints the target names

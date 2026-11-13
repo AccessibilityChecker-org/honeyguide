@@ -73,6 +73,37 @@ Codes 20 to 22 and 130 print the reason and the error code on stderr, and print 
 report. 130 is 128 plus the signal number, the code that a shell gives for a command
 that SIGINT stops.
 
+With `--json`, stdout holds exactly one JSON document, whatever the exit code. Codes 0
+and 1 give the report. Each other code gives an error document, and stderr keeps the
+text for a person:
+
+```json
+{
+  "error": {
+    "code": "TARGET_BLOCKED",
+    "message": "could not scan https://shop.example: the site answered the scanner with ...",
+    "access": "challenged",
+    "status": 403,
+    "vendor": "Cloudflare"
+  }
+}
+```
+
+A report never has the key `error`. An error document has no other key, so it has no
+`score`. `code` is stable: a code of the [Errors table](docs/readiness.md#errors), or
+`INTERNAL_ERROR` for a failure that is not a scan error. `message` is for a person, and
+its text can change. Some codes add fields:
+
+| `code`               | Fields                                                                  |
+| -------------------- | ----------------------------------------------------------------------- |
+| `TARGET_BLOCKED`     | `access` (`challenged` or `forbidden`), `status`, `vendor` (or `null`). |
+| `TARGET_UNREACHABLE` | `access` (`unreachable`) and `kind`, when the homepage gave no answer.  |
+| `URL_REFUSED`        | `reason`, for example `non-public-address`.                             |
+
+`kind` is `dns`, `network`, `timeout` or `rate-limited`. A wrong argument gives the
+error document when `--json` is one of the arguments. `--help` prints the usage text
+and no JSON.
+
 **Scoring.** One score, 0-100, three parts. Core (75 pts) is what every public site needs
 for agents to reach and read it. Extended (25 pts) is agent-specific surfaces: llms.txt,
 structured data, OpenAPI, commerce protocols. A check that doesn't apply to your site is

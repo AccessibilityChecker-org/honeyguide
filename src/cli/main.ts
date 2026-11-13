@@ -14,8 +14,15 @@ import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
-import { AbortedError, errorMessage, isHoneyguideError } from '../errors.js';
-import type { HoneyguideErrorCode } from '../errors.js';
+import {
+  AbortedError,
+  TargetBlockedError,
+  TargetUnreachableError,
+  UrlRefusedError,
+  errorMessage,
+  isHoneyguideError,
+} from '../errors.js';
+import type { HoneyguideError, HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
 import type {
@@ -96,16 +103,47 @@ export async function main(
     args = parseArgs(argv);
   } catch (error) {
     output.error(`honeyguide: ${errorMessage(error)}`);
+    // The arguments did not parse, so the token is the only sign that the
+    // caller reads stdout as JSON.
+    if (argv.includes('--json')) output.log(errorDocument(error));
     return EXIT.usage;
   }
 
   try {
     return await runScan(args, { output, paint }, dependencies);
   } catch (error) {
-    const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
-    output.error(`honeyguide: ${errorMessage(error)}${code}`);
-    return isHoneyguideError(error) ? EXIT_BY_ERROR[error.code] : EXIT.incomplete;
+    return scanFailure(error, output, args.json);
   }
+}
+
+/** The text of a failed scan for a person on stderr, the document for `--json` on stdout. */
+function scanFailure(error: unknown, output: OutputStream, json: boolean): number {
+  const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
+  output.error(`honeyguide: ${errorMessage(error)}${code}`);
+  if (json) output.log(errorDocument(error));
+  return isHoneyguideError(error) ? EXIT_BY_ERROR[error.code] : EXIT.incomplete;
+}
+
+/**
+ * The `--json` document of a run that gives no report. Its only key is
+ * `error`, which a report never has, so no reader takes it for a report.
+ */
+function errorDocument(error: unknown): string {
+  const fields = isHoneyguideError(error)
+    ? { code: error.code, message: errorMessage(error), ...classFields(error) }
+    : { code: 'INTERNAL_ERROR', message: errorMessage(error) };
+  return JSON.stringify({ error: fields }, null, 2);
+}
+
+function classFields(error: HoneyguideError): Readonly<Record<string, unknown>> {
+  if (error instanceof TargetBlockedError) {
+    return { access: error.access, status: error.status, vendor: error.vendor };
+  }
+  if (error instanceof TargetUnreachableError) {
+    return { access: error.details['access'], kind: error.details['kind'] };
+  }
+  if (error instanceof UrlRefusedError) return { reason: error.reason };
+  return {};
 }
 
 /** A record over each code, so a new error code without an exit code is a compile error. */

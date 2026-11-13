@@ -20,6 +20,12 @@ carries its own format version, and any calibration change is listed here.
 - A captcha page with HTTP 429 is a block (`TARGET_BLOCKED`, CLI exit code 21), not a
   rate limit.
 
+- With `--json`, the CLI prints one JSON document on stdout for each exit code. A run
+  that gives no report prints `{ "error": { "code", "message" } }`, with `access`,
+  `status` and `vendor` for a blocked site, `access` and `kind` for a site that gave no
+  answer, and `reason` for a target that the URL policy refused. Before, stdout was
+  empty and a CI job had to read stderr. stderr and the exit codes do not change.
+
 - The package entry point exports each error class: `UrlRefusedError`,
   `TargetUnreachableError`, `BudgetExceededError`, `DeadlineExceededError`,
   `AbortedError` and `UnsupportedEnvironmentError`, next to `HoneyguideError` and
