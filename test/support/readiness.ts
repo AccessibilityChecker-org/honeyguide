@@ -72,6 +72,27 @@ export function routedFetch(routes: Routes): {
   return { fetch: wrapped, requests: recorded };
 }
 
+/**
+ * A fetch stand-in with one route table per origin, for a site whose homepage
+ * redirects to another host. An origin without a table answers 404 to every
+ * path. `requests` lists every URL that the scanner requested, on any origin.
+ */
+export function originRoutedFetch(sites: Readonly<Record<string, Routes>>): {
+  fetch: typeof fetch;
+  requests: string[];
+} {
+  const requests: string[] = [];
+  const fallback = routedFetch({}).fetch;
+  const routed = new Map(
+    Object.entries(sites).map(([origin, routes]) => [origin, routedFetch(routes).fetch]),
+  );
+  const dispatch = (async (input: string, init: RequestInit) => {
+    requests.push(input);
+    return (routed.get(new URL(input).origin) ?? fallback)(input, init);
+  }) as unknown as typeof fetch;
+  return { fetch: dispatch, requests };
+}
+
 /** Scan a site against a route table, with DNS and user-agent probes stubbed. */
 export async function scanRoutes(
   site: string,

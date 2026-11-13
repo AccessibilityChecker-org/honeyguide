@@ -56,6 +56,9 @@ const DOM_HTML_CAP = 2 * 1024 * 1024;
 const DEFAULT_DEADLINE_MS = 60_000;
 const DEFAULT_TIMEOUT_MS = 12_000;
 
+/** The request estimate that README.md and docs/readiness.md also state. */
+export const ESTIMATED_REQUESTS = 45;
+
 /** Below this there is no point starting a request, so `--dom` is skipped. */
 const MIN_DOM_DEADLINE_MS = 500;
 
@@ -152,7 +155,7 @@ async function runScan(
     output.error(
       paint(
         DIM,
-        `  scanning ${args.target}: about 40 polite requests plus redirect hops, at most ${seconds}s`,
+        `  scanning ${args.target}: about ${ESTIMATED_REQUESTS} polite requests plus redirect hops, at most ${seconds}s`,
       ),
     );
   }
@@ -198,6 +201,9 @@ function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer:
     report.tier === 'agent-ready' ? GREEN : report.tier === 'operable' ? YELLOW : RED;
   output.log('');
   output.log(`  ${paint(BOLD, report.site)}`);
+  if (report.finalUrl !== new URL(report.site).href) {
+    output.log(`  ${paint(DIM, `redirected to ${report.finalUrl}`)}`);
+  }
   output.log(`  ${paint(tierColour + BOLD, `${report.score} / 100 · ${report.label}`)}`);
   if (report.tierNote !== undefined) output.log(`  ${paint(DIM, report.tierNote)}`);
 
@@ -393,7 +399,7 @@ async function domPhase(
   const chosen = await transportFor(transport, policy, timeoutMs);
   try {
     return await runDomScan({
-      site: report.site,
+      site: report.finalUrl,
       policy,
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
@@ -462,7 +468,7 @@ async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
     }
 
     const { scanDom } = await import('../index.js');
-    const dom = new JSDOM(response.body, { url: `${site}/` });
+    const dom = new JSDOM(response.body, { url: response.url });
     try {
       const results = scanDom(dom.window.document);
       return {

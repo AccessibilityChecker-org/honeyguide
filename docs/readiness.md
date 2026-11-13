@@ -12,10 +12,11 @@ npx honeyguide store.example --json     # machine-readable
 import { checkReadiness } from 'honeyguide/readiness';
 const r = await checkReadiness('https://store.example');
 // r.score, r.tier, r.label, r.buckets, r.checks[], r.profiles
+// r.site is the origin you gave; r.finalUrl is the URL that answered after redirects
 ```
 
 It is a separate export because, unlike the pure-DOM core, it makes **network
-requests**: about 40 polite GETs per scan plus one per redirect hop, capped at 6 in flight
+requests**: about 45 polite GETs per scan plus one per redirect hop, capped at 6 in flight
 and retried once on a transient network error (full request list in the README's "What the
 scanner sends to your site"). Active probes (a live MCP session) run only with
 `{ probe: true }`. The three fetches that use real AI-agent user-agent strings can be
@@ -236,7 +237,7 @@ agents" rather than as unassigned.
 | `meta-robots-indexable`   | 3   | No noindex in meta robots / X-Robots-Tag for all crawlers, a search crawler or an assistant agent.                                                     |
 | `agent-ua-reachability`   | 7   | **Behavioral**: fetches the homepage AS ChatGPT-User, Claude-User and Perplexity-User vs. the baseline: catches WAF blocks robots.txt can't reveal.    |
 | `ai-crawler-access`       | 5   | **Declared**: robots.txt lets search crawlers and assistant agents reach `/`; training crawlers are not scored. Specific-group precedence is honoured. |
-| `sitemap`                 | 4   | Sitemap declared in robots.txt **and** reachable.                                                                                                      |
+| `sitemap`                 | 4   | An XML sitemap that robots.txt declares parses, one index level is read, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.               |
 | `agent-friendly-404`      | 4   | A nonexistent path returns a real 404: soft 404s (200) fail; recovery links noted in evidence.                                                         |
 | `redirect-hygiene`        | 3   | No meta-refresh or near-empty JavaScript-redirect stub pages.                                                                                          |
 | `server-rendered-content` | 13  | Raw HTML carries an H1 and ≥500 chars of visible text (SPA shells fail).                                                                               |

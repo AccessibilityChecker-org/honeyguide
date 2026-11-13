@@ -40,6 +40,11 @@ carries its own format version, and any calibration change is listed here.
   declared it. The URL policy and `allowedHosts` still apply to it. A target at a private
   address grades as a missing document, because no public client can read it.
 
+- `finalUrl` in the report: the URL that answered after the homepage redirects. The CLI
+  prints it under the site when it is not the URL that the user gave. A redirect to
+  another path or domain can depend on the location of the scanner, so the report then
+  carries a warning that says so. Compare `finalUrl` when two scans of one site differ.
+
 ### Changed
 
 - `ai-crawler-access` puts each known bot in one of three groups: search crawlers,
@@ -77,6 +82,28 @@ carries its own format version, and any calibration change is listed here.
   is `URL_REFUSED`, not `URL_BLOCKED`. The `failure.kind` of a request that the URL
   policy refused is `refused`, not `blocked`. The word "blocked" stays free for a site
   that blocks the scanner.
+- The `sitemap` check reads the sitemap. It requests the `Sitemap:` URLs in robots.txt,
+  then `/sitemap.xml` only when none of them is readable. It follows one level of a
+  sitemap index on the same site. It requests 3 of the listed URLs on the same site. An
+  HTML page at `/sitemap.xml` fails the check. A sitemap with dead URLs or no URLs is
+  partial. A scan reads at most 3 declared sitemaps, 3 child sitemaps and 512 KiB per
+  sitemap. The check reports a gzip `.xml.gz` file as found but not read. A default scan
+  makes about 45 requests.
+- The scan reads robots.txt, the sitemap and the soft-404 probe on the host where the
+  homepage lands, because a crawler reads the files of that host. A site whose apex
+  redirects to `www` is now graded on the `www` files. When that host is not the host in
+  the URL, the evidence of `ai-crawler-access`, `sitemap` and `agent-friendly-404` names it.
+- The scan sends every other request to that host too: the well-known documents
+  (`llms.txt`, `/.well-known/*`, OpenAPI), `/about`, `/contact`, `/privacy`, `/pricing`,
+  `/cart` and the API error probe. The Markdown variant and `--dom` request the final
+  URL. A relative link on the homepage resolves against the final URL. `llms-quality`
+  follows the links of `llms.txt` on that host. A site that redirects costs fewer
+  requests, because these requests skip the redirect. The three AI user-agent probes
+  still start at the URL that the user gave.
+- With `--probe`, the MCP probe follows a homepage redirect to `www.` or to HTTPS on the
+  same host. After a redirect to another site, the probe stays on the host that the user
+  gave and the report says so. Name the other host in `probeEndpointHosts`, or pass
+  `--probe-cross-origin`, to probe it.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

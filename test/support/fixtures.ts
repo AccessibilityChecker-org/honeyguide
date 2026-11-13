@@ -127,7 +127,17 @@ export const GOOD_ROUTES: Routes = {
     chunks: ['# Example Store'],
   },
   '/robots.txt': { chunks: [ROBOTS_GOOD] },
-  '/sitemap.xml': { chunks: ['<urlset/>'] },
+  '/sitemap.xml': {
+    headers: { 'content-type': 'application/xml' },
+    chunks: [
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+        ['/about', '/docs', '/shipping']
+          .map((path) => `<url><loc>https://store.example${path}</loc></url>`)
+          .join('') +
+        '</urlset>',
+    ],
+  },
   '/llms.txt': {
     chunks: [
       '# Example Store\n\nWelcome agents. We sell hiking gear.\n\n- [Product API reference](https://store.example/docs)\n- [Shipping policy](https://store.example/shipping)\n',

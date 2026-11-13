@@ -101,7 +101,7 @@ async function llmsQuality(context: ScanContext): Promise<CheckResult> {
   const links = markdownLinks(llms.body);
   const problems = formatProblems(llms.body, links);
   const sameOrigin = links
-    .filter((href) => isSameOrigin(href, context.origin))
+    .filter((href) => isSameOrigin(href, context.origin) || isSameOrigin(href, context.finalOrigin))
     .slice(0, LLMS_LINKS_PROBED);
   const unreadable = await probeLinks(context, sameOrigin);
   if (unreadable.length > 0) {

@@ -8,9 +8,10 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { main } from '../../src/cli/main.js';
+import { ESTIMATED_REQUESTS, main } from '../../src/cli/main.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
@@ -125,6 +126,21 @@ describe('CLI: end to end', () => {
     assert.match(report, /Start with these/);
   });
 
+  it('states the same request estimate in the banner, README.md and docs/readiness.md', async () => {
+    const sink = collector();
+    await main([TARGET, '--allow-private-addresses', '--no-ua-probes'], dependenciesFor(sink));
+    const estimate = `about ${ESTIMATED_REQUESTS} polite requests`;
+    assert.ok(
+      sink.err.some((line) => line.includes(estimate)),
+      sink.err.join('\n'),
+    );
+    const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+    const docs = await readFile(new URL('../../docs/readiness.md', import.meta.url), 'utf8');
+    assert.match(readme, new RegExp(`about ${ESTIMATED_REQUESTS} GET requests`));
+    assert.match(readme, new RegExp(`the ~${ESTIMATED_REQUESTS} requests`));
+    assert.match(docs, new RegExp(`about ${ESTIMATED_REQUESTS} polite GETs`));
+  });
+
   it('emits parseable JSON under --json and nothing else on stdout', async () => {
     const sink = collector();
     const code = await main(
@@ -138,6 +154,38 @@ describe('CLI: end to end', () => {
     assert.equal(report.version, 1);
     assert.equal(report.site, TARGET);
     assert.equal(report.checks.length, 37);
+  });
+
+  it('prints the final URL under the site when the homepage redirects', async () => {
+    const redirected = routedFetch({
+      ...ROUTES,
+      '/': { status: 302, headers: { location: '/en-us/' } },
+      '/en-us/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
+    });
+    currentFetch = redirected.fetch;
+    const flags = ['--allow-private-addresses', '--no-ua-probes'];
+
+    const text = collector();
+    await main([TARGET, '--dom', ...flags], dependenciesFor(text));
+    const lines = text.out.map((line) => line.trim());
+    assert.equal(lines[lines.indexOf(TARGET) + 1], `redirected to ${TARGET}/en-us/`);
+    // The DOM scan reads the final URL and does not go through the redirect again.
+    const domRequests = redirected.requests
+      .filter((request) => request.headers['user-agent']?.startsWith('Honeyguide-DOM'))
+      .map((request) => request.url);
+    assert.deepEqual(domRequests, [`${TARGET}/en-us/`]);
+
+    const json = collector();
+    await main([TARGET, '--json', ...flags], dependenciesFor(json));
+    const report = JSON.parse(json.out.join('\n')) as { finalUrl: string };
+    assert.equal(report.finalUrl, `${TARGET}/en-us/`);
+  });
+
+  it('prints no redirect line when the homepage answers itself', async () => {
+    const sink = collector();
+    await main([TARGET, '--allow-private-addresses', '--no-ua-probes'], dependenciesFor(sink));
+    assert.ok(sink.out.some((line) => line.trim() === TARGET));
+    assert.ok(!sink.out.some((line) => line.includes('redirected to')), sink.out.join('\n'));
   });
 
   it('exits 1 when the score gate fails, and says which gate', async () => {

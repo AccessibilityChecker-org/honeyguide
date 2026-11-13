@@ -27,11 +27,20 @@ import {
   type ResourceMap,
   type ResolvedReadinessOptions,
   type ScanContext,
+  type SitemapReport,
   type UaProbe,
 } from './types.js';
 import { apiDescriptionLinks } from './link-header.js';
 import { classifyAccess, describeBlock } from './bot-protection.js';
-import { OPENAPI_KEYS, openApiResponses, parseOpenApi, summarizeJsonLd } from './support.js';
+import { fetchSitemap } from './sitemap.js';
+import {
+  OPENAPI_KEYS,
+  isSameSite,
+  openApiResponses,
+  parseOpenApi,
+  parseRobots,
+  summarizeJsonLd,
+} from './support.js';
 import { PROBE_USER_AGENTS } from './bots.js';
 
 export const DEFAULT_USER_AGENT =
@@ -244,8 +253,6 @@ export interface OriginContext {
   readonly origin: string;
   readonly finalOrigin: string;
   readonly home: HttpResponse;
-  /** Whether `home` is the homepage, or a block in front of it. */
-  readonly homeAccess: PageAccess;
   readonly homeDocument: HtmlDocument;
   readonly resources: ResourceMap;
   readonly linkedApiDescriptions: readonly HttpResponse[];
@@ -273,12 +280,23 @@ function freshProbes(): OriginProbes {
 /** Bytes an AI user-agent probe reads: status plus enough body to recognise a challenge page. */
 const UA_PROBE_BYTES = 64 * 1024;
 
-/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage is a `home` with a `failure`. */
+/**
+ * An origin whose homepage gave nothing to build on: no answer, or a block.
+ * The scan fetched nothing else.
+ */
+export interface UnreachedOrigin {
+  readonly reached: false;
+  readonly home: HttpResponse;
+  /** The block that the homepage answered with, or null when it did not answer. */
+  readonly homeAccess: PageAccess | null;
+}
+
+/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage gives an `UnreachedOrigin`. */
 export async function buildOriginContext(
   http: HttpClient,
   origin: string,
   options: ResolvedReadinessOptions,
-): Promise<OriginContext> {
+): Promise<OriginContext | UnreachedOrigin> {
   const warnings: string[] = [];
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
@@ -286,26 +304,22 @@ export async function buildOriginContext(
   // Stop here when the front door did not answer at all, or stayed rate
   // limited. Everything below is a fan-out of some forty requests whose results
   // a caller will never see, because the scan is about to be rejected.
-  if (home.failure !== null) return unreachableOrigin(origin, home, warnings);
+  if (home.failure !== null) return { reached: false, home, homeAccess: null };
 
   const rateLimitedBefore = http.rateLimited;
   const finalOrigin = originOf(home.url) ?? origin;
+  if (landedElsewhere(origin, home.url)) {
+    warnings.push(
+      `the homepage redirected to ${home.url}: a redirect to another path or domain can depend on ` +
+        'the location of the scanner, so a scan from another location can read another page',
+    );
+  }
   const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
 
   // A block page says nothing about the other paths, and forty more requests
   // to a site that refused the first one would only confirm the refusal.
   const homeAccess = classifyAccess(home, homeDocument.text.length);
-  if (homeAccess.access !== 'ok') {
-    const message = `not requested: the homepage answered the scanner with ${describeBlock(homeAccess)}`;
-    const unfetched: HttpResponse = {
-      ...home,
-      status: 0,
-      ok: false,
-      body: '',
-      failure: { kind: 'circuit-open', message },
-    };
-    return unreachableOrigin(origin, home, warnings, { homeAccess, unfetched });
-  }
+  if (homeAccess.access !== 'ok') return { reached: false, home, homeAccess };
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
@@ -314,16 +328,16 @@ export async function buildOriginContext(
   // go out alongside the well-known documents rather than in a second wave
   // after them; two waves cost a whole round of latency on every scan.
   const [resources, linkedApiDescriptions, fixedPages, uaProbes, sampled] = await Promise.all([
-    fetchWellKnownResources(http, origin, caps),
+    fetchWellKnownResources(http, finalOrigin, caps),
     fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.json),
-    fetchFixedPages(http, origin, caps),
+    fetchFixedPages(http, { origin, finalOrigin, finalUrl: home.url }, caps),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
       : Promise.resolve(null),
     sampleInteriorPages(http, {
       document: homeDocument,
       origin,
-      finalOrigin,
+      finalUrl: home.url,
       limit: options.interiorPageLimit,
       maxBytes: caps.html,
     }),
@@ -341,7 +355,6 @@ export async function buildOriginContext(
     origin,
     finalOrigin,
     home,
-    homeAccess,
     homeDocument,
     resources,
     linkedApiDescriptions,
@@ -388,49 +401,6 @@ function gradeUaProbeRateLimits(
   };
 }
 
-/**
- * An origin whose homepage gave nothing to build on: no answer, or a block.
- *
- * `unfetched` stands in for each request that the scan did not make.
- */
-function unreachableOrigin(
-  origin: string,
-  home: HttpResponse,
-  warnings: string[],
-  block?: { homeAccess: PageAccess; unfetched: HttpResponse },
-): OriginContext {
-  const unfetched = block?.unfetched ?? home;
-  const resources = Object.fromEntries(
-    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, unfetched]),
-  ) as ResourceMap;
-  return {
-    origin,
-    finalOrigin: origin,
-    home,
-    homeAccess: block?.homeAccess ?? { access: 'ok', status: home.status, vendor: null },
-    homeDocument: HtmlDocument.parse(''),
-    resources,
-    linkedApiDescriptions: [],
-    fixedPages: {
-      robots: unfetched,
-      notFound: unfetched,
-      markdown: unfetched,
-      sitemapHead: unfetched,
-      about: unfetched,
-      contact: unfetched,
-      privacy: unfetched,
-    },
-    uaProbes: null,
-    sampled: [],
-    readable: [],
-    openapi: null,
-    warnings,
-    rateLimited: 0,
-    mcpReport: null,
-    probes: freshProbes(),
-  };
-}
-
 /** The page half of a scan: one response, read against an origin's material. */
 export interface PageUnderTest {
   readonly url: string;
@@ -456,6 +426,7 @@ export function buildPageContext(
   recordReadsOn(resources, resources, access);
 
   const { fixedPages, sampled, readable, uaProbes } = originContext;
+  const { sitemap, ...pageResponses } = fixedPages;
   const html = page.response.ok ? page.response.body : '';
   const document =
     page.response === originContext.home ? originContext.homeDocument : HtmlDocument.parse(html);
@@ -483,7 +454,7 @@ export function buildPageContext(
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,
     markdown: fixedPages.markdown,
-    sitemapHead: fixedPages.sitemapHead,
+    sitemap,
     about: fixedPages.about,
     contact: fixedPages.contact,
     privacy: fixedPages.privacy,
@@ -506,7 +477,7 @@ export function buildPageContext(
 
   // On the context itself, because a check reads `context.robots`, not the
   // object it was copied from.
-  recordReadsOn(context, fixedPages, access);
+  recordReadsOn(context, pageResponses, access);
   // A page the budget refused carries no evidence about the site, so it must
   // not be graded. Dropping it silently was worse than grading it: the check
   // then reported "no same-origin interior links found on the homepage", a
@@ -595,47 +566,48 @@ export interface FixedPages {
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
   readonly markdown: HttpResponse;
-  readonly sitemapHead: HttpResponse;
+  readonly sitemap: SitemapReport;
   readonly about: HttpResponse;
   readonly contact: HttpResponse;
   readonly privacy: HttpResponse;
 }
 
-/**
- * Is `/sitemap.xml` there? HEAD first, because a sitemap can be large.
- *
- * Plenty of frameworks generate the sitemap from a route handler and answer
- * HEAD with 405 or 404 while serving GET perfectly well, so a HEAD-only probe
- * reported a working sitemap as unreachable. The GET is capped and its body is
- * never read for content — only its status matters.
- */
-async function probeSitemap(
-  http: HttpClient,
-  origin: string,
-  maxBytes: number,
-): Promise<HttpResponse> {
-  const head = await http.head(`${origin}/sitemap.xml`);
-  if (head.ok || head.failure !== null) return head;
-  return http.get(`${origin}/sitemap.xml`, { maxBytes });
+/** The typed origin, and the origin and URL where the homepage landed. */
+interface Landing {
+  readonly origin: string;
+  readonly finalOrigin: string;
+  readonly finalUrl: string;
 }
 
 async function fetchFixedPages(
   http: HttpClient,
-  origin: string,
+  { origin, finalOrigin, finalUrl }: Landing,
   caps: Readonly<Record<DocumentKind, number>>,
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
-  const [robots, notFound, markdown, sitemapHead, about, contact, privacy] = await Promise.all([
-    http.get(`${origin}/robots.txt`, { maxBytes: caps.text }),
-    http.get(`${origin}${probePath}`, { maxBytes: caps.html }),
-    http.get(origin, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
-    probeSitemap(http, origin, caps.text),
-    firstAnswering(http, [`${origin}/about`, `${origin}/about-us`], caps.html),
-    firstAnswering(http, [`${origin}/contact`, `${origin}/contact-us`], caps.html),
-    firstAnswering(http, [`${origin}/privacy`, `${origin}/privacy-policy`], caps.html),
+  // A crawler that follows the homepage redirect reads the files on that host,
+  // so every request here goes to `finalOrigin`.
+  const robotsRequest = http.get(`${finalOrigin}/robots.txt`, { maxBytes: caps.text });
+  // The sitemap waits for robots.txt only, because the URLs it declares come first.
+  const sitemapRequest = robotsRequest.then(async (robots) =>
+    fetchSitemap(http, {
+      origin,
+      finalOrigin,
+      declared: robots.ok ? parseRobots(robots.body, finalOrigin).sitemaps() : [],
+      maxBytes: caps.text,
+    }),
+  );
+  const [robots, notFound, markdown, sitemap, about, contact, privacy] = await Promise.all([
+    robotsRequest,
+    http.get(`${finalOrigin}${probePath}`, { maxBytes: caps.html }),
+    http.get(finalUrl, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
+    sitemapRequest,
+    firstAnswering(http, [`${finalOrigin}/about`, `${finalOrigin}/about-us`], caps.html),
+    firstAnswering(http, [`${finalOrigin}/contact`, `${finalOrigin}/contact-us`], caps.html),
+    firstAnswering(http, [`${finalOrigin}/privacy`, `${finalOrigin}/privacy-policy`], caps.html),
   ]);
 
-  return { robots, notFound, markdown, sitemapHead, about, contact, privacy };
+  return { robots, notFound, markdown, sitemap, about, contact, privacy };
 }
 
 /**
@@ -676,7 +648,7 @@ async function fetchUaProbes(
 interface InteriorSample {
   readonly document: HtmlDocument;
   readonly origin: string;
-  readonly finalOrigin: string;
+  readonly finalUrl: string;
   readonly limit: number;
   readonly maxBytes: number;
 }
@@ -685,12 +657,7 @@ async function sampleInteriorPages(
   http: HttpClient,
   sample: InteriorSample,
 ): Promise<InteriorPage[]> {
-  const urls = sampleInternalLinks(
-    sample.document,
-    sample.origin,
-    sample.finalOrigin,
-    sample.limit,
-  );
+  const urls = sampleInternalLinks(sample.document, sample.origin, sample.finalUrl, sample.limit);
   return Promise.all(
     urls.map(async (url) => {
       const response = await http.get(url, { maxBytes: sample.maxBytes });
@@ -704,19 +671,20 @@ async function sampleInteriorPages(
  * spread of first path segments so the sample is not four blog posts.
  *
  * Links are matched against the FINAL origin too: an apex that redirects to www
- * has links pointing at where it landed.
+ * has links pointing at where it landed. A relative link resolves against the
+ * final URL, because a homepage on `/en-us/` links to `guide` under that path.
  */
 function sampleInternalLinks(
   document: HtmlDocument,
   origin: string,
-  finalOrigin: string,
+  finalUrl: string,
   limit: number,
 ): string[] {
   const seenPaths = new Set<string>();
   const bySegment = new Map<string, string[]>();
 
   for (const link of document.links()) {
-    const candidate = internalPath(link.href, origin, finalOrigin);
+    const candidate = internalPath(link.href, origin, finalUrl);
     if (candidate === null || seenPaths.has(candidate.path)) continue;
     seenPaths.add(candidate.path);
     const segment = candidate.path.split('/')[1] ?? '';
@@ -741,17 +709,17 @@ function sampleInternalLinks(
 function internalPath(
   href: string,
   origin: string,
-  finalOrigin: string,
+  finalUrl: string,
 ): { url: string; path: string } | null {
   if (href.startsWith('#') || NON_HTTP_SCHEME.test(href)) return null;
   if (NON_CONTENT_EXTENSION.test(href)) return null;
   let url: URL;
   try {
-    url = new URL(href, `${finalOrigin}/`);
+    url = new URL(href, finalUrl);
   } catch {
     return null;
   }
-  if (url.origin !== origin && url.origin !== finalOrigin) return null;
+  if (url.origin !== origin && url.origin !== originOf(finalUrl)) return null;
   const path = url.pathname.replace(/\/+$/, '');
   if (path === '') return null;
   // De-duplicate on the path so the sample is not four variants of one page,
@@ -760,6 +728,11 @@ function internalPath(
   // the site never published: the resulting 404 was then reported as the
   // site's failure to render interior pages.
   return { url: url.origin + path + url.search, path };
+}
+
+/** True when the homepage landed on another site or on another path. */
+function landedElsewhere(origin: string, finalUrl: string): boolean {
+  return !isSameSite(origin, finalUrl) || new URL(finalUrl).pathname !== '/';
 }
 
 async function boundedOpenApi(

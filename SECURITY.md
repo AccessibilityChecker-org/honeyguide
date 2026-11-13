@@ -34,6 +34,7 @@ primitive. The controls below exist because of that, and each one has tests unde
 | Probe endpoints         | Under `--probe`, MCP endpoints that the **target's own documents** name are contacted only when same-origin. Cross-origin endpoints require you to name their hosts explicitly.                                                                |
 | Destructive probes      | Grading a server's error contract means calling a nonexistent tool, so it is behind a second opt-in (`--probe-error-contract`).                                                                                                                |
 | Probe redirects         | An active probe is confined to the endpoint's own origin, so a 307 cannot carry its method, body and session id to another origin.                                                                                                             |
+| Homepage redirect       | The target chooses the homepage redirect, so under `--probe` the MCP session follows it to `www.` or to HTTPS on the same host only. It goes to another site only when you name that host.                                                     |
 | Address pinning         | The connection is made to the address the policy approved, not resolved a second time. On by default on Node; off only when you supply your own `fetch`.                                                                                       |
 
 ## What it does not close

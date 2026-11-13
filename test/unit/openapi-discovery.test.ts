@@ -195,7 +195,7 @@ describe('OpenAPI discovery: the homepage Link header', () => {
     );
     assert.deepEqual(
       openapi.map((request) => request.url),
-      ['https://api.example/openapi.json'],
+      ['https://www.api.example/openapi.json'],
     );
   });
 });

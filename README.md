@@ -107,11 +107,12 @@ Some checks you won't find in a crawler:
 
 ### What the scanner sends to your site
 
-A default scan makes about 40 GET requests, plus one more per redirect hop, capped at 6
+A default scan makes about 45 GET requests, plus one more per redirect hop, capped at 6
 in flight and retried once on a transient network error: the homepage (plus one
 content-negotiation variant and three fetches with real AI agent user-agent strings,
 each reading only enough to recognise a challenge page; disable those with
-`--no-ua-probes`), robots.txt, sitemap (HEAD, then GET only if the server refuses HEAD),
+`--no-ua-probes`), robots.txt, the sitemap (the first 3 that robots.txt declares, else
+/sitemap.xml, up to 3 child sitemaps of an index, and 3 of the listed URLs on the site),
 one deliberately nonexistent path (soft-404 probe), up to 4 interior pages, /about,
 /contact and /privacy (their `-us` / `-policy` variants only when the first path does
 not answer), /pricing, /cart, 21 well-known documents (llms.txt, AGENTS.md, OpenAPI,
@@ -120,13 +121,21 @@ MCP, OAuth, UCP, and friends), and up to 3 API descriptions that the homepage na
 read to 256 KB at most, since nothing is graded on a 404 page's content. Everything goes
 out in one wave, so a scan of a responsive site takes a few seconds.
 
+**When the homepage redirects** (to `www`, to HTTPS, to a locale path or to a country
+domain), the scan reads the site where the homepage landed. Every request after the
+homepage goes to that host, except the AI user-agent probes, which start at the URL you
+gave. Under `--probe`, the MCP session follows a redirect to `www.` or to HTTPS only; it
+goes to another site only when you name that host. The report names the landing place
+as `finalUrl`, and the CLI prints it under the site. A redirect can depend on the
+location of the scanner: when two scans of one site differ, compare `finalUrl` first.
+
 **Scanning many pages of one site?** Almost all of that is about the _origin_, not the
 page. Fetch it once and reuse it:
 
 ```js
 import { scanOrigin, scanPage } from 'honeyguide/readiness';
 
-const origin = await scanOrigin('https://store.example'); // the ~40 requests, once
+const origin = await scanOrigin('https://store.example'); // the ~45 requests, once
 for (const url of pages) {
   const report = await scanPage(url, origin); // one request per page
 }

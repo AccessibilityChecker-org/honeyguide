@@ -65,7 +65,7 @@ import { securityChecks } from './checks/security.js';
 import { describeBlock } from './bot-protection.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
-import { probeMcpQuality } from './mcp-probe.js';
+import { probeMcpQuality, probeOrigin } from './mcp-probe.js';
 import { nowIso } from './support.js';
 import type {
   AudienceKey,
@@ -544,7 +544,6 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
   const origin = normaliseSite(site);
   return withTransport(validated, async (http) => {
     const context = await originPhase(http, origin, validated.resolved);
-    assertOriginReachable(context);
     const snapshot = http.budget.snapshot();
     return {
       origin: context.origin,
@@ -675,15 +674,18 @@ async function originPhase(
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
-  if (context.home.failure !== null || context.homeAccess.access !== 'ok') return context;
+  if ('reached' in context) {
+    if (context.homeAccess !== null) throw blockedError(origin, context.homeAccess, { origin });
+    assertResponseReachable(context.home, origin);
+  }
   const rateLimitedBefore = http.rateLimited;
-  await probeOrigin(http, context, resolved);
+  await runOriginProbes(http, context, resolved);
   context.rateLimited += http.rateLimited - rateLimitedBefore;
   return context;
 }
 
 /** The origin-level requests that checks and the MCP probe make after the fan-out. */
-async function probeOrigin(
+async function runOriginProbes(
   http: HttpClient,
   context: OriginContext,
   resolved: ResolvedReadinessOptions,
@@ -713,6 +715,12 @@ async function probeOrigin(
   );
 
   if (!resolved.probe) return;
+  if (probeOrigin(homepage) !== context.finalOrigin) {
+    context.warnings.push(
+      `the homepage redirected to another site (${new URL(context.finalOrigin).host}), so the MCP probe ` +
+        `stayed on ${new URL(context.origin).host}: pass probeEndpointHosts or --probe-cross-origin to probe it`,
+    );
+  }
   // The MCP suite is score-neutral except for the single mcp-quality emerging
   // signal, so a scan scores the same with and without --probe.
   try {
@@ -745,7 +753,6 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
   // Before the checks: some of them send requests of their own.
-  assertOriginReachable(originContext);
   assertReachable(context, pageUrl);
 
   const checks = await runChecks(context);
@@ -772,6 +779,7 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
   return {
     version: 1,
     site: originContext.origin,
+    finalUrl: new URL(response.url).href,
     ...(isHomepage ? {} : { page: pageUrl }),
     checkedAt: nowIso(),
     access: context.pageAccess.access,
@@ -893,13 +901,6 @@ function assertReachable(
   assertResponseReachable(context.home, pageUrl);
 }
 
-function assertOriginReachable(context: OriginContext): void {
-  if (context.homeAccess.access !== 'ok') {
-    throw blockedError(context.origin, context.homeAccess, { origin: context.origin });
-  }
-  assertReachable(context);
-}
-
 /** The error for a page that answered the scanner with a block: there is no score to give. */
 function blockedError(
   target: string,
@@ -915,7 +916,7 @@ function blockedError(
   );
 }
 
-function assertResponseReachable(home: HttpResponse, target: string): void {
+function assertResponseReachable(home: HttpResponse, target: string): never {
   const failure = home.failure;
   const reason = failure?.message ?? 'network error';
 
