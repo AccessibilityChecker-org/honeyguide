@@ -35,8 +35,9 @@ carries its own format version, and any calibration change is listed here.
   DNS pinning is the default transport on Node.
 - API detection is stricter. A link to the scanned host does not count as a `developer.`
   host. API prose such as "API reference" counts only with a link to an API document or
-  an `api.` host. A documentation site such as MDN gets `na` on the four API checks, not
-  `fail`.
+  an `api.` host. A `graphql` or `swagger` path counts only at the root or under `/api`,
+  so a tag page such as `/tags/graphql` is not an API document. A documentation site such
+  as MDN gets `na` on the four API checks, not `fail`.
 
 ## 1.0.0
 

@@ -757,12 +757,17 @@ function linksShowApi(context: ScanContext): boolean {
 
 const DEVELOPER_HOST = /^developers?\./i;
 const API_HOST = /^api\./i;
+// A bare `graphql` or `swagger` segment deeper in a path is often a tag or a
+// category page about that word, so it counts only at the root or under `/api`.
 const API_DOCUMENT_PATH =
-  /\/(?:openapi|swagger)(?:\.(?:json|ya?ml))?$|\/(?:api-reference|api-docs|redoc|graphql|graphiql)(?:\/|$)/i;
+  /\/(?:openapi|swagger)\.(?:json|ya?ml)$|\/(?:api-reference|api-docs|redoc)(?:\/|$)|^(?:\/api)?\/(?:openapi|swagger|graphql|graphiql)\/?$/i;
 
+/** Relative links resolve against the page itself, which may sit below a redirect. */
 function resolvedLinks(context: ScanContext): URL[] {
-  const base = `${context.finalOrigin}/`;
-  return context.document.links().flatMap((link) => {
+  const links = context.document.links();
+  if (links.length === 0) return [];
+  const base = URL.canParse(context.home.url) ? context.home.url : `${context.finalOrigin}/`;
+  return links.flatMap((link) => {
     try {
       return [new URL(link.href, base)];
     } catch {

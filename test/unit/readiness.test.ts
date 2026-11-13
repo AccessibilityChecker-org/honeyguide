@@ -469,6 +469,39 @@ describe('readiness: API-surface detection', () => {
     }
   });
 
+  it('does not count a tag page that repeats the prose word as an API document', async () => {
+    const blog = docsHome('<p>Five GraphQL tips.</p><a href="/tags/graphql">GraphQL</a>');
+    for (const status of await apiStatuses('https://blog.example', homeOnly(blog))) {
+      assert.match(status, /=na$/, `${status} on a blog with a GraphQL tag page`);
+    }
+  });
+
+  it('gives an API to API prose next to a link to a separate api. host', async () => {
+    const home = docsHome('<p>Read the API docs.</p><a href="https://api.other.example/">API</a>');
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on API prose with an api. host link`);
+    }
+  });
+
+  it('does not count a link to the scanned api. host as a second signal', async () => {
+    const home = docsHome('<p>Read the API docs.</p><a href="https://api.acme.example/">Home</a>');
+    for (const status of await apiStatuses('https://api.acme.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on API prose that links to its own host`);
+    }
+  });
+
+  it('resolves a relative link against the page that the homepage redirects to', async () => {
+    // `graphql` on /en-US/ is /en-US/graphql, a page, not the endpoint at /graphql.
+    const home = docsHome('<p>Learn GraphQL.</p><a href="graphql">GraphQL</a>');
+    const routes: Routes = {
+      '/': { status: 301, headers: { location: '/en-US/' } },
+      '/en-US/': { headers: { 'content-type': 'text/html' }, chunks: [home] },
+    };
+    for (const status of await apiStatuses('https://docs.example', routes)) {
+      assert.match(status, /=na$/, `${status} on a relative link under a redirect`);
+    }
+  });
+
   it('does not treat the bare word "api" in prose as an API surface', async () => {
     // `\bapi\b` matched "No public api yet." and turned four protocol checks
     // from `na` into `fail`, which then told a bakery to publish an OpenAPI
