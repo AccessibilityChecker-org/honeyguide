@@ -1,11 +1,9 @@
 /**
  * Cost assertions that do not depend on the speed of the machine.
  *
- * A limit in milliseconds fails on a loaded machine and passes a quadratic
- * path on a fast one. These helpers compare the cost of one input with the
- * cost of an input that is `GROWTH` times smaller. Linear work then costs
- * `GROWTH` times less and quadratic work costs `GROWTH` squared times less,
- * on every machine.
+ * The helpers compare the cost of one input with the cost of an input that is
+ * `GROWTH` times smaller. Linear work then costs `GROWTH` times less and
+ * quadratic work costs `GROWTH` squared times less, on every machine.
  */
 
 import assert from 'node:assert/strict';
@@ -31,18 +29,15 @@ const CLEAR_FAILURE = 3;
 
 /**
  * The clock cannot tell two costs below this value apart, so the comparison
- * treats them as equal. The quadratic paths that these tests guard cost
- * hundreds of milliseconds on the large input.
+ * treats them as equal.
  */
 const CLOCK_NOISE_MS = 1;
 
 const MICROSECONDS_PER_MS = 1_000;
 
 /**
- * CPU time that the process used for `work`, in milliseconds.
- *
- * The scheduler takes CPU time away from a process on a loaded machine. That
- * changes the wall clock and does not change the CPU time.
+ * CPU time that the process used for `work`, in milliseconds. Load on the
+ * machine changes the wall clock and does not change the CPU time.
  */
 async function cpuMs(work: () => unknown): Promise<number> {
   const before = process.cpuUsage();
@@ -79,10 +74,9 @@ async function costRatio<Input>(
 }
 
 /**
- * The order of a `scan()` of a jsdom document, measured at the sizes that the
- * tests use. jsdom walks the document for some lookups, so the cost grows a
- * little faster than the element count. The guarded faults are a full order
- * higher.
+ * The order of `scan()` on a jsdom document at the sizes that the tests use.
+ * jsdom walks the document for some lookups, so the cost grows faster than
+ * the element count.
  */
 export const JSDOM_SCAN_ORDER = 1.25;
 
