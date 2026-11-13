@@ -8,6 +8,8 @@
  */
 
 import assert from 'node:assert/strict';
+import { getDefaultResultOrder, setDefaultResultOrder } from 'node:dns';
+import { lookup } from 'node:dns/promises';
 import { describe, it } from 'vitest';
 
 import { UrlBlockedError, UnsupportedEnvironmentError } from '../../src/errors.js';
@@ -129,6 +131,29 @@ describe('URL policy: DNS answers', () => {
     assert.equal(await blockedReason(policy, 'https://flaky.example/'), 'dns-failure');
     const second = await policy.check('https://flaky.example/');
     assert.ok(!(second instanceof UrlBlockedError));
+  });
+
+  it('checks every address the system resolver returns, in the resolver order', async () => {
+    // The pinned connection tries the approved addresses in this order, so the
+    // default resolver must keep all of them and must not sort them. A process
+    // default of `ipv4first` must not change the order either.
+    const previousOrder = getDefaultResultOrder();
+    setDefaultResultOrder('ipv4first');
+    try {
+      const expected = await lookup('localhost', { all: true, order: 'verbatim' });
+      // `localhost` is refused by name first, so only this opt-out lets the
+      // policy reach the default resolver without the network.
+      const policy = new UrlPolicy({ allowPrivateAddresses: true });
+      const allowed = await policy.assertAllowed('http://localhost/');
+      assert.deepEqual(
+        allowed.addresses.map((entry) => entry.address),
+        expected.map((answer) => answer.address),
+      );
+      assert.ok(allowed.addresses.length > 0);
+      for (const entry of allowed.addresses) assert.equal(entry.addressClass, 'loopback');
+    } finally {
+      setDefaultResultOrder(previousOrder);
+    }
   });
 });
 
