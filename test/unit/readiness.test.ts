@@ -1391,6 +1391,70 @@ describe('readiness: trust pages that the homepage links to', () => {
   });
 });
 
+describe('readiness: the page text that a check reads', () => {
+  const html = { 'content-type': 'text/html' };
+  const textPage = (chars: number): Route => ({
+    headers: html,
+    chunks: [`<html><body><main><p>${'x'.repeat(chars)}</p></main></body></html>`],
+  });
+
+  it('credits /pricing from 200 characters of text', async () => {
+    const shop: Route = {
+      headers: html,
+      chunks: [
+        `<html lang="en"><head><title>Shop</title></head><body><main><h1>Shop</h1>
+        <p>${'Boots for every trail. '.repeat(20)}</p><button>Add to cart</button></main></body></html>`,
+      ],
+    };
+    const status = async (chars: number): Promise<string> => {
+      const report = await scanRoutes(
+        'https://shop.example',
+        { '/': shop, '/pricing': textPage(chars) },
+        { uaProbes: false },
+      );
+      return requireCheck(report, 'pricing-discoverable').status;
+    };
+
+    assert.equal(await status(200), 'pass');
+    assert.equal(await status(199), 'fail');
+  });
+
+  it('counts a page that llms.txt links to as readable from 200 characters of text', async () => {
+    const evidence = async (chars: number): Promise<string> => {
+      const report = await scanRoutes('https://store.example', {
+        ...GOOD_ROUTES,
+        '/docs': textPage(chars),
+      });
+      return requireCheck(report, 'llms-quality').evidence;
+    };
+
+    assert.match(await evidence(200), /2 probed links resolve/);
+    assert.match(await evidence(199), /1\/2 probed links do not lead to readable content/);
+  });
+
+  it('reads no content from the body of an error page', async () => {
+    const errorPage: Route = {
+      status: 500,
+      headers: html,
+      chunks: [
+        `<html lang="en"><head><title>Error</title>
+        <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Shop"}</script>
+        </head><body><main><h1>Error</h1><p>${'The server failed. '.repeat(40)}</p></main></body></html>`,
+      ],
+    };
+    const report = await scanRoutes(
+      'https://down.example',
+      { '/': errorPage },
+      { uaProbes: false },
+    );
+    const statuses = ['heading-hierarchy', 'json-ld', 'context-budget'].map(
+      (id) => `${id}: ${requireCheck(report, id).status}`,
+    );
+
+    assert.deepEqual(statuses, ['heading-hierarchy: fail', 'json-ld: fail', 'context-budget: na']);
+  });
+});
+
 describe('readiness: one parse per page body', () => {
   it('parses each page body one time in a scan', async () => {
     const page = (name: string, extra = ''): string =>

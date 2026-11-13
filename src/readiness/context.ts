@@ -12,7 +12,7 @@
  */
 
 import { errorMessage } from '../errors.js';
-import { HtmlDocument } from '../html/document.js';
+import type { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { wasNeverSent } from '../net/http-client.js';
 import {
@@ -248,7 +248,6 @@ export interface OriginContext {
   readonly origin: string;
   readonly finalOrigin: string;
   readonly home: HttpResponse;
-  readonly homeDocument: HtmlDocument;
   readonly resources: ResourceMap;
   readonly fixedPages: FixedPages;
   readonly trustPagesVerified: ScanContext['trustPagesVerified'];
@@ -324,7 +323,6 @@ export async function buildOriginContext(
     origin,
     finalOrigin,
     home,
-    homeDocument,
     resources,
     fixedPages,
     trustPagesVerified,
@@ -346,7 +344,6 @@ function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[
     origin,
     finalOrigin: origin,
     home,
-    homeDocument: HtmlDocument.parse(''),
     resources,
     fixedPages: {
       robots: home,
@@ -394,8 +391,7 @@ export function buildPageContext(
 
   const { fixedPages, sampled, readable, uaProbes } = originContext;
   const html = page.response.ok ? page.response.body : '';
-  const document =
-    page.response === originContext.home ? originContext.homeDocument : okDocument(page.response);
+  const document = okDocument(page.response);
   const warnings = [...originContext.warnings];
   if (page.response !== originContext.home && page.response.ok && page.response.truncated) {
     warnings.push(`${page.url} was larger than the response cap and was read only in part`);
