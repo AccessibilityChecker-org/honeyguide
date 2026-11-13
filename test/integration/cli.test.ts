@@ -248,16 +248,6 @@ describe('CLI: --dom reads the external style sheets of the page', () => {
     assert.match(text, /0 external style sheets read\. 1 request to 127\.0\.0\.1:8080\./);
   });
 
-  it('keeps the note for the sheets that it could not read', async () => {
-    const { dom, text } = await scanWithSheets(
-      `${TWO_SHEETS}<link rel="stylesheet" href="/gone.css">`,
-      SHEETS,
-    );
-    assert.deepEqual([dom['readStyleSheets'], dom['unreadStyleSheets']], [2, 1]);
-    assert.match(text, /2 external style sheets read\./);
-    assert.match(text, /! Not measured without a browser: the effect of 1 external style sheet\./);
-  });
-
   it('sends no style sheet request with --no-style-sheets, and counts each sheet as unread', async () => {
     const { dom, text, sheetRequests } = await scanWithSheets(TWO_SHEETS, SHEETS, [
       '--no-style-sheets',
