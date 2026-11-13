@@ -4,10 +4,9 @@
  * Core-bucket weights across all check files sum to 75, which a test enforces.
  */
 
-import { wasNeverSent } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
-import { describeStatus, isChallengePage, isRootDisallowed, parseRobots } from '../support.js';
+import { describeStatus, isChallengePage, parseRobots } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
@@ -174,18 +173,6 @@ function agentUaReachability(context: ScanContext): CheckResult {
     };
   }
 
-  // A probe that was never sent says nothing about the site. The recording
-  // getters that guard the other fan-out groups were never applied to
-  // `uaProbes`, and the refusals happen during `buildContext`, before
-  // `runOneCheck` can compare its counter — so a spent request budget or an
-  // abandoned origin produced "all AI agent user-agents blocked", weight 7,
-  // with a remediation blaming the operator's WAF.
-  const unsent = probes.filter((probe) => wasNeverSent(probe.response.failure));
-  if (unsent.length > 0) {
-    const names = unsent.map((probe) => probe.name).join(', ');
-    return { status: 'na', evidence: `not measured: no request was sent as ${names}` };
-  }
-
   // A probe that never received an HTTP response cannot support a claim about
   // what the server did with it. The check used to fold these into `blocked`,
   // so a transport failure produced "all AI agent user-agents blocked" with a
@@ -245,12 +232,12 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
     };
   }
   const groups = parseRobots(robots.body, context.origin);
-  const training = TRAINING_BOTS.filter((bot) => isRootDisallowed(groups, bot));
+  const training = TRAINING_BOTS.filter((bot) => groups.isRootDisallowed(bot));
   const note =
     training.length === 0
       ? ''
       : `; training crawlers: na (not scored), ${training.length}/${TRAINING_BOTS.length} blocked: ${training.join(', ')}`;
-  const blocked = SCORED_BOTS.filter((bot) => isRootDisallowed(groups, bot));
+  const blocked = SCORED_BOTS.filter((bot) => groups.isRootDisallowed(bot));
   const scope = `${SCORED_BOTS.length} search crawlers and assistant agents`;
   if (blocked.length === 0) {
     return {
@@ -260,7 +247,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   }
   const cut = blocked.length > LISTED_BOTS ? '…' : '';
   const listed = blocked.slice(0, LISTED_BOTS).join(', ');
-  if (blocked.length >= SCORED_BOTS.length * FAIL_SHARE || isRootDisallowed(groups, '*')) {
+  if (blocked.length >= SCORED_BOTS.length * FAIL_SHARE || groups.isRootDisallowed('*')) {
     return {
       status: 'fail',
       evidence: `blocks ${blocked.length}/${scope} from /: ${listed}${cut}${note}`,

@@ -12,12 +12,7 @@ import {
   PROBE_USER_AGENTS,
   checkReadiness,
 } from '../../src/readiness/index.js';
-import {
-  hasApiSurface,
-  isChallengePage,
-  isRootDisallowed,
-  parseRobots,
-} from '../../src/readiness/support.js';
+import { hasApiSurface, isChallengePage, parseRobots } from '../../src/readiness/support.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
@@ -908,38 +903,35 @@ describe('readiness: option validation', () => {
 describe('readiness: robots.txt parsing', () => {
   it('honours specific-group precedence over the wildcard group', () => {
     const groups = parseRobots('User-agent: *\nDisallow: /\nUser-agent: ClaudeBot\nAllow: /\n');
-    assert.equal(isRootDisallowed(groups, 'ClaudeBot'), false);
-    assert.equal(isRootDisallowed(groups, 'GPTBot'), true);
+    assert.equal(groups.isRootDisallowed('ClaudeBot'), false);
+    assert.equal(groups.isRootDisallowed('GPTBot'), true);
   });
 
   it('survives a malformed file without throwing, and disallows nobody', () => {
     const groups = parseRobots('nonsense\n\n:::\nDisallow: /x\nUser-agent:\n');
-    assert.equal(isRootDisallowed(groups, 'GPTBot'), false);
+    assert.equal(groups.isRootDisallowed('GPTBot'), false);
     assert.deepEqual([...groups.sitemaps()], []);
   });
 
   it('does not let a bare User-agent line stand in for every bot', () => {
     const stray = parseRobots('User-agent:\nDisallow: /\n');
-    assert.equal(isRootDisallowed(stray, 'GPTBot'), false);
+    assert.equal(stray.isRootDisallowed('GPTBot'), false);
     const shadowed = parseRobots('User-agent:\nAllow: /\n\nUser-agent: *\nDisallow: /\n');
-    assert.equal(isRootDisallowed(shadowed, 'GPTBot'), true);
+    assert.equal(shadowed.isRootDisallowed('GPTBot'), true);
   });
 
   it('matches the user-agent product token exactly, case-insensitively', () => {
     // RFC 9309 matches the product token, not a substring and not a prefix.
     // `robots-parser` implements that reading; an earlier hand-written matcher
     // used a prefix, which this codebase no longer asserts.
-    assert.equal(isRootDisallowed(parseRobots('User-agent: bot\nDisallow: /\n'), 'GPTBot'), false);
+    assert.equal(parseRobots('User-agent: bot\nDisallow: /\n').isRootDisallowed('GPTBot'), false);
     assert.equal(
-      isRootDisallowed(parseRobots('User-agent: ai\nDisallow: /\n'), 'anthropic-ai'),
+      parseRobots('User-agent: ai\nDisallow: /\n').isRootDisallowed('anthropic-ai'),
       false,
     );
+    assert.equal(parseRobots('User-agent: gptbot\nDisallow: /\n').isRootDisallowed('GPTBot'), true);
     assert.equal(
-      isRootDisallowed(parseRobots('User-agent: gptbot\nDisallow: /\n'), 'GPTBot'),
-      true,
-    );
-    assert.equal(
-      isRootDisallowed(parseRobots('User-agent: Claude\nDisallow: /\n'), 'ClaudeBot'),
+      parseRobots('User-agent: Claude\nDisallow: /\n').isRootDisallowed('ClaudeBot'),
       false,
     );
   });
@@ -947,14 +939,14 @@ describe('readiness: robots.txt parsing', () => {
   it('applies longest-match precedence, so an empty Allow does not override Disallow: /', () => {
     // An empty `Allow:` matches nothing and must not win over `Disallow: /`.
     assert.equal(
-      isRootDisallowed(parseRobots('User-agent: *\nAllow:\nDisallow: /\n'), 'GPTBot'),
+      parseRobots('User-agent: *\nAllow:\nDisallow: /\n').isRootDisallowed('GPTBot'),
       true,
     );
     assert.equal(
-      isRootDisallowed(parseRobots('User-agent: *\nDisallow: /\nAllow: /$\n'), 'GPTBot'),
+      parseRobots('User-agent: *\nDisallow: /\nAllow: /$\n').isRootDisallowed('GPTBot'),
       false,
     );
-    assert.equal(isRootDisallowed(parseRobots('User-agent: *\nDisallow: /*\n'), 'GPTBot'), true);
+    assert.equal(parseRobots('User-agent: *\nDisallow: /*\n').isRootDisallowed('GPTBot'), true);
   });
 
   it('reads Sitemap: lines whatever their case', () => {

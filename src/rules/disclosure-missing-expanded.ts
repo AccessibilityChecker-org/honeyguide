@@ -12,7 +12,7 @@ import { attribute, explicitRole, tagName } from '../dom-utils.js';
  * and conformance tooling already flags those. ARIA marks `aria-expanded` as
  * OPTIONAL, so nothing flags a disclosure that omits it. That gap is this rule.
  */
-export default defineRule({
+export const disclosureMissingExpanded = defineRule({
   id: 'disclosure-missing-expanded',
   name: 'Disclosure missing aria-expanded',
   agentImpact: AGENT_IMPACT.MODERATE,

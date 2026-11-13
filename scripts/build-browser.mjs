@@ -24,7 +24,7 @@ const outfile = join(repoRoot, 'dist', 'browser', 'honeyguide.js');
 const banner = [
   `/*! Honeyguide ${pkg.version} | MIT | ${pkg.homepage}`,
   ' * Agent-accessibility DOM rules, as one script.',
-  ' * Load with a script tag, then call window.Honeyguide.scan(document).',
+  ' * Load with a script tag, then call window.Honeyguide.scanDom(document).',
   ' */',
 ].join('\n');
 

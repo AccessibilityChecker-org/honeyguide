@@ -28,8 +28,6 @@ export interface RuleContext {
 /** true = pass, false = violation, undefined = needs review. */
 export type RuleVerdict = boolean | undefined;
 
-export type RuleOptions = Readonly<Record<string, unknown>>;
-
 export interface RuleMessages {
   readonly pass: string;
   readonly fail: string;
@@ -52,9 +50,7 @@ export interface RuleDefinitionInput {
   readonly references?: readonly string[];
   readonly selector: string;
   readonly matches?: (node: Element) => boolean;
-  readonly evaluate: (this: RuleContext, node: Element, options: RuleOptions) => RuleVerdict;
-  readonly options?: RuleOptions;
-  readonly enabled?: boolean;
+  readonly evaluate: (this: RuleContext, node: Element) => RuleVerdict;
   readonly messages?: Partial<RuleMessages>;
   /**
    * Evaluate elements that are outside the accessibility tree too.
@@ -84,9 +80,7 @@ export interface Rule {
   readonly tags: readonly string[];
   readonly selector: string;
   readonly matches: ((node: Element) => boolean) | null;
-  readonly evaluate: (this: RuleContext, node: Element, options: RuleOptions) => RuleVerdict;
-  readonly options: RuleOptions;
-  readonly enabled: boolean;
+  readonly evaluate: (this: RuleContext, node: Element) => RuleVerdict;
   readonly messages: RuleMessages;
   readonly includeHidden: boolean;
 }
@@ -94,15 +88,7 @@ export interface Rule {
 /** The metadata half of a rule: everything except the executable parts. */
 export type RuleMeta = Omit<
   Rule,
-  | 'selector'
-  | 'matches'
-  | 'evaluate'
-  | 'options'
-  | 'enabled'
-  | 'messages'
-  | 'tags'
-  | 'axeImpact'
-  | 'includeHidden'
+  'selector' | 'matches' | 'evaluate' | 'messages' | 'tags' | 'axeImpact' | 'includeHidden'
 >;
 
 const DOCS_BASE = 'https://github.com/AccessibilityChecker-org/honeyguide/blob/main/docs/rules';
@@ -129,8 +115,6 @@ export function defineRule(definition: RuleDefinitionInput): Rule {
     selector: definition.selector,
     matches: definition.matches ?? null,
     evaluate: definition.evaluate,
-    options: definition.options ?? {},
-    enabled: definition.enabled !== false,
     messages: resolveMessages(definition.messages, help),
     includeHidden: definition.includeHidden === true,
   };
@@ -160,17 +144,16 @@ function resolveMessages(messages: Partial<RuleMessages> | undefined, help: stri
  * Fill `{{token}}` placeholders in a message from a rule's structured data.
  *
  * A rule that failed before recording its data leaves placeholders with nothing
- * to fill them, and template syntax must not reach a reader. When `fallback` is
- * given (the rule's own help text, which is a complete sentence saying the same
- * thing) an unresolved message is replaced by it rather than shipped raw.
+ * to fill them, and template syntax must not reach a reader. `fallback` (the
+ * rule's own help text, which is a complete sentence saying the same thing)
+ * replaces an unresolved message rather than shipping it raw.
  */
-export function formatMessage(template: string, data: RuleData = {}, fallback = ''): string {
+export function formatMessage(template: string, data: RuleData, fallback: string): string {
   const filled = template.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => {
     const value = data[key];
     return value == null ? whole : String(value);
   });
-  if (fallback !== '' && UNFILLED_TOKEN.test(filled)) return fallback;
-  return filled;
+  return UNFILLED_TOKEN.test(filled) ? fallback : filled;
 }
 
 /** Deliberately not global: a global regexp carries `lastIndex` between calls. */

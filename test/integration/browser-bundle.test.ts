@@ -49,7 +49,10 @@ const PAGE = `<!doctype html><html lang="en"><body>
 interface HoneyguideGlobal {
   VERSION: string;
   rules: { id: string }[];
-  scan(root?: unknown): { violations: { id: string }[]; honeyguide: { worstAgentImpact: string } };
+  scanDom(root?: unknown): {
+    violations: { id: string }[];
+    honeyguide: { worstAgentImpact: string };
+  };
   scanSerializable(root?: unknown): {
     url: string;
     violations: { id: string; agentImpact: string; nodes: { target: string[] }[] }[];
@@ -85,7 +88,7 @@ describe('browser bundle', () => {
   it('defines a global when loaded as a script tag', () => {
     const { window, api } = loadInPage();
     try {
-      assert.equal(typeof api.scan, 'function');
+      assert.equal(typeof api.scanDom, 'function');
       assert.equal(api.rules.length, 8);
       assert.match(api.VERSION, /^\d+\.\d+\.\d+$/);
     } finally {
@@ -96,7 +99,7 @@ describe('browser bundle', () => {
   it('finds the same barriers a Node-side scan finds', () => {
     const { window, api } = loadInPage();
     try {
-      const results = api.scan(window.document);
+      const results = api.scanDom(window.document);
       const ids = results.violations.map((finding) => finding.id);
       assert.ok(ids.includes('honeyguide-nonsemantic-control'), ids.join(', '));
       assert.ok(ids.includes('honeyguide-ambiguous-control-name'), ids.join(', '));

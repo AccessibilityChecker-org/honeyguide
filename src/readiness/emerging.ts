@@ -22,7 +22,7 @@ import {
 
 export const EMERGING_CAP = 5;
 
-interface EmergingDefinition {
+export interface EmergingDefinition {
   readonly id: string;
   detect(context: ScanContext): string | null;
 }

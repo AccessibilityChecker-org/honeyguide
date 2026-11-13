@@ -67,7 +67,7 @@ export interface EnrichedResults {
 }
 
 /** Anything shaped enough like a results object to enrich, including axe's. */
-interface EnrichableResults {
+export interface EnrichableResults {
   readonly violations?: unknown;
   readonly incomplete?: unknown;
   readonly passes?: unknown;

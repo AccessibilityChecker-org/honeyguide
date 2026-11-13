@@ -47,7 +47,7 @@ function canvasSize(node: Element): { width: number; height: number } {
   };
 }
 
-export default defineRule({
+export const canvasNoFallback = defineRule({
   id: 'canvas-no-fallback',
   name: 'Canvas without agent fallback',
   agentImpact: AGENT_IMPACT.MODERATE,

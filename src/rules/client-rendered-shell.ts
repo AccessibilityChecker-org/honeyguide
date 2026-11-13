@@ -22,7 +22,7 @@ function hasSpaMountPoint(doc: Document): boolean {
   return doc.querySelector('[data-reactroot], #__next, #__nuxt') !== null;
 }
 
-export default defineRule({
+export const clientRenderedShell = defineRule({
   id: 'client-rendered-shell',
   name: 'Client-rendered shell (invisible to non-JS agents)',
   agentImpact: AGENT_IMPACT.SERIOUS,

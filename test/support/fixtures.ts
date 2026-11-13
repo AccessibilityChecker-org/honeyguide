@@ -2,7 +2,7 @@
 
 import type { Routes } from './readiness.js';
 
-export const UCP_JSON = JSON.stringify({
+const UCP_JSON = JSON.stringify({
   ucp: { version: '2026-04-08' },
   services: {
     'dev.ucp.shopping': {
@@ -14,9 +14,9 @@ export const UCP_JSON = JSON.stringify({
   },
 });
 
-export const JWKS = JSON.stringify({ keys: [{ kty: 'OKP', crv: 'Ed25519', x: 'abc' }] });
+const JWKS = JSON.stringify({ keys: [{ kty: 'OKP', crv: 'Ed25519', x: 'abc' }] });
 
-export const ROBOTS_GOOD = [
+const ROBOTS_GOOD = [
   'User-agent: GPTBot',
   'Disallow:',
   'User-agent: PerplexityBot',
@@ -75,7 +75,7 @@ export const OPENAPI_GOOD = JSON.stringify({
   },
 });
 
-export const TRUST_PAGE = `<html><body><main><h1>About us</h1><p>${'We make durable hiking gear with honest materials. '.repeat(15)}</p></main></body></html>`;
+const TRUST_PAGE = `<html><body><main><h1>About us</h1><p>${'We make durable hiking gear with honest materials. '.repeat(15)}</p></main></body></html>`;
 
 const JSON_LD = JSON.stringify({
   '@context': 'https://schema.org',

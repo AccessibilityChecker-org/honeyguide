@@ -5,7 +5,7 @@
  * separate reviews: the tokenizer's raw-text scan, the engine's CSS-path
  * builder, a rule's per-node form walk, and the hidden-text test inside the
  * text walk. All four were on synchronous code, which is the part that matters:
- * `scan()` takes no deadline and no abort signal, and `HtmlDocument.parse` runs
+ * `scanDom()` takes no deadline and no abort signal, and `HtmlDocument.parse` runs
  * inside a check where a blocked event loop means the scan deadline cannot fire.
  *
  * So this asserts the cost of the SHAPES rather than of the functions, and any
@@ -18,7 +18,7 @@ import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
 import { HtmlDocument } from '../../src/html/document.js';
-import { scan } from '../../src/index.js';
+import { scanDom } from '../../src/index.js';
 import { stripJsCommentsAndStrings } from '../../src/readiness/emerging.js';
 
 /**
@@ -102,7 +102,7 @@ describe('property: the HTML parser stays cheap on hostile markup', () => {
   }
 });
 
-/** DOM shapes that made `scan()` super-linear, each at a size a real page reaches. */
+/** DOM shapes that made `scanDom()` super-linear, each at a size a real page reaches. */
 const PATHOLOGICAL_DOMS: readonly { readonly what: string; readonly body: string }[] = [
   {
     what: '700 sibling links (CSS-path nth-of-type)',
@@ -134,14 +134,14 @@ const PATHOLOGICAL_DOMS: readonly { readonly what: string; readonly body: string
   },
 ];
 
-describe('property: scan() stays cheap on hostile DOMs', () => {
+describe('property: scanDom() stays cheap on hostile DOMs', () => {
   for (const { what, body } of PATHOLOGICAL_DOMS) {
     it(what, () => {
       const dom = new JSDOM(`<!doctype html><html lang="en"><body>${body}</body></html>`);
       try {
         const doc = dom.window.document as unknown as Document;
         timed(what, () => {
-          scan(doc);
+          scanDom(doc);
         });
       } finally {
         dom.window.close();

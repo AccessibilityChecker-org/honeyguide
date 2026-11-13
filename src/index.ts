@@ -6,8 +6,8 @@
  * dom-accessibility-api, for accessible names -- and, optionally, an adapter
  * for teams already running axe-core.
  *
- *   import { scan } from 'honeyguide';
- *   const results = scan(document);      // synchronous, no network
+ *   import { scanDom } from 'honeyguide';
+ *   const results = scanDom(document);   // synchronous, no network
  *   console.log(results.honeyguide.worstAgentImpact, results.violations);
  *
  * The site-level readiness audit is a separate entry point, because unlike this
@@ -16,7 +16,7 @@
  */
 
 import { scan as engineScan } from './core/engine.js';
-import type { ScanOptions, ScanResults } from './core/engine.js';
+import type { DomScanOptions, ScanResults } from './core/engine.js';
 import { HONEYGUIDE_TAG } from './define-rule.js';
 import type { RuleMeta } from './define-rule.js';
 import { meta, metaById, rules } from './registry.js';
@@ -25,7 +25,7 @@ import { enrich } from './results.js';
 import { AGENT_IMPACT } from './severity.js';
 
 export { AGENT_IMPACT, HONEYGUIDE_TAG, enrich, meta, metaById, rules };
-export type { EnrichedResults, RuleMeta, ScanOptions, ScanResults };
+export type { EnrichedResults, RuleMeta, DomScanOptions, ScanResults };
 export type { AgentImpact, AxeImpact } from './severity.js';
 export type { NodeResult, RuleResult } from './core/engine.js';
 export type { Rule, RuleContext, RuleData, RuleVerdict } from './define-rule.js';
@@ -48,7 +48,7 @@ export {
  * @throws {InvalidArgumentError} when `root` is not a Document or Element, or
  *         `options` is malformed.
  */
-export function scan(root?: Document | Element, options?: ScanOptions): EnrichedResults {
+export function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults {
   return enrich(engineScan(root, options));
 }
 

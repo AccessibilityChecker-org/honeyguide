@@ -95,25 +95,3 @@ export const AWKWARD_CHARACTERS: readonly { readonly char: string; readonly why:
   { char: '﻿', why: 'byte order mark' },
   { char: ' ', why: 'non-breaking space: whitespace to some APIs, not others' },
 ];
-
-/**
- * The same text with an awkward character inserted at every interesting offset.
- *
- * Used to check that a parser's output is invariant apart from the inserted
- * character itself: an offset bug shows up as a shifted or truncated result.
- */
-export function withAwkwardCharacters(template: string, marker = '@'): string[] {
-  const positions = [...template.matchAll(new RegExp(marker, 'g'))].map(
-    (match) => match.index ?? 0,
-  );
-  const variants: string[] = [template.replaceAll(marker, '')];
-  for (const { char } of AWKWARD_CHARACTERS) {
-    variants.push(template.replaceAll(marker, char));
-    for (const position of positions) {
-      const once = template.split('');
-      for (const other of positions) once[other] = other === position ? char : '';
-      variants.push(once.join(''));
-    }
-  }
-  return variants;
-}

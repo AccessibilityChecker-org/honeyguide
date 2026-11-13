@@ -55,9 +55,8 @@ const DOCUMENTED_DEPENDENCIES = [
   'robots-parser',
   'undici',
 ];
-const declared = Object.keys(
-  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).dependencies ?? {},
-).sort();
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const declared = Object.keys(pkg.dependencies ?? {}).sort();
 if (JSON.stringify(declared) !== JSON.stringify(DOCUMENTED_DEPENDENCIES)) {
   console.error(
     `package.json dependencies (${declared.join(', ')}) differ from the documented list ` +
@@ -80,7 +79,13 @@ if (start === -1) {
 const [manifest] = JSON.parse(output.slice(start));
 const files = manifest.files.map((entry) => entry.path);
 
-const missing = REQUIRED.filter((name) => !files.includes(name));
+// A subpath whose target is not in the tarball installs and then fails on import.
+const exportTargets = Object.values(pkg.exports)
+  .flatMap((target) => (typeof target === 'string' ? [target] : Object.values(target)))
+  .map((target) => posix.normalize(target));
+const missing = [...new Set([...REQUIRED, ...exportTargets])].filter(
+  (name) => !files.includes(name),
+);
 const forbidden = files.filter((name) => FORBIDDEN.some((pattern) => pattern.test(name)));
 
 if (missing.length > 0) {

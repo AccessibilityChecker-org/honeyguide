@@ -62,7 +62,7 @@ const DEFAULT_TIMEOUT_MS = 12_000;
 /** Below this there is no point starting a request, so `--dom` is skipped. */
 const MIN_DOM_DEADLINE_MS = 500;
 
-interface OutputStream {
+export interface OutputStream {
   log(message: string): void;
   error(message: string): void;
 }
@@ -160,7 +160,7 @@ interface Renderer {
   readonly paint: (code: string, text: string) => string;
 }
 
-export interface DomSummary {
+interface DomSummary {
   readonly error?: string;
   readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
   readonly incomplete?: readonly { id: string; nodes: number }[];
@@ -404,7 +404,7 @@ async function transportFor(
  * `--deadline` or `--timeout`, so `--deadline=2000` was honoured for the audit
  * and ignored for the phase that then took ten seconds.
  */
-interface DomScanOptions {
+interface RunDomScanOptions {
   readonly site: string;
   readonly policy: UrlPolicy;
   readonly fetchImpl: FetchLike;
@@ -413,7 +413,7 @@ interface DomScanOptions {
   readonly timeoutMs: number;
 }
 
-async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
+async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
   const { site } = options;
   let JSDOM: typeof JsdomConstructor;
   try {
@@ -442,10 +442,10 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
       return { error: `DOM scan skipped: ${reason}` };
     }
 
-    const { scan } = await import('../index.js');
+    const { scanDom } = await import('../index.js');
     const dom = new JSDOM(response.body, { url: `${site}/` });
     try {
-      const results = scan(dom.window.document);
+      const results = scanDom(dom.window.document);
       return {
         violations: results.violations.map((finding) => ({
           id: finding.id,

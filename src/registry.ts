@@ -4,14 +4,14 @@
  */
 
 import type { Rule, RuleMeta } from './define-rule.js';
-import agentBlockingCaptcha from './rules/agent-blocking-captcha.js';
-import ambiguousControlName from './rules/ambiguous-control-name.js';
-import canvasNoFallback from './rules/canvas-no-fallback.js';
-import clientRenderedShell from './rules/client-rendered-shell.js';
-import disclosureMissingExpanded from './rules/disclosure-missing-expanded.js';
-import inputMissingAutocomplete from './rules/input-missing-autocomplete.js';
-import nonsemanticControl from './rules/nonsemantic-control.js';
-import pointerOnlyInteraction from './rules/pointer-only-interaction.js';
+import { agentBlockingCaptcha } from './rules/agent-blocking-captcha.js';
+import { ambiguousControlName } from './rules/ambiguous-control-name.js';
+import { canvasNoFallback } from './rules/canvas-no-fallback.js';
+import { clientRenderedShell } from './rules/client-rendered-shell.js';
+import { disclosureMissingExpanded } from './rules/disclosure-missing-expanded.js';
+import { inputMissingAutocomplete } from './rules/input-missing-autocomplete.js';
+import { nonsemanticControl } from './rules/nonsemantic-control.js';
+import { pointerOnlyInteraction } from './rules/pointer-only-interaction.js';
 
 /** All rules, in a stable, documented order. */
 export const rules: readonly Rule[] = [

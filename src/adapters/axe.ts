@@ -18,7 +18,7 @@
  */
 
 import { InvalidArgumentError } from '../errors.js';
-import type { Rule, RuleContext, RuleOptions, RuleVerdict } from '../define-rule.js';
+import type { Rule, RuleContext, RuleVerdict } from '../define-rule.js';
 import { HONEYGUIDE_TAG } from '../define-rule.js';
 import { rules } from '../registry.js';
 import type { EnrichedResults } from '../results.js';
@@ -40,8 +40,7 @@ export interface AxeCheckMessages {
 /** An axe check: the function that decides a single node's verdict. */
 export interface AxeCheck {
   readonly id: string;
-  readonly evaluate: (this: RuleContext, node: Element, options: RuleOptions) => RuleVerdict;
-  readonly options: RuleOptions;
+  readonly evaluate: (this: RuleContext, node: Element) => RuleVerdict;
   readonly metadata: {
     readonly impact: AxeImpact;
     readonly messages: AxeCheckMessages;
@@ -53,7 +52,6 @@ export interface AxeRule {
   readonly id: string;
   readonly selector: string;
   readonly matches: ((node: Element) => boolean) | undefined;
-  readonly enabled: boolean;
   readonly tags: readonly string[];
   readonly metadata: {
     readonly description: string;
@@ -138,7 +136,6 @@ function toAxeCheck(rule: Rule): AxeCheck {
   return {
     id: `${rule.id}-check`,
     evaluate: rule.evaluate,
-    options: { ...rule.options },
     metadata: { impact: rule.axeImpact, messages: { ...rule.messages } },
   };
 }
@@ -148,7 +145,6 @@ function toAxeRule(rule: Rule, checkId: string): AxeRule {
     id: rule.id,
     selector: rule.selector,
     matches: rule.matches ?? undefined,
-    enabled: rule.enabled,
     tags: [...rule.tags],
     metadata: { description: rule.description, help: rule.help, helpUrl: rule.helpUrl },
     all: [],

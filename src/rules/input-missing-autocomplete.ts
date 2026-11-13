@@ -341,7 +341,7 @@ function isIdentityField(field: Element, labels: LabelIndex): boolean {
   return matchingHint(field, labels) !== undefined;
 }
 
-export default defineRule({
+export const inputMissingAutocomplete = defineRule({
   id: 'input-missing-autocomplete',
   name: 'Checkout input missing autocomplete',
   agentImpact: AGENT_IMPACT.SERIOUS,

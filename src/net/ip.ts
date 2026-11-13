@@ -29,9 +29,6 @@ export type AddressClass =
   | 'reserved'
   | 'documentation';
 
-/** Every class except `public` is refused by the default policy. */
-export const PUBLIC_ADDRESS: AddressClass = 'public';
-
 export interface ParsedAddress {
   readonly version: 4 | 6;
   /** Network byte order: 4 bytes for IPv4, 16 for IPv6. */
@@ -39,7 +36,7 @@ export interface ParsedAddress {
 }
 
 /** Parse a canonical IPv4 dotted quad. Returns `null` for anything else. */
-export function parseIpv4(text: string): ParsedAddress | null {
+function parseIpv4(text: string): ParsedAddress | null {
   const parts = text.split('.');
   if (parts.length !== 4) return null;
   const bytes: number[] = [];
@@ -128,13 +125,8 @@ function groupsToBytes(groups: readonly string[]): number[] | null {
 }
 
 /** Parse either family. Returns `null` when `text` is a domain name. */
-export function parseAddress(text: string): ParsedAddress | null {
+function parseAddress(text: string): ParsedAddress | null {
   return parseIpv4(text) ?? parseIpv6(text);
-}
-
-/** True when the hostname is an IP literal rather than a domain name. */
-export function isIpLiteral(hostname: string): boolean {
-  return parseAddress(hostname) !== null;
 }
 
 /**
@@ -274,7 +266,7 @@ function classifyIpv6(bytes: readonly number[]): AddressClass {
 }
 
 /** Classify a parsed address. */
-export function classifyAddress(address: ParsedAddress): AddressClass {
+function classifyAddress(address: ParsedAddress): AddressClass {
   return address.version === 4 ? classifyIpv4(address.bytes) : classifyIpv6(address.bytes);
 }
 
@@ -285,18 +277,6 @@ export function classifyAddress(address: ParsedAddress): AddressClass {
 export function classifyAddressText(text: string): AddressClass | null {
   const parsed = parseAddress(text);
   return parsed === null ? null : classifyAddress(parsed);
-}
-
-/** Render a parsed address back to canonical text, for evidence and log lines. */
-export function formatAddress(address: ParsedAddress): string {
-  if (address.version === 4) return address.bytes.join('.');
-  const groups: string[] = [];
-  for (let index = 0; index < 16; index += 2) {
-    const high = address.bytes[index] ?? 0;
-    const low = address.bytes[index + 1] ?? 0;
-    groups.push(((high << 8) | low).toString(16));
-  }
-  return groups.join(':');
 }
 
 /** `[::1]` as written in a URL is `::1` as an address. */

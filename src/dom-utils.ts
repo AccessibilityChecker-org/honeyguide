@@ -18,7 +18,7 @@ import { computeAccessibleName, isSubtreeInaccessible } from 'dom-accessibility-
 
 import { INLINE_HIDDEN, NEVER_HIDDEN_ROOTS } from './markup-hidden.js';
 
-export const NATIVE_INTERACTIVE: ReadonlySet<string> = new Set([
+const NATIVE_INTERACTIVE: ReadonlySet<string> = new Set([
   'a',
   'button',
   'input',
@@ -29,7 +29,7 @@ export const NATIVE_INTERACTIVE: ReadonlySet<string> = new Set([
   'label',
 ]);
 
-export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
+const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
   'button',
   'link',
   'checkbox',
@@ -58,7 +58,7 @@ export function attribute(node: Element, name: string): string {
   return node.getAttribute(name) ?? '';
 }
 
-export function isNativelyInteractive(node: Element): boolean {
+function isNativelyInteractive(node: Element): boolean {
   const name = tagName(node);
   if (name === 'a') return node.hasAttribute('href');
   if (name === 'input') return (attribute(node, 'type') || 'text').toLowerCase() !== 'hidden';
@@ -69,7 +69,7 @@ export function explicitRole(node: Element): string {
   return attribute(node, 'role').trim().toLowerCase();
 }
 
-export function hasInteractiveRole(node: Element): boolean {
+function hasInteractiveRole(node: Element): boolean {
   return INTERACTIVE_ROLES.has(explicitRole(node));
 }
 

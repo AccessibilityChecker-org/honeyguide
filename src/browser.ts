@@ -10,14 +10,14 @@
  * With a real script the whole integration is two lines:
  *
  *   await page.addScriptTag({ path: require.resolve('honeyguide/browser-bundle') });
- *   const results = await page.evaluate(() => window.Honeyguide.scan(document));
+ *   const results = await page.evaluate(() => window.Honeyguide.scanDom(document));
  *
  * The same bundle is what a service should inject; there is no separate
  * per-rule wiring to repeat on the other side.
  */
 
 import { scan as engineScan } from './core/engine.js';
-import type { ScanOptions } from './core/engine.js';
+import type { DomScanOptions } from './core/engine.js';
 import { HONEYGUIDE_TAG } from './define-rule.js';
 import type { RuleMeta } from './define-rule.js';
 import { meta, metaById, rules } from './registry.js';
@@ -76,12 +76,12 @@ function flatten(findings: EnrichedResults['violations']): SerializableFinding[]
 /**
  * Scan the page and return only values that survive structured cloning.
  *
- * Use this from `page.evaluate`; use `scan` when you are already running inside
+ * Use this from `page.evaluate`; use `scanDom` when you are already running inside
  * the page and want the full result object.
  */
 export function scanSerializable(
   root?: Document | Element,
-  options?: ScanOptions,
+  options?: DomScanOptions,
 ): SerializableResults {
   const results = enrich(engineScan(root ?? document, options));
   return {
@@ -94,8 +94,8 @@ export function scanSerializable(
   };
 }
 
-/** Scan a Document or Element. Identical to the Node entry point's `scan`. */
-export function scan(root?: Document | Element, options?: ScanOptions): EnrichedResults {
+/** Scan a Document or Element. Identical to the Node entry point's `scanDom`. */
+export function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults {
   return enrich(engineScan(root ?? document, options));
 }
 
@@ -114,6 +114,6 @@ export function configureAxe(axe: { configure(payload: AxeConfigurePayload): voi
 }
 
 export { AGENT_IMPACT, HONEYGUIDE_TAG, meta, metaById, rules, toAxePayload };
-export type { AgentImpact, AxeConfigurePayload, EnrichedResults, RuleMeta, ScanOptions };
+export type { AgentImpact, AxeConfigurePayload, EnrichedResults, RuleMeta, DomScanOptions };
 
 export { VERSION } from './version.js';

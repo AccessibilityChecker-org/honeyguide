@@ -42,24 +42,12 @@
       "types": "./dist/readiness/index.d.ts",
       "default": "./dist/readiness/index.js"
     },
-    "./guidance": {
-      "types": "./dist/readiness/guidance.d.ts",
-      "default": "./dist/readiness/guidance.js"
-    },
-    "./html": {
-      "types": "./dist/html/document.d.ts",
-      "default": "./dist/html/document.js"
-    },
     "./package.json": "./package.json",
     "./browser": {
       "types": "./dist/browser.d.ts",
       "default": "./dist/browser.js"
     },
-    "./browser-bundle": "./dist/browser/honeyguide.js",
-    "./net": {
-      "types": "./dist/net/pinned-fetch.d.ts",
-      "default": "./dist/net/pinned-fetch.js"
-    }
+    "./browser-bundle": "./dist/browser/honeyguide.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

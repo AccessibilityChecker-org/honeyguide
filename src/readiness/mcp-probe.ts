@@ -30,13 +30,7 @@ import { storefrontMcp } from './support.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { originOf } from '../net/http-client.js';
 import { asRecord, asString, isRecord, parseJsonValue } from '../validate.js';
-import type {
-  CheckStatus,
-  McpQualityCheck,
-  McpReport,
-  ResolvedReadinessOptions,
-  ScanContext,
-} from './types.js';
+import type { CheckStatus, McpQualityCheck, McpReport, ScanContext } from './types.js';
 
 const GENERIC_TOOL_NAMES: ReadonlySet<string> = new Set([
   'run',
@@ -400,7 +394,7 @@ async function gradeSession(context: ScanContext, session: Session): Promise<Mcp
 }
 
 /** One graded outcome. An object rather than five positional arguments. */
-export interface QualityFinding {
+interface QualityFinding {
   readonly id: string;
   readonly name: string;
   readonly status: CheckStatus;
@@ -854,5 +848,3 @@ async function notifyInitialized(http: HttpClient, session: Session): Promise<bo
   // 202 and 204 are the usual answers; anything below 400 means it was taken.
   return response.status > 0 && response.status < 400;
 }
-
-export type { ResolvedReadinessOptions };

@@ -287,12 +287,9 @@ describe('property: evidence strings are readable and honest', () => {
   });
 
   it('never grades a user-agent probe that was not sent', async () => {
-    // `recordReadsOn` guards `resources` and the fixed pages; `uaProbes` was
-    // left out, and its refusals happen during `buildContext`, before
-    // `runOneCheck` can compare its counter. So a spent request budget made
-    // the heaviest core check -- weight 7, one clause of the readable floor --
-    // report "all AI agent user-agents blocked", with a remediation blaming
-    // the operator's WAF for the scanner's own frugality.
+    // The scanner refuses the user-agent probes when the request budget is
+    // spent. A probe that was never sent says nothing about the site, so the
+    // check must not report the user agents as blocked.
     const home = `<html lang="en"><head><title>S</title>
       <meta name="description" content="d"></head><body><main><h1>S</h1>
       <p>${'Copy. '.repeat(40)}</p></main></body></html>`;
@@ -358,11 +355,9 @@ describe('property: evidence strings are readable and honest', () => {
   });
 
   it('credits no well-known document whose response was not 2xx', async () => {
-    // `isJsonResponse` and `looksLikeOpenApi` tested `.ok`; `parseJsonBody`,
-    // which every well-known JSON check routes through, did not. A framework
-    // answering unknown paths with `{"name":"NotFoundError",...}` earned
-    // `pass` verdicts asserting its MCP manifest and agent card exist --
-    // `name` is in three of the required-field lists.
+    // Some frameworks answer an unknown path with a JSON error body, such as
+    // `{"name":"NotFoundError",...}`. `name` is a required field in three
+    // documents, so only the 2xx test in `parseJsonBody` stops a false pass.
     const home = `<html lang="en"><head><title>S</title>
       <meta name="description" content="d"></head><body><main><h1>S</h1>
       <p>${'Copy. '.repeat(40)}</p></main></body></html>`;

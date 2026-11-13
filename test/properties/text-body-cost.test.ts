@@ -22,7 +22,6 @@ import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import {
   hasApiSurface,
   isChallengePage,
-  isRootDisallowed,
   looksLikeText,
   parseRobots,
 } from '../../src/readiness/support.js';
@@ -117,7 +116,7 @@ const READERS: readonly { readonly what: string; readonly read: (body: string) =
   { what: 'parseRobots', read: (body) => parseRobots(body, 'https://sweep.example') },
   {
     what: 'isRootDisallowed',
-    read: (body) => isRootDisallowed(parseRobots(body, 'https://sweep.example'), 'GPTBot'),
+    read: (body) => parseRobots(body, 'https://sweep.example').isRootDisallowed('GPTBot'),
   },
   { what: 'isChallengePage', read: (body) => isChallengePage(body) },
   { what: 'looksLikeText', read: (body) => looksLikeText(textResponse(body)) },

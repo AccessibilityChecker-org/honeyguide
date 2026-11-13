@@ -482,7 +482,7 @@ function validateOptions(input: unknown): ValidatedOptions {
 }
 
 /** Normalise a bare domain or a URL into an origin. */
-export function normalizeSite(site: unknown): string {
+export function normaliseSite(site: unknown): string {
   assertNonEmptyString(site, 'checkReadiness(site)');
   const trimmed = site.trim();
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
@@ -511,7 +511,7 @@ export async function checkReadiness(
   options?: ReadinessOptions,
 ): Promise<ReadinessReport> {
   const validated = validateOptions(options);
-  const origin = normalizeSite(site);
+  const origin = normaliseSite(site);
   return withTransport(validated, async (http) => {
     const originContext = await originPhase(http, origin, validated.resolved);
     return pageReport(http, {
@@ -537,7 +537,7 @@ export async function checkReadiness(
  */
 export async function scanOrigin(site: string, options?: ReadinessOptions): Promise<OriginScan> {
   const validated = validateOptions(options);
-  const origin = normalizeSite(site);
+  const origin = normaliseSite(site);
   return withTransport(validated, async (http) => {
     const context = await originPhase(http, origin, validated.resolved);
     assertReachable(context);

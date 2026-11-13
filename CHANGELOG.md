@@ -40,6 +40,19 @@ carries its own format version, and any calibration change is listed here.
   can allow a crawler only from the IP addresses of its provider, so the evidence says
   that the probe does not come from those addresses.
 
+- Breaking: the package has the subpaths `.`, `./readiness`, `./rules`, `./axe`,
+  `./browser` and `./browser-bundle`. The subpaths `honeyguide/guidance`,
+  `honeyguide/html` and `honeyguide/net` are removed. `honeyguide/readiness` exports
+  `GUIDANCE`. The HTML parser and the pinned transport are internal code.
+- Breaking: `scan` is now `scanDom` in `honeyguide`, in `honeyguide/browser` and on
+  `window.Honeyguide`. The `ScanOptions` type is now `DomScanOptions`. The error messages
+  and the `details.path` of the function use the new name.
+- Breaking: `normalizeSite` in `honeyguide/readiness` is now `normaliseSite`.
+- Breaking: the `Rule` type has no `enabled` field and no `options` field, and `evaluate`
+  takes only the node. No rule used them. `toAxePayload()` (`honeyguide/axe`,
+  `honeyguide/browser`) sends no `enabled` on a rule and no `options` on a check. The axe
+  results are the same, because axe-core uses its defaults. The error for an empty `rules`
+  list is now `scanDom(options).rules matched no rule.`
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

@@ -55,7 +55,7 @@ const CONTEXT_DEPENDENT_NAMES: ReadonlySet<string> = new Set([
   'see more',
 ]);
 
-export default defineRule({
+export const ambiguousControlName = defineRule({
   id: 'ambiguous-control-name',
   name: 'Ambiguous control name',
   agentImpact: AGENT_IMPACT.SERIOUS,

@@ -86,11 +86,6 @@ export class ScanBudget {
     return Math.max(0, this.maxTotalBytes - this.bytesRead - this.bytesReserved);
   }
 
-  /** Bytes actually read so far, excluding outstanding reservations. */
-  get bytesConsumed(): number {
-    return this.bytesRead;
-  }
-
   get requestsRemaining(): number {
     return Math.max(0, this.maxRequests - this.requestsMade);
   }
@@ -130,16 +125,6 @@ export class ScanBudget {
       return `the ${this.maxTotalBytes}-byte response budget was spent`;
     }
     return null;
-  }
-
-  /** Throw if the scan may not continue. */
-  assertAlive(): void {
-    if (this.aborted) throw new AbortedError();
-    if (this.remainingMs === 0) {
-      throw new DeadlineExceededError(`scan deadline of ${this.deadlineMs}ms exceeded`, {
-        details: { deadlineMs: this.deadlineMs, elapsedMs: this.elapsedMs },
-      });
-    }
   }
 
   /**

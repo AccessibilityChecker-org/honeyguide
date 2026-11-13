@@ -49,7 +49,7 @@ function containsControl(node: Element): boolean {
   return node.querySelector(NESTED_CONTROL) !== null;
 }
 
-export default defineRule({
+export const nonsemanticControl = defineRule({
   id: 'nonsemantic-control',
   name: 'Non-semantic control',
   agentImpact: AGENT_IMPACT.BLOCKER,

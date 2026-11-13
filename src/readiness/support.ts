@@ -67,20 +67,9 @@ export function parseRobots(body: string, origin = 'https://robots.invalid'): Ro
   };
 }
 
-/** Is `bot` disallowed from the site root? Kept as a function for its callers. */
-export function isRootDisallowed(policy: RobotsPolicy, bot: string): boolean {
-  return policy.isRootDisallowed(bot);
-}
-
 // ---------------------------------------------------------------------------
 // Response shape helpers
 // ---------------------------------------------------------------------------
-
-/** A successful response whose body parses as JSON. */
-export function isJsonResponse(response: HttpResponse | undefined): boolean {
-  if (response?.ok !== true) return false;
-  return parseJsonBody(response) !== undefined;
-}
 
 /**
  * A successful JSON response that actually says something.
@@ -113,13 +102,12 @@ export function hasMeaningfulValue(value: unknown): boolean {
 }
 
 /** A response's body parsed as JSON, or `undefined`. Never throws. */
-export function parseJsonBody(response: HttpResponse | undefined): unknown {
-  // A 404 with a JSON body is not a published document. `isJsonResponse` and
-  // `looksLikeOpenApi` both tested `.ok`; this did not, and every well-known
-  // JSON check routes through here — so a framework answering unknown paths
-  // with `{"name":"NotFoundError",...}` earned `pass` verdicts asserting that
-  // its MCP manifest, agent card and agents.json all exist. The `name` field
-  // is in three of the required-field lists.
+function parseJsonBody(response: HttpResponse | undefined): unknown {
+  // A 404 with a JSON body is not a published document. Every well-known JSON
+  // check reads through here, so without the `.ok` test a framework that
+  // answers unknown paths with `{"name":"NotFoundError",...}` passes the MCP
+  // manifest, agent card and agents.json checks: `name` is in three of the
+  // required-field lists.
   if (response === undefined || !response.ok || response.body === '') return undefined;
   if (!/^\s*[[{]/.test(response.body)) return undefined;
   try {
@@ -218,15 +206,6 @@ export function describeStatus(response: HttpResponse): string {
   return failure.kind === 'timeout' ? 'no response: timed out' : `no response: ${failure.kind}`;
 }
 
-/** The first response that succeeded, else the first one given. */
-export function firstOk(...responses: readonly HttpResponse[]): HttpResponse {
-  const found = responses.find((response) => response.ok);
-  const fallback = responses[0];
-  if (found !== undefined) return found;
-  if (fallback === undefined) throw new Error('firstOk requires at least one response');
-  return fallback;
-}
-
 // ---------------------------------------------------------------------------
 // JSON-LD
 // ---------------------------------------------------------------------------
@@ -242,8 +221,8 @@ const ORGANIZATION_TYPE = /^(?:Organization|OnlineStore|Corporation|LocalBusines
  * structured data is a handful of levels deep; anything past the cap is not
  * markup an agent would read either.
  */
-export const MAX_JSON_LD_DEPTH = 64;
-export const MAX_JSON_LD_NODES = 20_000;
+const MAX_JSON_LD_DEPTH = 64;
+const MAX_JSON_LD_NODES = 20_000;
 
 interface JsonWalkFrame {
   readonly value: unknown;
@@ -286,7 +265,7 @@ function* walkJson(root: unknown): Generator<Readonly<Record<string, unknown>>> 
 }
 
 /** Every `@type` named anywhere in the graph. */
-export function collectTypes(node: unknown, into: Set<string>): void {
+function collectTypes(node: unknown, into: Set<string>): void {
   for (const record of walkJson(node)) {
     const declared = record['@type'];
     for (const type of Array.isArray(declared) ? declared : [declared]) {
@@ -296,10 +275,7 @@ export function collectTypes(node: unknown, into: Set<string>): void {
 }
 
 /** The first node in the graph whose `@type` matches. */
-export function findNodeOfType(
-  node: unknown,
-  pattern: RegExp,
-): Readonly<Record<string, unknown>> | null {
+function findNodeOfType(node: unknown, pattern: RegExp): Readonly<Record<string, unknown>> | null {
   for (const record of walkJson(node)) {
     const declared = record['@type'];
     const types = Array.isArray(declared) ? declared : [declared];
@@ -551,7 +527,7 @@ export function scopesFromDiscovery(response: HttpResponse | undefined): string[
  * page anyone asks about. Two thousand characters is enough to distinguish
  * real pages and cheap to compare.
  */
-export function normalisedText(response: HttpResponse): string {
+function normalisedText(response: HttpResponse): string {
   return HtmlDocument.parse(response.body).mainText.slice(0, 2000);
 }
 

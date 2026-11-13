@@ -6,7 +6,7 @@
  *   node examples/scan-html.js
  */
 import { JSDOM } from 'jsdom';
-import { scan } from '../dist/index.js';
+import { scanDom } from '../dist/index.js';
 
 const html = `
   <header>
@@ -22,7 +22,7 @@ const html = `
 const dom = new JSDOM(`<!doctype html><html><body>${html}</body></html>`);
 
 // Honeyguide's core is standalone and synchronous: just hand it the document.
-const results = scan(dom.window.document);
+const results = scanDom(dom.window.document);
 
 console.log(
   `Honeyguide found ${results.honeyguide.violationCount} violation(s), worst impact: ${results.honeyguide.worstAgentImpact}\n`,
