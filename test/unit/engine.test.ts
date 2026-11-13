@@ -70,7 +70,7 @@ describe('scan input validation', () => {
       () => scanDom('<div>not a document</div>' as unknown as Document),
       (error: unknown) =>
         error instanceof InvalidArgumentError &&
-        error.message.includes('must be a Document or Element'),
+        error.message.includes('scanDom(root) must be a Document or Element'),
     );
   });
 
@@ -78,6 +78,18 @@ describe('scan input validation', () => {
     for (const value of [42, [], true, Symbol('x')]) {
       assert.throws(() => scanDom(value as unknown as Document), InvalidArgumentError);
     }
+  });
+
+  it('names `scanDom` in each error about the root', () => {
+    assert.throws(
+      () => scanDom(),
+      /^InvalidArgumentError: scanDom\(\) found no global document\. .*scanDom\(new JSDOM\(html\)/,
+    );
+    const detached = { nodeType: 1, ownerDocument: null, querySelectorAll: () => [] };
+    assert.throws(
+      () => scanDom(detached as unknown as Element),
+      /scanDom\(root\) received an Element that is not attached/,
+    );
   });
 
   it('rejects a malformed options object', () => {
@@ -93,8 +105,8 @@ describe('scan input validation', () => {
         /scanDom\(options\)\.rules must be an array of strings/,
       );
       assert.throws(
-        () => scanDom(document, { rules: ['no-such-rule'] }),
-        /names unknown rule\(s\): honeyguide-no-such-rule/,
+        () => scanDom(document, { rules: ['no-such-rule', 'nor-this'] }),
+        /scanDom\(options\)\.rules names unknown rule\(s\): honeyguide-no-such-rule, honeyguide-nor-this\./,
       );
     } finally {
       dom.window.close();
@@ -106,7 +118,7 @@ describe('scan input validation', () => {
     try {
       assert.throws(
         () => scanDom(dom.window.document as unknown as Document, { rulez: ['x'] } as never),
-        /unknown option\(s\): rulez/,
+        /scanDom\(options\) has unknown option\(s\): rulez/,
       );
     } finally {
       dom.window.close();
