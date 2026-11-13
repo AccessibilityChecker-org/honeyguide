@@ -56,8 +56,7 @@ npm run lint:fix  # fix what the linter can fix
 npm run format    # apply oxfmt
 ```
 
-The package supports Node 18.18 and later. The test runner, Vitest, needs Node 22.12 or later.
-Use Node 22.12 or later to run `npm test`, `npm run format` and `npm run check`.
+The package supports Node 22.12 and later. Use Node 22.12 or later for development.
 
 Tests are TypeScript and run against the real sources, so they exercise what ships.
 

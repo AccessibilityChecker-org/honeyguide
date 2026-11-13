@@ -22,6 +22,9 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- Breaking: Honeyguide now needs Node 22.12 or later. Node 18 and 20 are past their end
+  of life, and the test runner needs Node 22.12. CI now runs the tests on Node 22, the
+  lowest supported major version. On Node 18 or 20, stay on 1.0.0.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

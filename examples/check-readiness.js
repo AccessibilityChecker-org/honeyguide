@@ -2,7 +2,7 @@
 /**
  * Check a site's agent readiness: scored 0–100 across essential / recommended / bonus
  * buckets (crawler access, server-rendered content, llms.txt, JSON-LD, MCP/A2A/OpenAPI,
- * transport trust). Passive GETs only unless you pass --probe. Needs Node 18+.
+ * transport trust). Passive GETs only unless you pass --probe. Needs Node 22.12+.
  *
  * This is the library-API version of what the CLI does; prefer `npx honeyguide <url>`.
  *

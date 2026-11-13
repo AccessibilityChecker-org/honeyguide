@@ -32,9 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      # Vitest 5 runs on Node 22.12 and later, so the tests run on Node 22
-      # and 24. The `engines` field still allows Node 18.18, and no job runs
-      # the tests on Node 18 or 20.
+      # Node 22 is the lowest major version that the `engines` field allows.
       matrix:
         node-version: [22, 24]
     steps:
