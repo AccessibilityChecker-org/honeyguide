@@ -549,18 +549,12 @@ export function normalisedText(response: HttpResponse): string {
  * site was credited with "/pricing page with real content" and "/cart renders
  * server-side" in the same report that flagged its soft 404 and refused to
  * credit its about page — three answers to one question.
- *
- * The comparison uses the origin homepage, because `home` is the scanned page
- * on a page scan.
  */
-export function isCatchAllPage(
-  fallbacks: Pick<ScanContext, 'originHome' | 'notFound'>,
-  response: HttpResponse,
-): boolean {
+export function isCatchAllPage(context: ScanContext, response: HttpResponse): boolean {
   if (!response.ok) return false;
   const body = normalisedText(response);
-  if (fallbacks.notFound.ok && body === normalisedText(fallbacks.notFound)) return true;
-  return body === normalisedText(fallbacks.originHome);
+  if (context.notFound.ok && body === normalisedText(context.notFound)) return true;
+  return body === normalisedText(context.originHome);
 }
 
 /**

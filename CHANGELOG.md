@@ -44,9 +44,9 @@ carries its own format version, and any calibration change is listed here.
   The scan requests a linked page once when the interior sample also picks it. A page
   scan no longer credits a copy of the homepage as a trust page.
 
-- `pricing-discoverable` and `cart-reachable` compare `/pricing` and `/cart` with the
-  origin homepage on a page scan, not with the scanned page. A page scan credited a copy
-  of the homepage at these paths, and a homepage scan of the same site did not.
+- On a page scan, `pricing-discoverable` and `cart-reachable` compare `/pricing` and
+  `/cart` with the origin homepage, not with the scanned page. A page scan credited a
+  copy of the homepage at these paths. A homepage scan of the same site did not.
 
 ## 1.0.0
 

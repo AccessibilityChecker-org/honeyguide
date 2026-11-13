@@ -29,13 +29,7 @@ import {
   type TrustPageKind,
   type UaProbe,
 } from './types.js';
-import {
-  TRUST_PAGE_MIN_CHARS,
-  isCatchAllPage,
-  normalisedText,
-  parseOpenApi,
-  summarizeJsonLd,
-} from './support.js';
+import { TRUST_PAGE_MIN_CHARS, normalisedText, parseOpenApi, summarizeJsonLd } from './support.js';
 
 /**
  * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
@@ -302,7 +296,7 @@ export async function buildOriginContext(
   };
   const [resources, { fixedPages, trustPagesVerified }, uaProbes, sampled] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
-    fetchFixedPages(http, origin, caps, { home, getPage, homeLinks }),
+    fetchFixedPages(http, origin, caps, { getPage, homeLinks }),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
       : Promise.resolve(null),
@@ -581,11 +575,7 @@ async function fetchFixedPages(
   http: HttpClient,
   origin: string,
   caps: Readonly<Record<DocumentKind, number>>,
-  {
-    home,
-    getPage,
-    homeLinks,
-  }: { readonly home: HttpResponse; readonly getPage: PageGetter; readonly homeLinks: HomeLinks },
+  { getPage, homeLinks }: { readonly getPage: PageGetter; readonly homeLinks: HomeLinks },
 ): Promise<{ readonly fixedPages: FixedPages; readonly trustPagesVerified: TrustVerdicts }> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
   const trustPage = (kind: TrustPageKind): Promise<TrustLookup> =>
@@ -600,9 +590,10 @@ async function fetchFixedPages(
     trustPage('privacy'),
   ]);
 
-  const fallbacks = { originHome: home, notFound };
+  // A page that matches the soft-404 page is the site's fallback for any path.
+  const notFoundText = notFound.ok ? normalisedText(notFound) : null;
   const verified = (lookup: TrustLookup): boolean =>
-    lookup.real && !isCatchAllPage(fallbacks, lookup.response);
+    lookup.real && normalisedText(lookup.response) !== notFoundText;
   return {
     fixedPages: {
       robots,

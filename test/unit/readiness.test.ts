@@ -572,8 +572,6 @@ describe('readiness: a catch-all page is not the page asked for', () => {
 });
 
 describe('readiness: a copy of the homepage on a scan of another page', () => {
-  // On a page scan, the scanned page is not the homepage. A copy of the
-  // homepage at /pricing or /cart must still count as the catch-all page.
   const html = { 'content-type': 'text/html' };
   const page = (title: string, text: string): Route => ({
     headers: html,
