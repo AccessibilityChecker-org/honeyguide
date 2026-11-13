@@ -544,10 +544,8 @@ export function normalisedText(response: HttpResponse): string {
 const parsedPages = new WeakMap<HttpResponse, HtmlDocument>();
 
 /**
- * The parsed body of a response, parsed on the first call only.
- *
- * Several checks read the same page, and a body can be megabytes. The key is
- * the response, so a parsed page lives as long as the scan keeps its response.
+ * The parsed body of a response, parsed on the first call only. Several checks
+ * read the same page, and a body can be megabytes.
  */
 export function pageDocument(response: HttpResponse): HtmlDocument {
   let document = parsedPages.get(response);

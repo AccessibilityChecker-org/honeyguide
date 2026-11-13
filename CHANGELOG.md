@@ -37,9 +37,9 @@ carries its own format version, and any calibration change is listed here.
   response for the scanned page, which is the origin homepage only on a homepage scan.
   `ScanContext.originHome` holds the origin homepage. Code that reads `context.home` must
   read `context.page`, or `context.originHome` when it needs the homepage.
-- A scan parses each page body once. Before, the catch-all rule, the trust-page lookup and
-  the commerce checks each parsed the same homepage, soft-404 page, `/pricing` and `/cart`
-  again. The report does not change.
+- A scan parses each page body once. Before, each rule that read the homepage, the
+  soft-404 page, a trust page, `/pricing` or `/cart` parsed that body again. The report
+  does not change.
 
 ### Fixed
 
