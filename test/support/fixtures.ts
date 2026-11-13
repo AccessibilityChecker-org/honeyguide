@@ -75,55 +75,6 @@ export const OPENAPI_GOOD = JSON.stringify({
   },
 });
 
-/** `OPENAPI_GOOD` as a person writes it in YAML. */
-export const OPENAPI_GOOD_YAML = `openapi: 3.1.0
-info:
-  title: Store API
-  version: 1.0.0
-paths:
-  /products:
-    get:
-      operationId: listProducts
-      description: List products in the catalog with paging.
-      responses:
-        '200':
-          description: The product page
-        '400':
-          description: bad request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-    post:
-      operationId: createOrder
-      description: Create an order from a cart payload.
-      responses:
-        '201':
-          description: The created order
-        '422':
-          description: validation error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-components:
-  schemas:
-    Error:
-      type: object
-      properties:
-        code:
-          type: string
-  securitySchemes:
-    oauth:
-      type: oauth2
-      flows:
-        clientCredentials:
-          tokenUrl: https://store.example/oauth/token
-          scopes:
-            orders:write: Create orders
-            catalog:read: Read catalog
-`;
-
 export const TRUST_PAGE = `<html><body><main><h1>About us</h1><p>${'We make durable hiking gear with honest materials. '.repeat(15)}</p></main></body></html>`;
 
 const JSON_LD = JSON.stringify({

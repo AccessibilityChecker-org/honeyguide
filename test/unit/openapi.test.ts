@@ -450,8 +450,8 @@ describe('a YAML document', () => {
     }
   });
 
-  it('is read at a JSON path', async () => {
-    for (const path of ['/openapi.json', '/.well-known/openapi.json']) {
+  it('is read at each OpenAPI path', async () => {
+    for (const path of ['/openapi.json', '/.well-known/openapi.json', '/openapi.yaml']) {
       const report = await scanRoutes('https://api.example', {
         '/': HOME,
         [path]: { headers: { 'content-type': 'application/yaml' }, chunks: [YAML_30] },
