@@ -7,7 +7,7 @@
       "symbol-use",
       "api-surface"
     ],
-    "project_config_hash": "sha256:1760d1977e363522a47055a572796f01dca83b894c006199c2015c00dc276347",
+    "project_config_hash": "sha256:1a2762290feec5dc3be6385a0ad358163fd410a8c769b24b763b60d3087121aa",
     "backend_family": "typescript-go",
     "completeness": "partial",
     "node_modules": "present"

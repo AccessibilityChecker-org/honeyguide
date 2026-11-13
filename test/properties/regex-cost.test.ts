@@ -16,8 +16,7 @@
 
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import { describe, it } from 'vitest';
 import ts from 'typescript';
 
@@ -154,7 +153,7 @@ function stress(regex: RegExp, filler: string): number {
   return Number(process.hrtime.bigint() - started) / 1e6;
 }
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = join(import.meta.dirname, '..', '..');
 const patterns = collectPatterns(repoRoot);
 
 describe('property: no regular expression in src/ backtracks catastrophically', () => {

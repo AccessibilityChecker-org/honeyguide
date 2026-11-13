@@ -15,6 +15,9 @@ A few seconds later you get a scored report. This is a real scan of github.com:
 Every check comes with evidence (what was actually observed) and a fix you can paste into
 a ticket.
 
+Honeyguide needs Node 24 or later. CI tests it on Node 24 and Node 26. The browser bundle
+(`dist/browser/honeyguide.js`) does not need Node.
+
 ---
 
 ## Why
