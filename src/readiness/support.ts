@@ -563,7 +563,9 @@ export function normalisedText(response: HttpResponse): string {
 export function isCatchAllPage(context: ScanContext, response: HttpResponse): boolean {
   if (!response.ok) return false;
   const body = normalisedText(response);
-  if (context.notFound.ok && body === normalisedText(context.notFound)) return true;
+  for (const missing of [context.notFound, context.typedNotFound]) {
+    if (missing.ok && body === normalisedText(missing)) return true;
+  }
   return body === normalisedText(context.home);
 }
 

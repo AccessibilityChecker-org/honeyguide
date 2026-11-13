@@ -263,10 +263,12 @@ function freshProbes(): OriginProbes {
 /** Bytes an AI user-agent probe reads: status plus enough body to recognise a challenge page. */
 const UA_PROBE_BYTES = 64 * 1024;
 
-/** An origin whose homepage did not answer. The scan fetched nothing else. */
+/** An origin whose homepage gave nothing to scan. The scan fetched nothing else. */
 export interface UnreachedOrigin {
   readonly reached: false;
   readonly home: HttpResponse;
+  /** The host of the consent or login page where the homepage landed. */
+  readonly gate?: string;
 }
 
 /** Fetch the origin-level half of a scan. Never throws; an unreachable homepage gives an `UnreachedOrigin`. */
@@ -283,6 +285,9 @@ export async function buildOriginContext(
   // fan-out of some forty requests whose results a caller will never see,
   // because the scan is about to be rejected as unreachable.
   if (home.status === 0) return { reached: false, home };
+
+  const gate = gateHost(home);
+  if (gate !== null) return { reached: false, home, gate };
 
   const finalOrigin = originOf(home.url) ?? origin;
   if (landedElsewhere(origin, home.url)) {
@@ -380,6 +385,7 @@ export function buildPageContext(
     home: page.response,
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,
+    typedNotFound: fixedPages.typedNotFound,
     markdown: fixedPages.markdown,
     sitemap,
     about: fixedPages.about,
@@ -450,6 +456,7 @@ async function fetchWellKnownResources(
 interface FixedPages {
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
+  readonly typedNotFound: HttpResponse;
   readonly markdown: HttpResponse;
   readonly sitemap: SitemapReport;
   readonly about: HttpResponse;
@@ -471,7 +478,21 @@ async function fetchFixedPages(
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
   // A crawler that follows the homepage redirect reads the files on that host,
-  // so every request here goes to `finalOrigin`.
+  // so every request here goes to `finalOrigin`. The trust pages are the one
+  // exception: after a redirect to another site, the typed host can still hold
+  // them (`www.spotify.com/privacy`, when the homepage lands on the web player).
+  const movedSite = !isSameSite(origin, finalOrigin);
+  const trustPage = async (path: string, variant: string): Promise<HttpResponse> => {
+    const landed = await firstAnswering(
+      http,
+      [`${finalOrigin}${path}`, `${finalOrigin}${variant}`],
+      caps.html,
+    );
+    if (landed.ok || !movedSite) return landed;
+    const kept = await firstAnswering(http, [`${origin}${path}`, `${origin}${variant}`], caps.html);
+    // A redirect away from the typed host is not a page of the typed host.
+    return kept.ok && isSameSite(origin, kept.url) ? kept : landed;
+  };
   const robotsRequest = http.get(`${finalOrigin}/robots.txt`, { maxBytes: caps.text });
   // The sitemap waits for robots.txt only, because the URLs it declares come first.
   const sitemapRequest = robotsRequest.then(async (robots) =>
@@ -487,12 +508,21 @@ async function fetchFixedPages(
     http.get(`${finalOrigin}${probePath}`, { maxBytes: caps.html }),
     http.get(finalUrl, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
     sitemapRequest,
-    firstAnswering(http, [`${finalOrigin}/about`, `${finalOrigin}/about-us`], caps.html),
-    firstAnswering(http, [`${finalOrigin}/contact`, `${finalOrigin}/contact-us`], caps.html),
-    firstAnswering(http, [`${finalOrigin}/privacy`, `${finalOrigin}/privacy-policy`], caps.html),
+    trustPage('/about', '/about-us'),
+    trustPage('/contact', '/contact-us'),
+    trustPage('/privacy', '/privacy-policy'),
   ]);
 
-  return { robots, notFound, markdown, sitemap, about, contact, privacy };
+  // The typed host has its own page for a missing path, so a trust page from
+  // that host needs that page as the reference. One request, and only then.
+  const fromTypedHost = [about, contact, privacy].some(
+    (page) => movedSite && page.ok && isSameSite(origin, page.url),
+  );
+  const typedNotFound = fromTypedHost
+    ? await http.get(`${origin}${probePath}`, { maxBytes: caps.html })
+    : notFound;
+
+  return { robots, notFound, typedNotFound, markdown, sitemap, about, contact, privacy };
 }
 
 /**
@@ -613,6 +643,26 @@ function internalPath(
   // the site never published: the resulting 404 was then reported as the
   // site's failure to render interior pages.
   return { url: url.origin + path + url.search, path };
+}
+
+/**
+ * The host of a consent or login page on another site, or null.
+ *
+ * Such a page must send the visitor back, so its URL carries a URL of a host
+ * that the redirect passed. That mark needs no list of vendors, and a redirect
+ * to a new domain or to a product host does not have it.
+ */
+function gateHost(home: HttpResponse): string | null {
+  if (isSameSite(home.requestedUrl, home.url)) return null;
+  const passed = [home.requestedUrl, ...home.redirectChain].filter(
+    (url) => !isSameSite(url, home.url),
+  );
+  const landed = new URL(home.url);
+  for (const value of landed.searchParams.values()) {
+    if (!URL.canParse(value) || !new URL(value).protocol.startsWith('http')) continue;
+    if (passed.some((url) => isSameSite(url, value))) return landed.host;
+  }
+  return null;
 }
 
 /** True when the homepage landed on another site or on another path. */

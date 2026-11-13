@@ -45,6 +45,14 @@ carries its own format version, and any calibration change is listed here.
   follows the links of `llms.txt` on that host. A site that redirects costs fewer
   requests, because these requests skip the redirect. The three AI user-agent probes
   still start at the URL that the user gave.
+- A homepage that redirects to a consent or login page on another site gives no report.
+  The scan stops with `TARGET_UNREACHABLE` and exit code 2 when the final URL carries a
+  URL of the site as the place to return to. Before, the scan graded the files of the
+  consent host and gave a score.
+- After a redirect to another site, `trust-pages` asks the host in the URL for `/about`,
+  `/contact` or `/privacy` when the final host does not answer that page. A page counts
+  when it stays on that host and is not the page that the host gives for a missing path.
+  This costs at most 7 requests.
 - With `--probe`, the MCP probe follows a homepage redirect to `www.` or to HTTPS on the
   same host. After a redirect to another site, the probe stays on the host that the user
   gave and the report says so. Name the other host in `probeEndpointHosts`, or pass

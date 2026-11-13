@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 
-import { UrlBlockedError } from '../../src/errors.js';
+import { TargetUnreachableError, UrlBlockedError } from '../../src/errors.js';
 import { checkReadiness } from '../../src/readiness/index.js';
 import { originRoutedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
@@ -78,6 +78,75 @@ describe('final origin: the DNS check covers the host where the homepage landed'
         probe: true,
         allowedHosts: ['s.example'],
         resolveDns: async () => [PUBLIC],
+      }),
+      UrlBlockedError,
+    );
+    assert.deepEqual(routed.requests, [APEX]);
+  });
+});
+
+/**
+ * After a redirect to another site, the scan asks the typed host for a trust
+ * page that the final host does not have, and it stops at a consent or login
+ * page. The scanned site controls where each of those requests lands.
+ */
+describe('final origin: a redirect to another site', () => {
+  const other = 'https://other.example';
+  const ROBOTS = { headers: { 'content-type': 'text/plain' }, chunks: ['User-agent: *\n'] };
+
+  it('does not follow a trust page of the typed host to a private address', async () => {
+    const inner = 'https://inner.example';
+    const routed = originRoutedFetch({
+      [APEX]: {
+        '/': { status: 301, headers: { location: `${other}/` } },
+        '/privacy': { status: 301, headers: { location: `${inner}/privacy` } },
+      },
+      [inner]: { '/privacy': HOME },
+      [other]: { '/': HOME },
+    });
+    await checkReadiness(APEX, {
+      fetch: routed.fetch,
+      uaProbes: false,
+      resolveDns: async (hostname) => [hostname === 'inner.example' ? '10.0.0.5' : PUBLIC],
+    });
+
+    assert.ok(routed.requests.includes(`${APEX}/privacy`), routed.requests.join('\n'));
+    assert.deepEqual(
+      routed.requests.filter((url) => url.startsWith(inner)),
+      [],
+    );
+  });
+
+  const gate = 'https://consent.example';
+  const toGate = {
+    [APEX]: {
+      '/': {
+        status: 302,
+        headers: { location: `${gate}/consent?callbackUrl=${encodeURIComponent(`${APEX}/ok`)}` },
+      },
+      '/robots.txt': ROBOTS,
+    },
+    [gate]: { '/consent': HOME, '/robots.txt': ROBOTS },
+  };
+
+  it('sends one request to a consent host and none after it', async () => {
+    const routed = originRoutedFetch(toGate);
+    await assert.rejects(
+      checkReadiness(APEX, { fetch: routed.fetch, probe: true, resolveDns: async () => [PUBLIC] }),
+      TargetUnreachableError,
+    );
+    assert.deepEqual(
+      routed.requests.map((url) => new URL(url).host),
+      ['s.example', 'consent.example'],
+    );
+  });
+
+  it('refuses a consent host on a private address before it reads the URL of that host', async () => {
+    const routed = originRoutedFetch(toGate);
+    await assert.rejects(
+      checkReadiness(APEX, {
+        fetch: routed.fetch,
+        resolveDns: async (hostname) => [hostname === 'consent.example' ? '10.0.0.5' : PUBLIC],
       }),
       UrlBlockedError,
     );
@@ -169,6 +238,7 @@ describe('final origin: the pinned connection carries the requests', () => {
   let apex: Server;
   let www: Server;
   let apexUrl = '';
+  let wwwPort = 0;
   const wwwRequests: { host: string | undefined; path: string | undefined }[] = [];
 
   const listen = async (server: Server): Promise<number> => {
@@ -189,7 +259,7 @@ describe('final origin: the pinned connection carries the requests', () => {
       response.writeHead(404, { 'content-type': 'text/plain' });
       response.end('not found');
     });
-    const wwwPort = await listen(www);
+    wwwPort = await listen(www);
     apex = createServer((_request, response) => {
       response.writeHead(301, { location: `http://www.apex.test:${wwwPort}/` });
       response.end();
@@ -201,6 +271,52 @@ describe('final origin: the pinned connection carries the requests', () => {
     for (const server of [apex, www]) {
       await new Promise<void>((resolve) => {
         server.close(() => {
+          resolve();
+        });
+      });
+    }
+  });
+
+  it('reaches the typed host for a trust page on the address that the policy approved', async () => {
+    const typedPaths: (string | undefined)[] = [];
+    const typed = createServer((request, response) => {
+      typedPaths.push(request.url);
+      if (request.url === '/privacy') {
+        response.writeHead(200, { 'content-type': 'text/html' });
+        response.end(HOME.chunks[0]);
+        return;
+      }
+      if (request.url === '/') {
+        response.writeHead(301, { location: `http://www.apex.test:${wwwPort}/` });
+        response.end();
+        return;
+      }
+      response.writeHead(404, { 'content-type': 'text/plain' });
+      response.end('not found');
+    });
+    const typedUrl = `http://old.test:${await listen(typed)}`;
+    wwwRequests.length = 0;
+    try {
+      const resolved: string[] = [];
+      const report = await checkReadiness(typedUrl, {
+        allowPrivateAddresses: true,
+        uaProbes: false,
+        resolveDns: async (hostname) => {
+          resolved.push(hostname);
+          return ['127.0.0.1'];
+        },
+      });
+
+      assert.equal(new URL(report.finalUrl).hostname, 'www.apex.test');
+      assert.deepEqual([...new Set(resolved)].sort(), ['old.test', 'www.apex.test']);
+      assert.deepEqual(
+        typedPaths.filter((path) => path !== '/' && !path?.startsWith('/honeyguide-probe-')).sort(),
+        ['/about', '/about-us', '/contact', '/contact-us', '/privacy'],
+      );
+      assert.ok(wwwRequests.some((request) => request.path === '/privacy'));
+    } finally {
+      await new Promise<void>((resolve) => {
+        typed.close(() => {
           resolve();
         });
       });

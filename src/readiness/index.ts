@@ -667,7 +667,10 @@ async function originPhase(
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
-  if ('reached' in context) assertResponseReachable(context.home, origin);
+  if ('reached' in context) {
+    if (context.gate !== undefined) throw gateError(origin, context.gate);
+    assertResponseReachable(context.home, origin);
+  }
   const homepage = buildPageContext(
     http,
     context,
@@ -891,6 +894,19 @@ function assertResponseReachable(home: HttpResponse, target: string): never {
   throw new TargetUnreachableError(message, {
     details: { origin: target, kind: failure?.kind ?? 'network' },
   });
+}
+
+/**
+ * A consent or login page on another site is not the site. A score of that
+ * page, or of the files of its host, says nothing about the site.
+ */
+function gateError(origin: string, host: string): TargetUnreachableError {
+  return new TargetUnreachableError(
+    `could not scan ${origin}: the homepage redirected to ${host} with the address of the site ` +
+      'as the place to return to, as a consent or login page does. ' +
+      'A score needs a page of the site that the scanner can read.',
+    { details: { origin, kind: 'gate', host } },
+  );
 }
 
 const VALID_STATUSES: ReadonlySet<string> = new Set(['pass', 'partial', 'fail', 'na']);

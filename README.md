@@ -113,6 +113,13 @@ goes to another site only when you name that host. The report names the landing 
 as `finalUrl`, and the CLI prints it under the site. A redirect can depend on the
 location of the scanner: when two scans of one site differ, compare `finalUrl` first.
 
+Two results differ after a redirect to another site. A consent or login page gives no
+report: when the final URL carries a URL of your site as the place to return to, the
+scan stops with `TARGET_UNREACHABLE` and sends no more requests. And when `/about`,
+`/contact` or `/privacy` does not answer on the final host, the scan asks the host in
+your URL for it (at most 7 more requests). A page counts when it stays on your host and
+is not the page that your host gives for a missing path.
+
 **Scanning many pages of one site?** Almost all of that is about the _origin_, not the
 page. Fetch it once and reuse it:
 
