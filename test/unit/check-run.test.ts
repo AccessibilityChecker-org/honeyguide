@@ -70,9 +70,9 @@ interface Site {
   readonly options: Partial<ReadinessOptions>;
   readonly sent: string[];
   /** The most requests in flight at one moment since `startWaits`. */
-  peak(): number;
+  readonly peak: () => number;
   /** Starts the waits. The MCP probe of the origin scan also posts to `/api/mcp`. */
-  startWaits(): void;
+  readonly startWaits: () => void;
 }
 
 /** A site whose two check-time responses wait for the given number of milliseconds. */

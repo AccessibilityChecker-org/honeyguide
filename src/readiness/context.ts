@@ -133,9 +133,6 @@ export function noteDisabledProbes(context: ScanContext): void {
 export function createResourceAccess(): ResourceAccess {
   let touchedUnfetched = false;
   return {
-    reset(): void {
-      touchedUnfetched = false;
-    },
     note(): void {
       touchedUnfetched = true;
     },
@@ -372,12 +369,10 @@ export interface PageUnderTest {
 }
 
 /**
- * Assemble the context the checks read, for one page on a scanned origin.
+ * Assemble the context for one page on a scanned origin.
  *
- * The read-recording getters go on THIS object and on a fresh copy of the
- * resource map: copying a wrapped object fires every getter once at build
- * time and hands the checks plain values, which records nothing, so the
- * origin keeps raw responses and each page wraps its own.
+ * This context holds raw responses and records no reads. A check reads a copy
+ * from `contextForCheck`.
  */
 export function buildPageContext(
   http: HttpClient,
@@ -385,11 +380,7 @@ export function buildPageContext(
   page: PageUnderTest,
   options: ResolvedReadinessOptions,
 ): ScanContext {
-  const access = createResourceAccess();
-  const resources: ResourceMap = { ...originContext.resources };
-  recordReadsOn(resources, resources, access);
-
-  const { fixedPages, sampled, readable, uaProbes } = originContext;
+  const { fixedPages, readable, uaProbes } = originContext;
   const html = page.response.ok ? page.response.body : '';
   const document = okDocument(page.response);
   const warnings = [...originContext.warnings];
@@ -413,10 +404,10 @@ export function buildPageContext(
     contact: fixedPages.contact,
     privacy: fixedPages.privacy,
     trustPagesVerified: originContext.trustPagesVerified,
-    resources,
+    resources: originContext.resources,
     uaProbes,
     interiorPages: readable,
-    access,
+    access: createResourceAccess(),
     originProbes: originContext.probes,
     document,
     html,
@@ -428,7 +419,25 @@ export function buildPageContext(
     pageProbe: null,
     warnings,
   };
+  return context;
+}
 
+/**
+ * A copy of the page context for one check, with its own record of the reads
+ * of unsent requests. Checks run at the same moment, and a shared record
+ * cannot tell which check made a read.
+ *
+ * `page` must be the raw context from `buildPageContext`. A copy of a context
+ * that already has the getters calls each getter one time and keeps plain
+ * values, and then records nothing.
+ */
+export function contextForCheck(page: ScanContext, originContext: OriginContext): ScanContext {
+  const access = createResourceAccess();
+  const resources: ResourceMap = { ...originContext.resources };
+  recordReadsOn(resources, resources, access);
+
+  const { fixedPages, sampled, readable, uaProbes } = originContext;
+  const context: ScanContext = { ...page, resources, access };
   // On the context itself, because a check reads `context.robots`, not the
   // object it was copied from.
   recordReadsOn(context, fixedPages, access);

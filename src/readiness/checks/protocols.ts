@@ -245,6 +245,7 @@ async function postsJsonRpc(context: ScanContext): Promise<boolean> {
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     { maxBytes: 256 * 1024, noRetry: true },
   );
+  if (wasNeverSent(response.failure)) context.access.note();
   return response.ok && response.headers.text('content-type').includes('json');
 }
 

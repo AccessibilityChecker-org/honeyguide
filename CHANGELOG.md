@@ -40,6 +40,9 @@ carries its own format version, and any calibration change is listed here.
 - A scan parses each page body once. Before, the catch-all rule, the trust-page lookup and
   the commerce checks each parsed the same homepage, soft-404 page, `/pricing` and `/cart`
   again. The report does not change.
+- Breaking: `ResourceAccess.reset()` is removed. Each check now has its own `ResourceAccess`,
+  so there is no shared record to clear. A hand-made `ScanContext` must drop `reset` from
+  its `access`. The checks of a scan now run at the same moment; the report does not change.
 
 ### Fixed
 

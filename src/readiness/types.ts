@@ -176,14 +176,12 @@ export interface McpReport {
 /**
  * Records when a check reads a response for a request that the scan did not
  * send. `runOneCheck` marks such a check as unmeasured, because the failed
- * response says nothing about the site.
+ * response says nothing about the site. Each check has its own record.
  */
 export interface ResourceAccess {
-  /** Clears the recorded read. `runOneCheck` calls it before each check. */
-  reset(): void;
   /** Records one such read. */
   note(): void;
-  /** Returns true when a check read such a response after the last `reset`. */
+  /** Returns true when the check read such a response. */
   touched(): boolean;
 }
 

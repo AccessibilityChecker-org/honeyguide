@@ -52,6 +52,7 @@ import {
   DEFAULT_USER_AGENT,
   buildOriginContext,
   buildPageContext,
+  contextForCheck,
   noteDisabledProbes,
 } from './context.js';
 import type { OriginContext } from './context.js';
@@ -725,7 +726,7 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
   assertReachable(context, pageUrl);
 
-  const checks = await runChecks(context);
+  const checks = await runChecks(context, originContext);
   await runPageProbe(context);
 
   noteExhaustedBudget(context);
@@ -904,12 +905,27 @@ function isCheckResult(value: unknown): value is CheckResult {
   );
 }
 
-async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
-  const results: ReadinessCheck[] = [];
-  for (const definition of CHECKS) {
-    results.push(await runOneCheck(context, definition));
+/**
+ * Run all checks at the same moment. The requests of the checks still go
+ * through the gate of the HTTP client, so `maxConcurrent` is the limit.
+ */
+async function runChecks(
+  page: ScanContext,
+  originContext: OriginContext,
+): Promise<ReadinessCheck[]> {
+  const outcomes = await Promise.all(
+    CHECKS.map(async (definition) => runOneCheck(contextForCheck(page, originContext), definition)),
+  );
+  // In registry order, and not in the order in which the checks ended.
+  for (const { warning } of outcomes) {
+    if (warning !== null) page.warnings.push(warning);
   }
-  return results;
+  return outcomes.map((outcome) => outcome.check);
+}
+
+interface CheckOutcome {
+  readonly check: ReadinessCheck;
+  readonly warning: string | null;
 }
 
 /**
@@ -926,14 +942,16 @@ async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
  * "not agent-ready": the exact verdict `na` exists to avoid. So the check runs,
  * and is marked unmeasured only if it actually asked for a request that the
  * budget turned away. Refusals return a failed response rather than throwing,
- * which is why this counts them instead of catching them.
+ * which is why the check records them on its own `access`.
  */
 async function runOneCheck(
   context: ScanContext,
   definition: CheckDefinition,
-): Promise<ReadinessCheck> {
-  const refusalsBefore = context.budget.refusals;
-  context.access.reset();
+): Promise<CheckOutcome> {
+  const unmeasured = (reason: string, warning: string | null = null): CheckOutcome => ({
+    check: buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true),
+    warning,
+  });
 
   let result: CheckResult;
   try {
@@ -945,19 +963,17 @@ async function runOneCheck(
   } catch (error) {
     // One warning for a spent budget is enough: `noteExhaustedBudget` adds it.
     const exhausted = context.budget.exhaustionReason;
-    if (exhausted !== null) {
-      return buildCheck(definition, { status: 'na', evidence: `not measured: ${exhausted}` }, true);
-    }
+    if (exhausted !== null) return unmeasured(exhausted);
     const reason = errorMessage(error);
-    context.warnings.push(`${definition.id} could not be measured: ${reason}`);
-    return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
+    return unmeasured(reason, `${definition.id} could not be measured: ${reason}`);
   }
 
-  if (context.access.touched() || context.budget.refusals > refusalsBefore) {
-    const reason = context.budget.exhaustionReason ?? 'a request this check needed was not sent';
-    return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
+  if (context.access.touched()) {
+    return unmeasured(
+      context.budget.exhaustionReason ?? 'a request this check needed was not sent',
+    );
   }
-  return buildCheck(definition, result, false);
+  return { check: buildCheck(definition, result, false), warning: null };
 }
 
 function buildCheck(
