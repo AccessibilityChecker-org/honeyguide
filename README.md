@@ -96,7 +96,8 @@ A default scan makes about 40 GET requests, plus one more per redirect hop, capp
 in flight and retried once on a transient network error: the homepage (plus one
 content-negotiation variant and three fetches with real AI agent user-agent strings,
 each reading only enough to recognise a challenge page; disable those with
-`--no-ua-probes`), robots.txt, sitemap (HEAD, then GET only if the server refuses HEAD),
+`--no-ua-probes`), robots.txt, the sitemap (the first 3 that robots.txt declares, else
+/sitemap.xml, up to 3 child sitemaps of an index, and 3 of the listed URLs on the site),
 one deliberately nonexistent path (soft-404 probe), up to 4 interior pages, /about,
 /contact and /privacy (their `-us` / `-policy` variants only when the first path does
 not answer), /pricing, /cart, and 19 well-known documents (llms.txt, AGENTS.md, OpenAPI,

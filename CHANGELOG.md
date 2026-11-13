@@ -22,6 +22,11 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- The `sitemap` check reads the sitemap. It tries the `Sitemap:` URLs in robots.txt
+  first, then `/sitemap.xml`, follows one level of a sitemap index and requests 3 of the
+  listed URLs. An HTML page at `/sitemap.xml` fails the check, and a sitemap with dead or
+  no URLs is partial. A scan reads at most 3 declared sitemaps, 3 child sitemaps and
+  512 KiB per sitemap. A gzip `.xml.gz` file is reported as found but not read.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

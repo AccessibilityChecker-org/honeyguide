@@ -183,7 +183,7 @@ agents" rather than as unassigned.
 | `meta-robots-indexable`   | 3   | No noindex in meta robots / X-Robots-Tag.                                                                                                              |
 | `agent-ua-reachability`   | 7   | **Behavioral**: fetches the homepage AS ClaudeBot, GPTBot, and PerplexityBot and compares to the baseline: catches WAF blocks robots.txt can't reveal. |
 | `ai-crawler-access`       | 5   | **Declared**: robots.txt doesn't blanket-block the 16 known AI crawlers/agent fetchers from `/`. Specific-group precedence honoured.                   |
-| `sitemap`                 | 4   | Sitemap declared in robots.txt **and** reachable.                                                                                                      |
+| `sitemap`                 | 4   | An XML sitemap that robots.txt declares parses, one index level is read, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.               |
 | `agent-friendly-404`      | 4   | A nonexistent path returns a real 404: soft 404s (200) fail; recovery links noted in evidence.                                                         |
 | `redirect-hygiene`        | 3   | No meta-refresh or near-empty JavaScript-redirect stub pages.                                                                                          |
 | `server-rendered-content` | 13  | Raw HTML carries an H1 and ≥500 chars of visible text (SPA shells fail).                                                                               |

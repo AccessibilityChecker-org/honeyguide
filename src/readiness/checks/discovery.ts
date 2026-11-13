@@ -5,7 +5,7 @@
  */
 
 import { wasNeverSent } from '../../net/http-client.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
+import type { CheckDefinition, CheckResult, ScanContext, SitemapReport } from '../types.js';
 import {
   AI_BOTS,
   describeStatus,
@@ -259,28 +259,57 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
 }
 
 function sitemapDiscoverable(context: ScanContext): CheckResult {
+  const { sitemap } = context;
+  // A sitemap request the budget or the URL policy refused is no evidence.
+  if (sitemap.incomplete) context.access.note();
+  if (sitemap.source === null) return unreadSitemap(sitemap);
+
+  const where = `${sitemap.source}${sitemap.isIndex ? ' (a sitemap index)' : ''}`;
+  const listed = gradeListedUrls(sitemap, where);
+  if (listed !== null) return listed;
+
+  const answered = `${sitemap.samples.length} of ${sitemap.samples.length} sampled URLs answer`;
+  if (sitemap.sourceDeclared) {
+    return { status: 'pass', evidence: `declared in robots.txt: ${where}, ${answered}` };
+  }
   const declared =
-    context.robots.ok && parseRobots(context.robots.body, context.origin).sitemaps().length > 0;
-  const reachable = context.sitemapHead.ok;
-  if (declared && reachable) {
-    return { status: 'pass', evidence: 'declared in robots.txt and reachable' };
+    sitemap.problems.length > 0
+      ? `; ${sitemap.problems.join('; ')}`
+      : ' and not declared in robots.txt';
+  return { status: 'partial', evidence: `${where} is readable, ${answered}${declared}` };
+}
+
+/** A partial result when the listed URLs are missing or dead, else null. */
+function gradeListedUrls(sitemap: SitemapReport, where: string): CheckResult | null {
+  if (sitemap.urls.length === 0) {
+    // For an index, the problems say why its child sitemaps gave no URLs.
+    const reasons = sitemap.problems.length > 0 ? `: ${sitemap.problems.join('; ')}` : '';
+    return { status: 'partial', evidence: `${where} lists no URLs${reasons}` };
   }
-  if (declared) {
-    return {
-      status: 'partial',
-      evidence: 'declared in robots.txt (default path not probed OK)',
-    };
+  if (sitemap.samples.length === 0) {
+    return { status: 'partial', evidence: `${where} lists no URLs on this site` };
   }
-  if (reachable) {
-    return {
-      status: 'partial',
-      evidence: '/sitemap.xml reachable but not declared in robots.txt',
-    };
-  }
+  const dead = sitemap.samples.filter((sample) => !sample.ok);
+  if (dead.length === 0) return null;
+  const urls = dead.map((sample) => `${sample.url} (${sample.status})`).join(', ');
   return {
-    status: 'fail',
-    evidence: 'no Sitemap: line in robots.txt and /sitemap.xml not reachable',
+    status: 'partial',
+    evidence: `${where}: ${dead.length} of ${sitemap.samples.length} sampled URLs did not answer: ${urls}`,
   };
+}
+
+/** No sitemap could be read: say why, for each URL that was tried. */
+function unreadSitemap(sitemap: SitemapReport): CheckResult {
+  const reasons = sitemap.problems.join('; ');
+  // A gzip sitemap is a real sitemap that the scanner cannot open.
+  if (sitemap.problems.some((problem) => problem.includes('gzip'))) {
+    return { status: 'partial', evidence: `sitemap found but not read: ${reasons}` };
+  }
+  const declared =
+    sitemap.declared.length > 0
+      ? `robots.txt declares ${sitemap.declared.length} sitemap(s), but none could be read`
+      : 'no Sitemap: line in robots.txt';
+  return { status: 'fail', evidence: `${declared}: ${reasons}` };
 }
 
 function agentFriendly404(context: ScanContext): CheckResult {
@@ -377,7 +406,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 4,
     remediation:
-      'Publish /sitemap.xml and declare it in robots.txt with a `Sitemap:` line so agents can enumerate your pages without crawling.',
+      'Publish an XML sitemap, declare it in robots.txt with a `Sitemap:` line, and list only URLs that answer, so agents can enumerate your pages without crawling.',
     run: sitemapDiscoverable,
   },
   {

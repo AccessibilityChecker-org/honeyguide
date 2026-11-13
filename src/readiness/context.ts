@@ -26,9 +26,11 @@ import {
   type ResourceMap,
   type ResolvedReadinessOptions,
   type ScanContext,
+  type SitemapReport,
   type UaProbe,
 } from './types.js';
-import { parseOpenApi, summarizeJsonLd } from './support.js';
+import { fetchSitemap } from './sitemap.js';
+import { parseOpenApi, parseRobots, summarizeJsonLd } from './support.js';
 
 /**
  * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
@@ -287,7 +289,7 @@ export async function buildOriginContext(
   // after them; two waves cost a whole round of latency on every scan.
   const [resources, fixedPages, uaProbes, sampled] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
-    fetchFixedPages(http, origin, caps),
+    fetchFixedPages(http, { origin, finalOrigin }, caps),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
       : Promise.resolve(null),
@@ -337,7 +339,7 @@ function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[
       robots: home,
       notFound: home,
       markdown: home,
-      sitemapHead: home,
+      sitemap: unreadSitemap,
       about: home,
       contact: home,
       privacy: home,
@@ -377,6 +379,7 @@ export function buildPageContext(
   recordReadsOn(resources, resources, access);
 
   const { fixedPages, sampled, readable, uaProbes } = originContext;
+  const { sitemap, ...pageResponses } = fixedPages;
   const html = page.response.ok ? page.response.body : '';
   const document =
     page.response === originContext.home ? originContext.homeDocument : HtmlDocument.parse(html);
@@ -395,7 +398,7 @@ export function buildPageContext(
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,
     markdown: fixedPages.markdown,
-    sitemapHead: fixedPages.sitemapHead,
+    sitemap,
     about: fixedPages.about,
     contact: fixedPages.contact,
     privacy: fixedPages.privacy,
@@ -417,7 +420,7 @@ export function buildPageContext(
 
   // On the context itself, because a check reads `context.robots`, not the
   // object it was copied from.
-  recordReadsOn(context, fixedPages, access);
+  recordReadsOn(context, pageResponses, access);
   // A page the budget refused carries no evidence about the site, so it must
   // not be graded. Dropping it silently was worse than grading it: the check
   // then reported "no same-origin interior links found on the homepage", a
@@ -464,47 +467,56 @@ interface FixedPages {
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
   readonly markdown: HttpResponse;
-  readonly sitemapHead: HttpResponse;
+  readonly sitemap: SitemapReport;
   readonly about: HttpResponse;
   readonly contact: HttpResponse;
   readonly privacy: HttpResponse;
 }
 
-/**
- * Is `/sitemap.xml` there? HEAD first, because a sitemap can be large.
- *
- * Plenty of frameworks generate the sitemap from a route handler and answer
- * HEAD with 405 or 404 while serving GET perfectly well, so a HEAD-only probe
- * reported a working sitemap as unreachable. The GET is capped and its body is
- * never read for content — only its status matters.
- */
-async function probeSitemap(
-  http: HttpClient,
-  origin: string,
-  maxBytes: number,
-): Promise<HttpResponse> {
-  const head = await http.head(`${origin}/sitemap.xml`);
-  if (head.ok || head.failure !== null) return head;
-  return http.get(`${origin}/sitemap.xml`, { maxBytes });
+/** The sitemap of an origin that did not answer: nothing was read. */
+const unreadSitemap: SitemapReport = {
+  declared: [],
+  source: null,
+  sourceDeclared: false,
+  isIndex: false,
+  urls: [],
+  samples: [],
+  problems: [],
+  incomplete: true,
+};
+
+interface Origins {
+  readonly origin: string;
+  readonly finalOrigin: string;
 }
 
 async function fetchFixedPages(
   http: HttpClient,
-  origin: string,
+  { origin, finalOrigin }: Origins,
   caps: Readonly<Record<DocumentKind, number>>,
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
-  const [robots, notFound, markdown, sitemapHead, about, contact, privacy] = await Promise.all([
-    http.get(`${origin}/robots.txt`, { maxBytes: caps.text }),
+  const robotsRequest = http.get(`${origin}/robots.txt`, { maxBytes: caps.text });
+  // The sitemap waits for robots.txt only, because the URLs it declares come first.
+  const sitemapRequest = robotsRequest.then(async (robots) =>
+    fetchSitemap(http, {
+      origin,
+      finalOrigin,
+      declared: robots.ok ? parseRobots(robots.body, origin).sitemaps() : [],
+      maxBytes: caps.text,
+    }),
+  );
+  const [robots, notFound, markdown, sitemap, about, contact, privacy] = await Promise.all([
+    robotsRequest,
     http.get(`${origin}${probePath}`, { maxBytes: caps.html }),
     http.get(origin, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
-    probeSitemap(http, origin, caps.text),
+    sitemapRequest,
     firstAnswering(http, [`${origin}/about`, `${origin}/about-us`], caps.html),
     firstAnswering(http, [`${origin}/contact`, `${origin}/contact-us`], caps.html),
     firstAnswering(http, [`${origin}/privacy`, `${origin}/privacy-policy`], caps.html),
   ]);
 
-  return { robots, notFound, markdown, sitemapHead, about, contact, privacy };
+  return { robots, notFound, markdown, sitemap, about, contact, privacy };
 }
 
 /**

@@ -241,6 +241,32 @@ export interface UaProbe {
   readonly response: HttpResponse;
 }
 
+/** One listed page that was requested, and its answer. */
+export interface SitemapSample {
+  readonly url: string;
+  readonly ok: boolean;
+  /** The answer in words, such as `HTTP 404` or `no response: timed out`. */
+  readonly status: string;
+}
+
+/** What the scan learned about the sitemap. */
+export interface SitemapReport {
+  /** The `Sitemap:` URLs robots.txt declares, in order. */
+  readonly declared: readonly string[];
+  /** The sitemap that was read, or null when none could be read. */
+  readonly source: string | null;
+  /** True when `source` is one robots.txt declares. */
+  readonly sourceDeclared: boolean;
+  readonly isIndex: boolean;
+  /** Page URLs found, from the sitemap or from the children of an index. */
+  readonly urls: readonly string[];
+  readonly samples: readonly SitemapSample[];
+  /** Why each sitemap URL that was tried could not be read. */
+  readonly problems: readonly string[];
+  /** True when the budget or the URL policy stopped a request this report needed. */
+  readonly incomplete: boolean;
+}
+
 export interface InteriorPage {
   readonly url: string;
   readonly response: HttpResponse;
@@ -323,7 +349,7 @@ export interface ScanContext {
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
   readonly markdown: HttpResponse;
-  readonly sitemapHead: HttpResponse;
+  readonly sitemap: SitemapReport;
   readonly about: HttpResponse;
   readonly contact: HttpResponse;
   readonly privacy: HttpResponse;
