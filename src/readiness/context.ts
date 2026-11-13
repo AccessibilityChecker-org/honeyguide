@@ -28,7 +28,7 @@ import {
   type ScanContext,
   type UaProbe,
 } from './types.js';
-import { parseOpenApi, summarizeJsonLd } from './support.js';
+import { TRUST_PAGE_MIN_CHARS, normalisedText, parseOpenApi, summarizeJsonLd } from './support.js';
 
 /**
  * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
@@ -285,18 +285,24 @@ export async function buildOriginContext(
   // One fan-out. Interior pages depend only on the homepage's links, so they
   // go out alongside the well-known documents rather than in a second wave
   // after them; two waves cost a whole round of latency on every scan.
+  const getPage = sharedPageGetter(http, caps.html);
+  const homeLinks = {
+    document: homeDocument,
+    finalOrigin,
+    homeUrl: home.url,
+    homeText: normalisedText(home),
+  };
   const [resources, fixedPages, uaProbes, sampled] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
-    fetchFixedPages(http, origin, caps, { document: homeDocument, finalOrigin, homeUrl: home.url }),
+    fetchFixedPages(http, origin, caps, { getPage, homeLinks }),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
       : Promise.resolve(null),
-    sampleInteriorPages(http, {
+    sampleInteriorPages(getPage, {
       document: homeDocument,
       origin,
       finalOrigin,
       limit: options.interiorPageLimit,
-      maxBytes: caps.html,
     }),
   ]);
   const readable = sampled.filter((page) => !wasNeverFetched(page.response));
@@ -493,6 +499,26 @@ interface HomeLinks {
   readonly document: HtmlDocument;
   readonly finalOrigin: string;
   readonly homeUrl: string;
+  /** The homepage text, to tell a link back to the homepage from a real page. */
+  readonly homeText: string;
+}
+
+/** A GET of an HTML page at the scan's HTML cap. */
+type PageGetter = (url: string) => Promise<HttpResponse>;
+
+/**
+ * One request per URL for the trust lookup and the interior sample together.
+ * A footer link to `/company/about` is usually both a trust page and a sample.
+ */
+function sharedPageGetter(http: HttpClient, maxBytes: number): PageGetter {
+  const pending = new Map<string, Promise<HttpResponse>>();
+  return (url) => {
+    const known = pending.get(url);
+    if (known !== undefined) return known;
+    const request = http.get(url, { maxBytes });
+    pending.set(url, request);
+    return request;
+  };
 }
 
 type TrustKind = 'about' | 'contact' | 'privacy';
@@ -543,11 +569,11 @@ async function fetchFixedPages(
   http: HttpClient,
   origin: string,
   caps: Readonly<Record<DocumentKind, number>>,
-  homeLinks: HomeLinks,
+  { getPage, homeLinks }: { readonly getPage: PageGetter; readonly homeLinks: HomeLinks },
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
   const trustPage = (kind: TrustKind): Promise<HttpResponse> =>
-    firstAnswering(http, trustPageUrls(kind, origin, homeLinks), caps.html);
+    firstRealPage(getPage, trustPageUrls(kind, origin, homeLinks), homeLinks.homeText);
   const [robots, notFound, markdown, sitemapHead, about, contact, privacy] = await Promise.all([
     http.get(`${origin}/robots.txt`, { maxBytes: caps.text }),
     http.get(`${origin}${probePath}`, { maxBytes: caps.html }),
@@ -563,7 +589,7 @@ async function fetchFixedPages(
 
 /**
  * Where to look for one trust page, in order: the page the homepage links to,
- * the fixed root paths, then the same paths under the homepage's locale.
+ * the fixed root paths, then the primary path under the homepage's locale.
  *
  * The link comes first because it is what the site itself calls that page. A
  * site such as MDN keeps its about page at `/en-US/about`, which no fixed root
@@ -577,8 +603,9 @@ function trustPageUrls(
   const { paths } = TRUST_PATTERNS[kind];
   const locale = localePrefix(homeLinks);
   const rooted = paths.map((path) => `${origin}${path}`);
-  const localized =
-    locale === null ? [] : paths.map((path) => `${homeLinks.finalOrigin}/${locale}${path}`);
+  // Only the primary path under the locale: each extra guess is one more
+  // sequential request on a site that has no such page.
+  const localized = locale === null ? [] : [`${homeLinks.finalOrigin}/${locale}${paths[0]}`];
   const first = linkedTrustPage(kind, origin, homeLinks, locale) ?? `${origin}${paths[0]}`;
   const rest = [...new Set([...rooted, ...localized])].filter((url) => url !== first);
   return [first, ...rest];
@@ -652,23 +679,34 @@ function localePrefix(homeLinks: HomeLinks): string | null {
 }
 
 /**
- * The first of these URLs that answers, trying the next only when one fails.
+ * The first of these URLs that answers with a real page, trying the next only
+ * when one does not.
  *
  * Most sites answer the first URL, so a sequential search costs one request
- * where a parallel one costs the whole list.
+ * where a parallel one costs the whole list. A stub or a copy of the homepage
+ * does not stop the search: a linked stub must not hide a real `/about`. When
+ * no URL gives a real page, the check judges the first that answered.
  */
-async function firstAnswering(
-  http: HttpClient,
+async function firstRealPage(
+  getPage: PageGetter,
   urls: readonly [string, ...string[]],
-  maxBytes: number,
+  homeText: string,
 ): Promise<HttpResponse> {
-  const primary = await http.get(urls[0], { maxBytes });
-  if (primary.ok) return primary;
+  const primary = await getPage(urls[0]);
+  if (primary.ok && isRealPage(primary, homeText)) return primary;
+  let firstOk = primary.ok ? primary : null;
   for (const url of urls.slice(1)) {
-    const variant = await http.get(url, { maxBytes });
-    if (variant.ok) return variant;
+    const variant = await getPage(url);
+    if (!variant.ok) continue;
+    if (isRealPage(variant, homeText)) return variant;
+    firstOk ??= variant;
   }
-  return primary;
+  return firstOk ?? primary;
+}
+
+function isRealPage(response: HttpResponse, homeText: string): boolean {
+  const text = normalisedText(response);
+  return text.length >= TRUST_PAGE_MIN_CHARS && text !== homeText;
 }
 
 async function fetchUaProbes(
@@ -689,11 +727,10 @@ interface InteriorSample {
   readonly origin: string;
   readonly finalOrigin: string;
   readonly limit: number;
-  readonly maxBytes: number;
 }
 
 async function sampleInteriorPages(
-  http: HttpClient,
+  getPage: PageGetter,
   sample: InteriorSample,
 ): Promise<InteriorPage[]> {
   const urls = sampleInternalLinks(
@@ -704,7 +741,7 @@ async function sampleInteriorPages(
   );
   return Promise.all(
     urls.map(async (url) => {
-      const response = await http.get(url, { maxBytes: sample.maxBytes });
+      const response = await getPage(url);
       return { url, response, document: HtmlDocument.parse(response.ok ? response.body : '') };
     }),
   );

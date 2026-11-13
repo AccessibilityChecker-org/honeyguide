@@ -557,6 +557,17 @@ export function isCatchAllPage(context: ScanContext, response: HttpResponse): bo
   return body === normalisedText(context.home);
 }
 
+/**
+ * The least main-content text a trust page needs before it counts as real.
+ *
+ * Measured on the page's OWN copy (`<main>`, or the body without header, nav,
+ * footer and aside), since a shared navigation menu made every page look like
+ * every other. That also makes the number smaller than it was when chrome was
+ * counted: a genuine contact page is a few hundred characters of address,
+ * hours and email, and the one on a store we measured is 451.
+ */
+export const TRUST_PAGE_MIN_CHARS = 200;
+
 // ---------------------------------------------------------------------------
 // Platform-provided agent surfaces
 // ---------------------------------------------------------------------------

@@ -6,7 +6,13 @@
 import { HtmlDocument } from '../../html/document.js';
 import type { HttpResponse } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import { describeStatus, hasMeaningfulValue, isCatchAllPage, looksLikeText } from '../support.js';
+import {
+  TRUST_PAGE_MIN_CHARS,
+  describeStatus,
+  hasMeaningfulValue,
+  isCatchAllPage,
+  looksLikeText,
+} from '../support.js';
 import { wasNeverSent } from '../../net/http-client.js';
 
 /** UTF-8 size, since evidence describes these numbers as bytes. */
@@ -47,16 +53,6 @@ const ORGANIZATION_OR_SITE = /^(?:Organization|OnlineStore|Corporation|LocalBusi
 const LLMS_PLACEHOLDER_CHARS = 100;
 const LLMS_MAX_CHARS = 30_000;
 const LLMS_LINKS_PROBED = 3;
-/**
- * The least main-content text a trust page needs before it counts as real.
- *
- * Measured on the page's OWN copy — `<main>`, or the body without header, nav,
- * footer and aside — since a shared navigation menu made every page look like
- * every other. That also makes the number smaller than it was when chrome was
- * counted: a genuine contact page is a few hundred characters of address,
- * hours and email, and the one on a store we measured is 451.
- */
-const TRUST_PAGE_MIN_CHARS = 200;
 const CONTEXT_BUDGET_CHARS = 100_000;
 /** Probing a link only needs enough to tell content from an error page. */
 const PROBE_CAP = 256 * 1024;
@@ -563,7 +559,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Make /about, /contact and /privacy resolve to real pages with substance, not stubs. These URLs are where a machine looks first when deciding whether a business is real.',
+      'Publish about, contact and privacy pages with substance, not stubs, and link to them from the homepage. A machine follows those links, or tries /about, /contact and /privacy, when it decides whether a business is real.',
     run: trustPages,
   },
   {

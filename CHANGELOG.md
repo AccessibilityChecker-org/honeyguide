@@ -38,8 +38,10 @@ carries its own format version, and any calibration change is listed here.
 
 - `trust-pages` finds the about, contact and privacy pages that the homepage links to on
   the same origin. When no link names a page, the scan tries the fixed root paths, and
-  then the same paths under the locale prefix of the homepage URL. MDN keeps its about
-  page at `/en-US/about`, and the scan reported it as missing.
+  then the primary path under the locale prefix of the homepage URL. MDN keeps its about
+  page at `/en-US/about`, and the scan reported it as missing. A stub or a copy of the
+  homepage does not stop the search, so a thin linked page cannot hide a real `/about`.
+  The scan requests a linked page once when the interior sample also picks it.
 
 ## 1.0.0
 

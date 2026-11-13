@@ -1200,4 +1200,61 @@ describe('readiness: trust pages that the homepage links to', () => {
     });
     assert.equal(count(paths, '/my/about'), 0, '"my" is not the language of the page');
   });
+
+  const trustOfPlain = async (routes: Routes): Promise<ReadinessCheck | undefined> =>
+    trustOf(await scanRoutes('https://plain.example', routes, { uaProbes: false }));
+
+  it('tries the root path when the linked page is a stub', async () => {
+    const trust = await trustOfPlain({
+      '/': { headers: html, chunks: [home('<a href="/about-stub">About</a>')] },
+      '/about-stub': { headers: html, chunks: ['<html lang="en"><body>hi</body></html>'] },
+      '/about': trustPage('About'),
+    });
+    assert.match(trust?.evidence ?? '', /^about verified/);
+  });
+
+  it('tries the root path when the linked page is the homepage again', async () => {
+    const homepage = home('<a href="/info">About</a>');
+    const trust = await trustOfPlain({
+      '/': { headers: html, chunks: [homepage] },
+      '/info': { headers: html, chunks: [homepage] },
+      '/about': trustPage('About'),
+    });
+    assert.match(trust?.evidence ?? '', /^about verified/);
+  });
+
+  it('requests a linked trust page once when the interior sample also picks it', async () => {
+    const paths = await requestedPaths({
+      '/': {
+        headers: html,
+        chunks: [
+          home(
+            '<a href="/company/about">About</a> <a href="/company/contact">Contact</a> ' +
+              '<a href="/legal/privacy">Privacy</a>',
+          ),
+        ],
+      },
+      '/company/about': trustPage('About'),
+      '/company/contact': trustPage('Contact'),
+      '/legal/privacy': trustPage('Privacy'),
+    });
+    for (const path of ['/company/about', '/company/contact', '/legal/privacy']) {
+      assert.equal(count(paths, path), 1, path);
+    }
+  });
+
+  it('tries only the primary path under the locale prefix', async () => {
+    const fetcher = routedFetch({
+      '/': { status: 302, headers: { location: '/en-US/' }, chunks: [] },
+      '/en-US/': { headers: html, chunks: [home('')] },
+    });
+    await checkReadiness('https://docs.example', {
+      fetch: fetcher.fetch,
+      resolveDns: stubResolver({}),
+      uaProbes: false,
+    });
+    const paths = fetcher.requests.map((request) => new URL(request.url).pathname);
+    assert.equal(count(paths, '/en-US/about'), 1);
+    assert.equal(count(paths, '/en-US/about-us'), 0);
+  });
 });
