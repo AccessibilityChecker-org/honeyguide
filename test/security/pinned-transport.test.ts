@@ -108,17 +108,36 @@ describe('pinned transport', () => {
 describe('pinned transport: under the HTTP client', () => {
   const CAP = 1024;
 
-  function clientFor(maxBytes = CAP): HttpClient {
+  function clientFor(
+    maxBytes = CAP,
+    budget = new ScanBudget({ deadlineMs: 10_000, maxTotalBytes: 1024 * 1024, maxRequests: 10 }),
+  ): HttpClient {
     return new HttpClient({
       fetchImpl: pinned.fetch,
       policy: new UrlPolicy({ allowPrivateAddresses: true }),
-      budget: new ScanBudget({ deadlineMs: 10_000, maxTotalBytes: 1024 * 1024, maxRequests: 10 }),
+      budget,
       userAgent: 'honeyguide-test',
       defaultMaxBytes: maxBytes,
       maxRetries: 0,
       sleep: async () => undefined,
     });
   }
+
+  it('reports a connection reset during the body as a network failure with no body', async () => {
+    // Below and above the first byte claim of 64 KiB.
+    for (const cap of [CAP, 1024 * 1024]) {
+      const budget = new ScanBudget({
+        deadlineMs: 10_000,
+        maxTotalBytes: 2 * cap,
+        maxRequests: 10,
+      });
+      const response = await clientFor(cap, budget).get(`${origin}/reset-mid-body`);
+      assert.equal(response.failure?.kind, 'network', `cap ${cap}: ${response.failure?.message}`);
+      assert.equal(response.status, 0);
+      assert.equal(response.body, '');
+      assert.equal(budget.bytesConsumed, RESET_PREFIX.length, 'the bytes that arrived are charged');
+    }
+  });
 
   it('applies the byte cap to a gzip body after it is decoded', async () => {
     assert.ok(gzipSync(BODY).byteLength < CAP, 'the compressed body must fit under the cap');

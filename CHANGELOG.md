@@ -53,6 +53,11 @@ carries its own format version, and any calibration change is listed here.
   `TARGET_UNREACHABLE`. A 429 that only the AI user-agent probes get, while the
   scanner's own requests get answers, still counts as a block. A retry waits
   outside the concurrency limit, so one wait does not hold back other requests.
+- A connection that resets during a response body is a network failure. The HTTP
+  client returned the part that arrived as a complete response, or reported a spent
+  byte budget. A homepage that reset this way stopped the scan with `BUDGET_EXCEEDED`
+  and the advice to raise `maxTotalBytes`; it now stops the scan with
+  `TARGET_UNREACHABLE`.
 
 ## 1.0.0
 

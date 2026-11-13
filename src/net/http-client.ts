@@ -772,9 +772,9 @@ export async function readBodyCapped(
   } catch (error) {
     // Stop the transfer rather than leaving it open behind us.
     await reader.cancel().catch(() => undefined);
-    if (isAbort(error)) throw error;
-    // A stream that errors mid-read still yields whatever arrived.
-    return { text: parts.join(''), bytes, truncated: true };
+    // A body that stops before its end is not the resource. Returning the part
+    // that arrived as `truncated` made a reset look like a spent byte budget.
+    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -821,13 +821,6 @@ async function cancelBody(response: Response): Promise<void> {
   } catch {
     // Nothing useful to do if the body will not cancel.
   }
-}
-
-function isAbort(error: unknown): boolean {
-  if (isHoneyguideError(error)) {
-    return error.code === 'ABORTED' || error.code === 'DEADLINE_EXCEEDED';
-  }
-  return error instanceof Error && error.name === 'AbortError';
 }
 
 function decoderFor(headers: ResponseHeaders): TextDecoder {
