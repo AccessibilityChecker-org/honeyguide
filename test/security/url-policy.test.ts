@@ -17,7 +17,9 @@ import {
 } from '../../src/errors.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import { classifyAddressText, parseIpv6 } from '../../src/net/ip.js';
+import { GOOD_ROUTES } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
+import { routedFetch } from '../support/readiness.js';
 
 const publicResolver = stubResolver({ 'example.com': ['93.184.216.34'] });
 
@@ -186,18 +188,6 @@ describe('URL policy: a refusal keeps its own error code', () => {
 });
 
 describe('URL policy: a name without a public address gets no connection', () => {
-  /** A transport that answers each request, so a scan that connects does not fail. */
-  function countingFetch(): { fetch: typeof fetch; calls: () => number } {
-    let calls = 0;
-    const answer = async (): Promise<Response> => {
-      calls += 1;
-      return new Response('<html><title>ok</title></html>', {
-        headers: { 'content-type': 'text/html' },
-      });
-    };
-    return { fetch: answer as unknown as typeof fetch, calls: () => calls };
-  }
-
   const NO_ADDRESS: readonly [string, () => Promise<readonly string[]>, RegExp][] = [
     [
       'a name that does not resolve',
@@ -216,7 +206,7 @@ describe('URL policy: a name without a public address gets no connection', () =>
   for (const [name, resolveDns, message] of NO_ADDRESS) {
     it(`reports ${name} as TARGET_UNREACHABLE and sends no request`, async () => {
       const { checkReadiness } = await import('../../src/readiness/index.js');
-      const transport = countingFetch();
+      const transport = routedFetch(GOOD_ROUTES);
 
       await assert.rejects(
         () => checkReadiness('https://typo.example', { fetch: transport.fetch, resolveDns }),
@@ -232,7 +222,7 @@ describe('URL policy: a name without a public address gets no connection', () =>
           return true;
         },
       );
-      assert.equal(transport.calls(), 0);
+      assert.deepEqual(transport.requests, []);
     });
   }
 
@@ -247,7 +237,7 @@ describe('URL policy: a name without a public address gets no connection', () =>
   for (const [name, address] of INTERNAL) {
     it(`refuses a name that resolves to ${name} with URL_REFUSED and sends no request`, async () => {
       const { checkReadiness } = await import('../../src/readiness/index.js');
-      const transport = countingFetch();
+      const transport = routedFetch(GOOD_ROUTES);
 
       await assert.rejects(
         () =>
@@ -263,7 +253,7 @@ describe('URL policy: a name without a public address gets no connection', () =>
           return true;
         },
       );
-      assert.equal(transport.calls(), 0);
+      assert.deepEqual(transport.requests, []);
     });
   }
 });
