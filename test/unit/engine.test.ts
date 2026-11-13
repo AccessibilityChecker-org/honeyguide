@@ -254,6 +254,29 @@ describe('reported targets', () => {
 });
 
 describe('messages shown to a reader', () => {
+  it('fills a message from the data that a rule recorded', () => {
+    const dom = new JSDOM('<!doctype html><body><p id="x">hi</p></body>');
+    try {
+      const rule = defineRule({
+        id: 'test-filled-token',
+        agentImpact: AGENT_IMPACT.SERIOUS,
+        selector: 'p',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        help: 'This control needs a name an agent can read.',
+        messages: { fail: 'expected "{{expected}}" here' },
+        evaluate() {
+          this.data({ expected: 'Buy now' });
+          return false;
+        },
+      });
+      const results = runRules(dom.window.document as unknown as Document, [rule]);
+      assert.equal(results.violations[0]?.nodes[0]?.message, 'expected "Buy now" here');
+    } finally {
+      dom.window.close();
+    }
+  });
+
   it('never ships raw template syntax when a rule recorded no data', () => {
     const dom = new JSDOM('<!doctype html><body><p id="x">hi</p></body>');
     try {
