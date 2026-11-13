@@ -24,8 +24,8 @@ import type {
 } from '../readiness/types.js';
 import { USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
-import { scanInWorker } from './dom-scan.js';
-import type { DomStop, DomWorkerOverrides } from './dom-scan.js';
+import { scanInChild } from './dom-scan.js';
+import type { DomChildOverrides, DomStop } from './dom-scan.js';
 import {
   MAX_STYLE_SHEETS,
   MAX_STYLE_SHEET_REQUESTS,
@@ -87,7 +87,7 @@ export interface MainDependencies {
   readonly fetch?: FetchLike;
   /** Cancels the command. The audit result stays when the DOM phase is the part that stops. */
   readonly signal?: AbortSignal;
-  readonly domWorker?: DomWorkerOverrides;
+  readonly domChild?: DomChildOverrides;
 }
 
 export async function main(
@@ -152,7 +152,7 @@ async function runScan(
   if (!args.json) output.error(paint(DIM, banner(args)));
 
   const report = await checkReadiness(args.target, scanOptionsFrom(args, dependencies));
-  const dom = args.dom ? await domPhase(args, report, dependencies) : null;
+  const dom = args.dom ? await domPhase(args, report, dependencies, output) : null;
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
@@ -404,6 +404,7 @@ async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
   dependencies: MainDependencies,
+  output: OutputStream,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;
@@ -431,7 +432,10 @@ async function domPhase(
       timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       styleSheets: args.styleSheets,
       stop,
-      worker: dependencies.domWorker ?? {},
+      child: dependencies.domChild ?? {},
+      stderr: (text) => {
+        output.error(text);
+      },
     });
   } finally {
     await chosen.close();
@@ -467,9 +471,11 @@ interface DomScanOptions {
   readonly timeoutMs: number;
   /** False for `--no-style-sheets`: the scan then sends one request, for the home page. */
   readonly styleSheets: boolean;
-  /** Stops the requests and the worker: the deadline, or the signal of the caller. */
+  /** Stops the requests and the child process: the deadline, or the signal of the caller. */
   readonly stop: AbortSignal;
-  readonly worker: DomWorkerOverrides;
+  readonly child: DomChildOverrides;
+  /** Prints what jsdom wrote to stderr. */
+  readonly stderr: (text: string) => void;
 }
 
 async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
@@ -494,10 +500,11 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
       defaultMaxBytes: DOM_HTML_CAP,
       requestTimeoutMs: options.timeoutMs,
     });
-    const result = await scanInWorker({
-      overrides: options.worker,
+    const result = await scanInChild({
+      overrides: options.child,
       stop: options.stop,
       deadlineMs: options.totalDeadlineMs,
+      stderr: options.stderr,
       page: async () => {
         const response = await client.get(options.site, { headers: { accept: 'text/html' } });
         if (!response.ok) {

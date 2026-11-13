@@ -25,7 +25,7 @@ const REQUIRED = [
   'dist/readiness/guidance.js',
   'dist/adapters/axe.js',
   'dist/cli/main.js',
-  'dist/cli/dom-worker.js',
+  'dist/cli/dom-child.js',
   'dist/html/document.js',
   'dist/net/url-policy.js',
 ];

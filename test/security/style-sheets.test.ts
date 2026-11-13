@@ -19,7 +19,7 @@ import {
   MAX_STYLE_SHEET_TOTAL_BYTES,
 } from '../../src/cli/style-sheets.js';
 import type { FetchLike } from '../../src/net/http-client.js';
-import { BUILT_DOM_WORKER } from '../support/dom-worker.js';
+import { BUILT_DOM_CHILD } from '../support/dom-child.js';
 import { routedFetch } from '../support/readiness.js';
 import { HIDE_LINK, POINTER_CARD, css, loadPage } from '../support/style-sheets.js';
 
@@ -334,7 +334,7 @@ describe('style sheets: jsdom itself sends no request', () => {
         {
           output: { log: (line) => out.push(line), error: () => undefined },
           fetch: stub.fetch,
-          domWorker: { url: BUILT_DOM_WORKER },
+          domChild: { url: BUILT_DOM_CHILD },
         },
       );
       assert.equal(code, 0);

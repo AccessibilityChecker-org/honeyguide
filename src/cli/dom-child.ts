@@ -1,16 +1,15 @@
 /**
- * The worker thread of `honeyguide --dom`: jsdom and the DOM rules.
+ * The child process of `honeyguide --dom`: jsdom and the DOM rules.
  *
  * jsdom parses a page and resolves its cascade in synchronous code, and a page
- * can make that code use gigabytes of memory or run for minutes. In a worker
- * thread, Node stops the code at the heap limit of the worker, and the main
- * thread stops it at the deadline.
+ * can make that code use gigabytes of memory or run for minutes. V8 ends this
+ * process at its heap limit, and the command ends it at the deadline.
  *
- * This thread sends no request. It asks the main thread for each style sheet,
+ * This process sends no request. It asks the command for each style sheet,
  * so the URL policy, the pinned connection and the budget stay in one place.
  */
 
-import { parentPort, workerData } from 'node:worker_threads';
+import { Worker } from 'node:worker_threads';
 
 import type { JSDOM as JsdomConstructor } from 'jsdom';
 
@@ -20,16 +19,11 @@ import { scan } from '../index.js';
 import { countStyleSheets, loadStyleSheets } from './style-sheets.js';
 import type { Sheet, SheetSource } from './style-sheets.js';
 
-export interface DomWorkerData {
-  /** The module that the worker imports as jsdom. */
-  readonly jsdom: string;
-}
-
 export interface DomPage {
   readonly html: string;
   /** The URL that answered, so a relative sheet URL resolves as in a browser. */
   readonly url: string;
-  /** False for `--no-style-sheets`: the worker then asks for no sheet. */
+  /** False for `--no-style-sheets`: the child process then asks for no sheet. */
   readonly styleSheets: boolean;
 }
 
@@ -45,12 +39,12 @@ export interface DomFindings {
   readonly unreadStyleSheets: number;
 }
 
-export type MessageToWorker =
+export type MessageToChild =
   | { readonly type: 'page'; readonly page: DomPage }
   | { readonly type: 'sheet'; readonly id: number; readonly sheet: Sheet | null };
 
-export type MessageFromWorker =
-  /** jsdom is loaded. The main thread sends no request before this message. */
+export type MessageFromChild =
+  /** jsdom is loaded. The command sends no request before this message. */
   | { readonly type: 'ready' }
   | {
       readonly type: 'sheet';
@@ -60,17 +54,22 @@ export type MessageFromWorker =
     }
   | { readonly type: 'done'; readonly result: DomFindings | { readonly error: string } };
 
-const port = parentPort;
-if (port === null) throw new Error('dom-worker.js runs only as a worker thread');
-
-const post = (message: MessageFromWorker): void => {
-  port.postMessage(message);
+const post = (message: MessageFromChild): void => {
+  process.send?.(message);
 };
+
+// The command holds the other end of stdin, so stdin closes when the command
+// ends. A thread reads it, because the code of jsdom is synchronous and no
+// event reaches the main thread while that code runs.
+new Worker(
+  "new (require('node:net').Socket)({ fd: 0 }).on('close', () => process.kill(process.pid, 'SIGKILL')).resume();",
+  { eval: true },
+);
 
 const waiting = new Map<number, (sheet: Sheet | null) => void>();
 let nextId = 0;
 
-const sheetFromMainThread: SheetSource = (url, origins) =>
+const sheetFromCommand: SheetSource = (url, origins) =>
   new Promise((resolve) => {
     nextId += 1;
     waiting.set(nextId, resolve);
@@ -93,7 +92,7 @@ async function scanPage(
     }
     const doc = dom.window.document;
     const sheets = page.styleSheets
-      ? await loadStyleSheets(doc, sheetFromMainThread)
+      ? await loadStyleSheets(doc, sheetFromCommand)
       : { read: 0, unread: countStyleSheets(doc) };
     const results = scan(doc);
     return {
@@ -116,7 +115,7 @@ async function scanPage(
 
 let JSDOM: typeof JsdomConstructor | undefined;
 try {
-  ({ JSDOM } = (await import((workerData as DomWorkerData).jsdom)) as {
+  ({ JSDOM } = (await import(process.argv[2] ?? 'jsdom')) as {
     JSDOM: typeof JsdomConstructor;
   });
 } catch {
@@ -128,7 +127,7 @@ try {
 
 if (JSDOM !== undefined) {
   const loaded = JSDOM;
-  port.on('message', (message: MessageToWorker) => {
+  process.on('message', (message: MessageToChild) => {
     if (message.type === 'sheet') {
       waiting.get(message.id)?.(message.sheet);
       waiting.delete(message.id);

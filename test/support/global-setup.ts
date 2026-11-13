@@ -2,8 +2,8 @@
  * Prepare the inputs that the tests read but that are not source files.
  *
  * `src/version.ts` comes from package.json, the browser bundle test loads
- * `dist/browser/honeyguide.js`, and the CLI tests start the worker of `--dom`
- * from `dist/cli/dom-worker.js`. Vitest runs this once before the first test,
+ * `dist/browser/honeyguide.js`, and the CLI tests start the child process of
+ * `--dom` from `dist/cli/dom-child.js`. Vitest runs this once before the first test,
  * so `npm test` works from a fresh clone without a separate build step. In
  * watch mode it runs again before each rerun, so the bundle test never reads
  * a bundle that is older than the source.

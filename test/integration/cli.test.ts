@@ -8,13 +8,17 @@
  */
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer as createTcpServer } from 'node:net';
+import type { Server, Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import type { DomWorkerOverrides as DomWorker } from '../../src/cli/dom-scan.js';
+import type { DomChildOverrides as DomChild } from '../../src/cli/dom-scan.js';
 import { main } from '../../src/cli/main.js';
-import { BUILT_DOM_WORKER } from '../support/dom-worker.js';
+import { BUILT_DOM_CHILD } from '../support/dom-child.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
@@ -65,18 +69,18 @@ afterEach(() => {
 /** `main`'s dependencies for a test: captured output, no colour, the stub transport. */
 function dependenciesFor(
   sink: ReturnType<typeof collector>,
-  domWorker: Omit<DomWorker, 'url'> = {},
+  domChild: Omit<DomChild, 'url'> = {},
 ): {
   output: ReturnType<typeof collector>['output'];
   colour: boolean;
   fetch: typeof fetch;
-  domWorker: DomWorker;
+  domChild: DomChild;
 } {
   return {
     output: sink.output,
     colour: false,
     fetch: currentFetch,
-    domWorker: { url: BUILT_DOM_WORKER, ...domWorker },
+    domChild: { url: BUILT_DOM_CHILD, ...domChild },
   };
 }
 
@@ -405,25 +409,27 @@ describe('CLI: a page cannot make --dom run without end or use all memory', () =
     readonly code: number;
     readonly score: unknown;
     readonly dom: Record<string, unknown>;
+    /** The lines that the command wrote to stderr. */
+    readonly err: readonly string[];
   }
 
   async function outcomeOf(
     routes: Routes,
-    domWorker: Omit<DomWorker, 'url'>,
+    domChild: Omit<DomChild, 'url'>,
     flags: readonly string[] = [],
     signal?: AbortSignal,
   ): Promise<Outcome> {
     currentFetch = routedFetch(routes).fetch;
     const sink = collector();
     const code = await main([...DOM_ARGS, '--json', ...flags], {
-      ...dependenciesFor(sink, domWorker),
+      ...dependenciesFor(sink, domChild),
       ...(signal === undefined ? {} : { signal }),
     });
-    const report = JSON.parse(sink.out.join('\n')) as Omit<Outcome, 'code'>;
-    return { code, score: report.score, dom: report.dom };
+    const report = JSON.parse(sink.out.join('\n')) as Pick<Outcome, 'score' | 'dom'>;
+    return { code, score: report.score, dom: report.dom, err: sink.err };
   }
 
-  /** The heap that the worker gets in these tests, so that no test needs gigabytes. */
+  /** The heap that the child process gets in these tests, so that no test needs gigabytes. */
   const SMALL_HEAP_MB = 64;
 
   // jsdom keeps the declarations of each rule for each element that the rule
@@ -444,12 +450,56 @@ describe('CLI: a page cannot make --dom run without end or use all memory', () =
       error: 'DOM scan stopped: the page was too large for the DOM scan',
       stopped: 'memory',
     });
+    // V8 writes a report and a stack trace when it ends the child process.
+    assert.deepEqual(outcome.err, []);
+  });
+
+  it('keeps the memory limit when NODE_OPTIONS gives a larger heap', async () => {
+    const before = process.env['NODE_OPTIONS'];
+    process.env['NODE_OPTIONS'] = '--max-old-space-size=4096';
+    try {
+      const { dom } = await outcomeOf(routesWith(RULES_FOR_EACH_ELEMENT, MANY_ELEMENTS), {
+        maxHeapMb: SMALL_HEAP_MB,
+      });
+      assert.equal(dom['stopped'], 'memory');
+    } finally {
+      if (before === undefined) delete process.env['NODE_OPTIONS'];
+      else process.env['NODE_OPTIONS'] = before;
+    }
+  });
+
+  it('gives the exit code when the child process ends for another cause, and prints its stderr', async () => {
+    // The text of V8 starts a line. A line of jsdom that contains it is no memory stop.
+    const note = 'jsdom: FATAL ERROR: a page said out of memory';
+    const outcome = await outcomeOf(ROUTES, { jsdom: jsdomStandIn(`stderr=${note}&exit=3`) });
+    assert.equal(outcome.code, 0);
+    assert.equal(typeof outcome.score, 'number');
+    assert.deepEqual(outcome.dom, {
+      error: 'DOM scan failed: the DOM process ended with exit code 3',
+    });
+    assert.deepEqual(outcome.err, [note]);
+  });
+
+  it('gives a failure when Node cannot start the child process, and keeps the audit result', async () => {
+    const node = process.execPath;
+    process.execPath = '/no/such/node';
+    try {
+      const outcome = await outcomeOf(ROUTES, {});
+      assert.equal(outcome.code, 0);
+      assert.equal(typeof outcome.score, 'number');
+      assert.deepEqual(outcome.dom, { error: 'DOM scan failed: spawn /no/such/node ENOENT' });
+    } finally {
+      process.execPath = node;
+    }
   });
 
   it('scans an ordinary page with the same small limit', async () => {
-    const { dom } = await outcomeOf(routesWith('', MANY_ELEMENTS), { maxHeapMb: SMALL_HEAP_MB });
+    const { dom, err } = await outcomeOf(routesWith('', MANY_ELEMENTS), {
+      maxHeapMb: SMALL_HEAP_MB,
+    });
     assert.equal(dom['error'], undefined);
     assert.deepEqual(dom['violations'], []);
+    assert.deepEqual(err, []);
   });
 
   it('stops the parse of 80,000 @import rules at the deadline, and keeps the audit result', async () => {
@@ -515,7 +565,7 @@ describe('CLI: a page cannot make --dom run without end or use all memory', () =
       ...ROUTES,
       '/': (request) => {
         // The request for the page of the DOM phase starts the wait. The
-        // worker is in the endless parse, or goes there, when the wait ends.
+        // child process is in the endless parse, or goes there, when the wait ends.
         if (request.headers['user-agent'] === 'Honeyguide-DOM/1.0') {
           setTimeout(() => {
             cancel.abort();
@@ -629,7 +679,7 @@ describe('CLI: end to end', () => {
 });
 
 describe('CLI: the command as the package ships it', () => {
-  it('finds its own worker and the installed jsdom, and ends after the DOM phase', async () => {
+  it('finds its own child process file and the installed jsdom, and ends after the DOM phase', async () => {
     const { createServer } = await import('node:http');
     const { execFile } = await import('node:child_process');
     const server = createServer((_request, response) => {
@@ -640,7 +690,7 @@ describe('CLI: the command as the package ships it', () => {
     const address = server.address();
     if (address === null || typeof address === 'string') throw new Error('no port');
     try {
-      // A worker that the command does not stop keeps the process open. The
+      // A child process that the command does not stop keeps the command open. The
       // limit of 60 seconds then stops the process; the command needs about 1.
       const { stdout } = await promisify(execFile)(
         process.execPath,
@@ -664,6 +714,75 @@ describe('CLI: the command as the package ships it', () => {
           resolve();
         });
       });
+    }
+  });
+});
+
+describe('CLI: the child process of --dom', () => {
+  it('ends when a signal kills the command, also in the middle of a parse', async () => {
+    const { createServer } = await import('node:http');
+    const server = createServer((request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(RICH_HOME);
+      // The child process is in the endless parse, or goes there, 300 ms
+      // after the request for the page of the DOM phase.
+      if (request.headers['user-agent'] === 'Honeyguide-DOM/1.0') {
+        setTimeout(() => server.emit('in-parse'), 300);
+      }
+    });
+    const inParse = once(server, 'in-parse');
+    // The child process opens a connection to this server and sends its
+    // process ID. The connection closes when the child process ends.
+    const parses = createTcpServer();
+    const portOf = async (listener: Server): Promise<number> => {
+      await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+      const address = listener.address();
+      if (address === null || typeof address === 'string') throw new Error('no port');
+      return address.port;
+    };
+    const args = [
+      `http://127.0.0.1:${await portOf(server)}`,
+      '--dom',
+      '--json',
+      '--allow-private-addresses',
+      '--no-ua-probes',
+    ];
+    const jsdom = jsdomStandIn(`endless&hold=${await portOf(parses)}`);
+    const command = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '--eval',
+        `import { main } from ${JSON.stringify(new URL('../../dist/cli/main.js', import.meta.url).href)};
+         await main(${JSON.stringify(args)}, { domChild: { jsdom: ${JSON.stringify(jsdom)} } });`,
+      ],
+      { stdio: 'ignore' },
+    );
+    let child: number | undefined;
+    try {
+      const [parse] = (await once(parses, 'connection')) as [Socket];
+      // The end of the child process can reset the connection.
+      parse.on('error', () => undefined);
+      child = Number(String((await once(parse, 'data'))[0]));
+      assert.notEqual(child, command.pid);
+      await inParse;
+      // The wait has a limit, so that a child process that stays alive fails
+      // the test, and the `finally` block then ends it.
+      const closed = new Promise<void>((resolve, reject) => {
+        const limit = setTimeout(reject, 10_000, new Error('the child process did not end'));
+        parse.once('close', () => {
+          clearTimeout(limit);
+          resolve();
+        });
+      });
+      command.kill('SIGKILL');
+      await closed;
+      child = undefined;
+    } finally {
+      command.kill('SIGKILL');
+      if (child !== undefined) process.kill(child, 'SIGKILL');
+      parses.close();
+      server.close();
     }
   });
 });
