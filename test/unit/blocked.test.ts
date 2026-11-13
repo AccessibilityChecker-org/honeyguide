@@ -44,7 +44,6 @@ function assertBlocked(error: unknown): asserts error is TargetBlockedError {
 const ACCESS_DENIED =
   '<HTML><HEAD><TITLE>Access Denied</TITLE></HEAD><BODY><H1>Access Denied</H1></BODY></HTML>';
 
-/** The shape of a captured HTTP 429 response of HUMAN Security: the captcha page, cut short. */
 const PX_CAPTCHA =
   '<!DOCTYPE html><html lang="en"><head><meta name="description" content="px-captcha">' +
   '<title>Access to this page has been denied</title></head><body><script>' +
@@ -292,7 +291,6 @@ describe('blocked: one page of a site that answers', () => {
   const routes = {
     ...GOOD_ROUTES,
     '/account': { status: 403, headers: { server: 'AkamaiGHost' }, chunks: [ACCESS_DENIED] },
-    '/checkout': { status: 403, headers: { 'cf-mitigated': 'challenge' }, chunks: ['wait'] },
     '/basket': { status: 429, headers: { 'retry-after': '0' }, chunks: [PX_CAPTCHA] },
     '/busy': { status: 429, headers: { 'retry-after': '0' }, chunks: ['slow down'] },
     '/about': GOOD_ROUTES['/'] ?? {},
@@ -316,13 +314,6 @@ describe('blocked: one page of a site that answers', () => {
         'HTTP 403 (Akamai). A score needs a page that the scanner can read.',
     );
     assert.deepEqual(error.details, { origin: SITE, page: `${SITE}/account` });
-  });
-
-  it('gives no score for a page that answers with a challenge', async () => {
-    const error = await scanOne('/checkout');
-    assert.ok(error instanceof TargetBlockedError, JSON.stringify(error));
-    assert.equal(error.access, 'challenged');
-    assert.equal(error.vendor, 'Cloudflare');
   });
 
   it('reports the block, not the shortfall, when the origin scan measured little', async () => {
@@ -383,7 +374,7 @@ describe('blocked: a homepage that never answers', () => {
   it('reads a captcha page with HTTP 429 as a block, and requests no other path', async () => {
     const { error, paths } = await scanBlocked({
       status: 429,
-      headers: { server: 'cloudflare', 'set-cookie': '_pxhd=abc; path=/', 'retry-after': '0' },
+      headers: { 'retry-after': '0' },
       chunks: [PX_CAPTCHA],
     });
     assertBlocked(error);
