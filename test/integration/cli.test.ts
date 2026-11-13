@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
+import type { DomWorkerOverrides as DomWorker } from '../../src/cli/dom-scan.js';
 import { main } from '../../src/cli/main.js';
 import { BUILT_DOM_WORKER } from '../support/dom-worker.js';
 import { RICH_HOME } from '../support/fixtures.js';
@@ -60,8 +61,6 @@ beforeEach(() => {
 afterEach(() => {
   currentFetch = routedFetch(ROUTES).fetch;
 });
-
-type DomWorker = NonNullable<NonNullable<Parameters<typeof main>[1]>['domWorker']>;
 
 /** `main`'s dependencies for a test: captured output, no colour, the stub transport. */
 function dependenciesFor(

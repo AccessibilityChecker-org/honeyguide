@@ -83,7 +83,7 @@ async function scanPage(
 ): Promise<DomFindings | { readonly error: string }> {
   const dom = new JSDOM(page.html, { url: page.url });
   try {
-    const major = jsdomMajor(dom.window as unknown as Window);
+    const major = jsdomMajor(dom.window);
     if (major !== undefined && major < JSDOM_WITH_CASCADE) {
       return {
         error:
