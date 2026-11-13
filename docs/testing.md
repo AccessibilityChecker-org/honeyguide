@@ -6,14 +6,14 @@ defect**: each enumerates every place a kind of bug could live and asserts the
 property that rules it out, so a new instance fails the moment it is written,
 whether or not anyone thinks to look for it.
 
+This document explains why the property tests exist, what each one covers, and the two
+rules that govern changes to hot paths and parsers.
+
 `test/integration/browser-findings.test.ts` keeps jsdom and a browser in agreement. The
 suite has no browser, so `test/fixtures/browser-findings.json` holds small documents with
 the findings that Chrome gave for each, and the test compares a jsdom scan with them.
 `npm run record:browser-findings` records them again with a local Chrome, and needs no
 other package. Record again after a change to a rule or to a document, and read the diff.
-
-This document explains why the property tests exist, what each one covers, and the two
-rules that govern changes to hot paths and parsers.
 
 ## Why property tests
 

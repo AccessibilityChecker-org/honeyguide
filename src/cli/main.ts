@@ -501,7 +501,7 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
     // The URL that answered, so a relative sheet URL resolves as in a browser.
     const dom = new JSDOM(response.body, { url: response.url });
     try {
-      const major = jsdomMajor(dom.window as unknown as Window);
+      const major = jsdomMajor(dom.window);
       if (major !== undefined && major < JSDOM_WITH_CASCADE) {
         return {
           error:

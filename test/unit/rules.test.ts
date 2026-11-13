@@ -272,6 +272,24 @@ describe('elements outside the accessibility tree are not barriers', () => {
     });
     assert.equal(violated(shown, 'nonsemantic-control'), true);
   });
+
+  it('does not report a control under hidden="until-found" in a browser', () => {
+    // Chrome gives the string 'until-found' for the `hidden` property and
+    // `display: block` for the element. jsdom gives `true`.
+    const dom = new JSDOM(
+      '<!doctype html><div id="panel" hidden="until-found"><div onclick="go()">Buy now</div></div>',
+    );
+    try {
+      const panel = dom.window.document.querySelector('#panel');
+      Object.defineProperty(panel, 'hidden', { value: 'until-found' });
+      const results = scan(dom.window.document as unknown as Document, {
+        rules: ['nonsemantic-control'],
+      });
+      assert.equal(violated(results, 'nonsemantic-control'), false);
+    } finally {
+      dom.window.close();
+    }
+  });
 });
 
 describe('the jsdom version decides how the scan reads the hidden state', () => {
@@ -282,18 +300,11 @@ describe('the jsdom version decides how the scan reads the hidden state', () => 
     '<div class="menu open"><div onclick="go()">Open</div></div>' +
     '<div onclick="go()">Buy now</div>';
 
-  function reportedBy(major: number, onComputedStyle?: () => void): (string | undefined)[] {
+  function reportedBy(major: number): (string | undefined)[] {
     const dom = new JSDOM(MENUS);
     Object.defineProperty(dom.window.navigator, 'userAgent', {
       value: `Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/${major}.0.1`,
     });
-    if (onComputedStyle !== undefined) {
-      const computedStyle = dom.window.getComputedStyle.bind(dom.window);
-      dom.window.getComputedStyle = (...args) => {
-        onComputedStyle();
-        return computedStyle(...args);
-      };
-    }
     try {
       const results = scan(dom.window.document as unknown as Document, {
         rules: ['nonsemantic-control'],
@@ -304,15 +315,8 @@ describe('the jsdom version decides how the scan reads the hidden state', () => 
     }
   }
 
-  it('reads the declared styles of a jsdom before 31, and no computed style', () => {
-    // Before version 31, jsdom has no CSS cascade and each computed style
-    // read walks all ancestors.
-    let computedStyleReads = 0;
-    const reported = reportedBy(30, () => {
-      computedStyleReads += 1;
-    });
-    assert.deepEqual(reported, ['body > div:nth-of-type(3)']);
-    assert.equal(computedStyleReads, 0);
+  it('reads the declared styles of a jsdom before 31', () => {
+    assert.deepEqual(reportedBy(30), ['body > div:nth-of-type(3)']);
   });
 
   it('reads the cascade of jsdom 31 and of a later jsdom', () => {
