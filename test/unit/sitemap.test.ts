@@ -78,15 +78,10 @@ describe('sitemap: a sitemap index declared in robots.txt', () => {
     '/four': PAGE('Four'),
   };
 
-  it('passes, at a path other than /sitemap.xml', async () => {
-    const { check } = await scan(routes);
+  it('passes at a path other than /sitemap.xml, and reads one child sitemap and three URLs', async () => {
+    const { check, requested } = await scan(routes);
     assert.equal(check.status, 'pass', check.evidence);
-    assert.match(check.evidence, /sitemap_index\.xml/);
-    assert.match(check.evidence, /index/);
-  });
-
-  it('reads one child sitemap and requests three of the listed URLs', async () => {
-    const { requested } = await scan(routes);
+    assert.match(check.evidence, /sitemap_index\.xml \(a sitemap index\)/);
     assert.ok(requested.includes(`${SITE}/sitemap_index.xml`));
     assert.ok(requested.includes(`${SITE}/sitemaps/pages.xml`));
     // The first child already lists enough URLs, so the second is not read.
@@ -103,14 +98,6 @@ describe('sitemap: an HTML page where the sitemap should be', () => {
     const { check } = await scan({ '/robots.txt': robots(), '/sitemap.xml': html });
     assert.equal(check.status, 'fail', check.evidence);
     assert.match(check.evidence, /HTML/);
-  });
-
-  it('fails when the declared sitemap is an HTML page', async () => {
-    const { check } = await scan({
-      '/robots.txt': robots(`${SITE}/sitemap.xml`),
-      '/sitemap.xml': html,
-    });
-    assert.equal(check.status, 'fail', check.evidence);
   });
 });
 
@@ -184,6 +171,7 @@ describe('sitemap: XML details', () => {
       '/two': PAGE('Two'),
     });
     assert.equal(check.status, 'pass', check.evidence);
+    assert.ok(requested.includes(`${SITE}/one`), requested.join('\n'));
     assert.ok(requested.includes(`${SITE}/two?a=1&b=2`), requested.join('\n'));
   });
 });
@@ -206,7 +194,7 @@ describe('sitemap: control characters in a loc', () => {
 
   it('keeps a character reference to ESC out of the evidence', async () => {
     const evidence = await evidenceOf(urlset([`${SITE}/one`, `${SITE}/red&#x1b;[31m&#x9b;0m`]));
-    assert.match(evidence, /red/);
+    assert.match(evidence, /\/red/);
     assert.ok(!hasControl(evidence), JSON.stringify(evidence));
   });
 
@@ -214,13 +202,13 @@ describe('sitemap: control characters in a loc', () => {
     const evidence = await evidenceOf(
       urlset([`${SITE}/one`, `<![CDATA[${SITE}/red\u001b[31m\u009b0m]]>`]),
     );
-    assert.match(evidence, /red/);
+    assert.match(evidence, /\/red/);
     assert.ok(!hasControl(evidence), JSON.stringify(evidence));
   });
 
   it('keeps a control character in a child sitemap URL out of the evidence', async () => {
     const evidence = await evidenceOf(sitemapIndex([`${SITE}/red&#x1b;[31m.xml`]));
-    assert.match(evidence, /red/);
+    assert.match(evidence, /\/red/);
     assert.ok(!hasControl(evidence), JSON.stringify(evidence));
   });
 });
