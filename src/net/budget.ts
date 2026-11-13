@@ -242,17 +242,19 @@ export class ScanBudget {
    * An abort signal for one request: fires on the caller's signal, on the scan
    * deadline, or after `timeoutMs`, whichever comes first.
    *
-   * `AbortSignal.any` would do this in one line but only exists from Node 20,
-   * and Honeyguide supports 18.
+   * The reason on the signal says why it fired: `DeadlineExceededError` for
+   * the time limit and `AbortedError` for the caller, whatever reason the
+   * caller gave. `classifyThrow` and `race` map these reasons to a failure
+   * kind, and a probe hook receives this signal. `AbortSignal.any` passes the
+   * caller's own reason through, and `AbortSignal.timeout` gives a
+   * `TimeoutError` DOMException, so neither keeps that contract.
    */
   signalForRequest(timeoutMs: number): { signal: AbortSignal; dispose: () => void } {
     const controller = new AbortController();
     const effective = this.timeoutFor(timeoutMs);
-    // The timer is deliberately NOT unref'd. An unref'd timer does not hold the
-    // event loop open, so if the request itself is not holding it either, Node
-    // drains the loop and this timeout never fires: the promise waiting on it
-    // hangs forever. `dispose()` clears it in a finally block, so it cannot
-    // outlive the request either way.
+    // Not unref'd, unlike the timer of `AbortSignal.timeout`. When the awaited
+    // work holds nothing open, an unref'd timer lets Node exit before the limit
+    // fires. `dispose()` clears the timer, so it does not outlive the request.
     const timer = setTimeout(() => {
       controller.abort(new DeadlineExceededError(`request exceeded ${effective}ms`));
     }, effective);
