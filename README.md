@@ -107,6 +107,16 @@ MCP, OAuth, UCP, and friends). A failed response is read to 256 KB at most, sinc
 nothing is graded on a 404 page's content. Everything goes out in one wave, so a scan
 of a responsive site takes a few seconds.
 
+`--dom` adds one GET for the home page and one GET for each style sheet that the page
+names, plus one for each redirect hop. On 56 measured pages the sheets are 3 requests for
+the median page, 19 or fewer for 9 pages of 10, and 93 for the largest. The limits are
+100 sheets, 4 MiB for one sheet, 8 MiB for all sheets of a page, and 124 requests. A
+sheet is often on another site than the page (4 of 10 measured sheets are). The scan
+sends such a request to at most 4 other origins, follows a redirect only to an origin
+that the page names, and applies the address policy to each request. The output lists
+each host that got a request (`dom.hosts`) and the request count (`dom.requests`). Use
+`--no-style-sheets` to fetch the home page only.
+
 **Scanning many pages of one site?** Almost all of that is about the _origin_, not the
 page. Fetch it once and reuse it:
 
@@ -235,12 +245,13 @@ How the pieces fit together: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
 
 The DOM rules are static analysis. They can't see `addEventListener` handlers, CSS
 `:hover` behavior, or runtime JS, which is exactly why several report needs-review
-instead of violation. `honeyguide --dom` reads the homepage HTML with jsdom 31 or later,
-as a 1024 by 768 screen. On those bytes it gives the findings that Chrome gives, with one
-known exception: jsdom applies a style sheet that is inside `<noscript>`. It does not
-fetch external style sheets: a control that such a sheet hides is still reported, and a
-pointer cursor from such a sheet is not seen. The output counts those sheets
-(`dom.unreadStyleSheets`). For the page as a user gets it, load
+instead of violation. `honeyguide --dom` reads the homepage HTML and its external style
+sheets with jsdom 31 or later, as a 1024 by 768 screen with scripts off. On 56 real pages
+it gives the findings that Chrome gives for the same bytes, except for 1 finding on 1
+page. It follows an `@import` rule in a sheet of the page, and not in an imported sheet. A sheet that the scan
+could not read stays in `dom.unreadStyleSheets`: a control that such a sheet hides is
+still reported, and a pointer cursor from such a sheet is not seen. A sheet that a script
+loads is not read. For the page as a user gets it, load
 `honeyguide/browser-bundle` in a browser. The readiness audit is fetch-based: JSON-LD injected by JavaScript
 is invisible to it, and applicability detection (API surface, commerce) is heuristic; the
 evidence strings say what was and wasn't detected so you can audit the call. Honeyguide

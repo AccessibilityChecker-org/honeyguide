@@ -27,6 +27,13 @@ import type {
 } from '../readiness/types.js';
 import { USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
+import {
+  MAX_STYLE_SHEETS,
+  MAX_STYLE_SHEET_REQUESTS,
+  MAX_STYLE_SHEET_TOTAL_BYTES,
+  countStyleSheets,
+  loadStyleSheets,
+} from './style-sheets.js';
 
 const EXIT_OK = 0;
 const EXIT_GATE_FAILED = 1;
@@ -54,6 +61,8 @@ const IMPACT_COLOUR: Readonly<Record<Impact, string>> = { high: RED, medium: YEL
 
 const MAX_LISTED_FIXES = 5;
 const DOM_HTML_CAP = 2 * 1024 * 1024;
+/** The home page and its redirect hops. */
+const DOM_PAGE_REQUESTS = 4;
 
 // The library's own defaults, restated so the banner, the audit and `--dom`
 // cannot disagree about what the user was promised.
@@ -127,6 +136,14 @@ function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): Re
   };
 }
 
+/** What the scan will send, said before the first request. */
+function banner(args: ParsedArgs): string {
+  const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
+  const sheets = args.styleSheets ? ` and at most ${MAX_STYLE_SHEETS} style sheets` : '';
+  const dom = args.dom ? `, plus the home page${sheets} for --dom` : '';
+  return `  scanning ${args.target}: about 40 polite requests plus redirect hops${dom}, at most ${seconds}s`;
+}
+
 async function runScan(
   args: ParsedArgs,
   renderer: Renderer,
@@ -134,15 +151,7 @@ async function runScan(
 ): Promise<number> {
   const transport = dependencies.fetch;
   const { output, paint } = renderer;
-  if (!args.json) {
-    const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
-    output.error(
-      paint(
-        DIM,
-        `  scanning ${args.target}: about 40 polite requests plus redirect hops, at most ${seconds}s`,
-      ),
-    );
-  }
+  if (!args.json) output.error(paint(DIM, banner(args)));
 
   const report = await checkReadiness(args.target, scanOptionsFrom(args, transport));
   const dom = args.dom
@@ -172,11 +181,17 @@ export interface DomSummary {
   readonly error?: string;
   readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
   readonly incomplete?: readonly { id: string; nodes: number }[];
+  /** The external style sheets that jsdom applied for the findings. */
+  readonly readStyleSheets?: number;
   /**
-   * How many external style sheets the page names. The scan does not fetch
-   * them, so it cannot see what they hide or which cursor they give.
+   * The external style sheets that a browser applies and this scan did not
+   * read. The scan cannot see what they hide or which cursor they give.
    */
   readonly unreadStyleSheets?: number;
+  /** The requests of the DOM phase: the home page, the sheets, and each redirect hop. */
+  readonly requests?: number;
+  /** Each host that got a request of the DOM phase. */
+  readonly hosts?: readonly string[];
 }
 
 function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer: Renderer): void {
@@ -351,15 +366,22 @@ function renderDom(dom: DomSummary, { output, paint }: Renderer): void {
       `    ${paint(YELLOW, '~')} ${finding.id}  ${paint(DIM, `${finding.nodes} node(s) need review`)}`,
     );
   }
-  renderUnreadStyleSheets(dom.unreadStyleSheets, { output, paint });
+  renderStyleSheets(dom, { output, paint });
   output.log(
     `    ${paint(DIM, 'Static HTML only: run the browser example for the hydrated DOM.')}`,
   );
 }
 
-function renderUnreadStyleSheets(unread = 0, { output, paint }: Renderer): void {
+function renderStyleSheets(dom: DomSummary, { output, paint }: Renderer): void {
+  const plural = (count: number, noun: string): string =>
+    `${count} ${noun}${count === 1 ? '' : 's'}`;
+  const read = plural(dom.readStyleSheets ?? 0, 'external style sheet');
+  const sent = `${plural(dom.requests ?? 0, 'request')} to ${(dom.hosts ?? []).join(', ')}`;
+  output.log(`    ${paint(DIM, `${read} read. ${sent}.`)}`);
+
+  const unread = dom.unreadStyleSheets ?? 0;
   if (unread === 0) return;
-  const sheets = `${unread} external style sheet${unread === 1 ? '' : 's'}`;
+  const sheets = plural(unread, 'external style sheet');
   output.log(`    ${paint(YELLOW, '!')} Not measured without a browser: the effect of ${sheets}.`);
   output.log(
     `      ${paint(DIM, 'They can hide an element that has a finding here, and they can give a pointer cursor.')}`,
@@ -402,6 +424,7 @@ async function domPhase(
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
       timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      styleSheets: args.styleSheets,
       loadJsdom,
     });
   } finally {
@@ -418,19 +441,10 @@ async function transportFor(
   return createPinnedFetch({ policy });
 }
 
-/** The style sheets that a page names with a `<link>` element or an `@import` rule. */
-function countExternalStyleSheets(doc: Document): number {
-  let imports = 0;
-  for (const sheet of doc.styleSheets) {
-    for (const rule of sheet.cssRules) if ('href' in rule) imports += 1;
-  }
-  return doc.querySelectorAll('link[rel~="stylesheet" i][href]').length + imports;
-}
-
 /**
- * Fetch the homepage and run the DOM rules over it.
+ * Fetch the homepage and its style sheets, and run the DOM rules over them.
  *
- * The fetch goes through the same URL policy, byte cap, deadline and
+ * Each fetch goes through the same URL policy, byte cap, deadline and
  * per-request timeout as the readiness audit, so `--dom` is not a side door
  * around any of them. It had its own hardcoded 30-second budget and never saw
  * `--deadline` or `--timeout`, so `--deadline=2000` was honoured for the audit
@@ -443,6 +457,8 @@ interface DomScanOptions {
   /** The same wall-clock limit the banner promised, not a second hidden one. */
   readonly deadlineMs: number;
   readonly timeoutMs: number;
+  /** False for `--no-style-sheets`: the scan then sends one request, for the home page. */
+  readonly styleSheets: boolean;
   readonly loadJsdom: JsdomLoader;
 }
 
@@ -458,11 +474,17 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
   try {
     const budget = new ScanBudget({
       deadlineMs: options.deadlineMs,
-      maxTotalBytes: DOM_HTML_CAP,
-      maxRequests: 4,
+      maxTotalBytes: DOM_HTML_CAP + MAX_STYLE_SHEET_TOTAL_BYTES,
+      maxRequests: DOM_PAGE_REQUESTS + MAX_STYLE_SHEET_REQUESTS,
     });
+    // A sheet can be on a host that the user did not name, so the report
+    // lists each host that a request of this phase reached.
+    const hosts = new Set<string>();
     const client = new HttpClient({
-      fetchImpl: options.fetchImpl,
+      fetchImpl: async (url, init) => {
+        hosts.add(new URL(url).host);
+        return options.fetchImpl(url, init);
+      },
       policy: options.policy,
       budget,
       userAgent: 'Honeyguide-DOM/1.0',
@@ -476,7 +498,8 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
     }
 
     const { scan } = await import('../index.js');
-    const dom = new JSDOM(response.body, { url: `${site}/` });
+    // The URL that answered, so a relative sheet URL resolves as in a browser.
+    const dom = new JSDOM(response.body, { url: response.url });
     try {
       const major = jsdomMajor(dom.window as unknown as Window);
       if (major !== undefined && major < JSDOM_WITH_CASCADE) {
@@ -486,7 +509,11 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
             `Run \`npm i -D jsdom@latest\` (${JSDOM_WITH_CASCADE} or later).`,
         };
       }
-      const results = scan(dom.window.document);
+      const doc = dom.window.document;
+      const sheets = options.styleSheets
+        ? await loadStyleSheets(doc, client)
+        : { read: 0, unread: countStyleSheets(doc) };
+      const results = scan(doc);
       return {
         violations: results.violations.map((finding) => ({
           id: finding.id,
@@ -497,7 +524,10 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
           id: finding.id,
           nodes: finding.nodes.length,
         })),
-        unreadStyleSheets: countExternalStyleSheets(dom.window.document),
+        readStyleSheets: sheets.read,
+        unreadStyleSheets: sheets.unread,
+        requests: budget.snapshot().requestsMade,
+        hosts: [...hosts],
       };
     } finally {
       dom.window.close();

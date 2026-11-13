@@ -16,6 +16,7 @@ describe('CLI: argument parsing', () => {
     assert.equal(args.target, 'example.com');
     assert.equal(args.json, false);
     assert.equal(args.uaProbes, true);
+    assert.equal(args.styleSheets, true);
     assert.deepEqual(args.gate, { kind: 'tier', tier: 'not-ready' });
   });
 
@@ -26,6 +27,7 @@ describe('CLI: argument parsing', () => {
       '--probe',
       '--probe-error-contract',
       '--no-ua-probes',
+      '--no-style-sheets',
       '--timeout=5000',
       '--fail-on=65',
     ]);
@@ -33,6 +35,7 @@ describe('CLI: argument parsing', () => {
     assert.equal(args.probe, true);
     assert.equal(args.probeCallUnknownTool, true);
     assert.equal(args.uaProbes, false);
+    assert.equal(args.styleSheets, false);
     assert.equal(args.timeoutMs, 5000);
     assert.deepEqual(args.gate, { kind: 'score', minimum: 65 });
   });

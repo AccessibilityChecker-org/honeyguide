@@ -43,9 +43,17 @@ carries its own format version, and any calibration change is listed here.
   query, a more specific rule, a cascade layer, a closed `<dialog>`, a `popover` and
   `hidden="until-found"` now give the same result in jsdom as in Chrome. Before, the scan
   reported controls that such a rule hides, and missed controls that a later rule shows.
-- `honeyguide --dom` reports `dom.unreadStyleSheets`: the external style sheets that the
-  page names. The scan does not fetch them, so what they hide or style is not measured
-  without a browser. The text report says so.
+- `honeyguide --dom` reads the external style sheets of the home page, so a control that
+  a sheet hides is not reported and a pointer cursor from a sheet is seen. On 56 real
+  pages, 650 findings that Chrome does not give and 277 findings that only Chrome gave
+  became 1 and 0. The scan fetches each sheet through its own HTTP client, with the
+  address policy and the budgets; jsdom sends no request. It follows an `@import` rule in
+  a sheet of the page. Limits: 100 sheets, 4 MiB for one sheet, 8 MiB for one page, 4
+  origins other than the page. `--no-style-sheets` turns the requests off.
+- `honeyguide --dom` reports `dom.readStyleSheets`, `dom.unreadStyleSheets`,
+  `dom.requests` and `dom.hosts`: the sheets that it applied, the sheets that it could
+  not read, the requests of the DOM phase, and each host that got one. The text report
+  keeps the note "Not measured without a browser" for the unread sheets.
 - The pinned transport uses undici 8. Over HTTPS, a scan now also accepts zstd
   compression. The scan stays on HTTP/1.1.
 - The OpenAPI checks use swagger-parser 13. A `$ref` to `__proto__` is now a missing

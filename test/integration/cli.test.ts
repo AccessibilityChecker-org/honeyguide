@@ -71,18 +71,22 @@ function dependenciesFor(sink: ReturnType<typeof collector>): {
 
 const DOM_ARGS = [TARGET, '--dom', '--allow-private-addresses', '--no-ua-probes'];
 
+/** A home page with this extra `<head>` and `<main>` content. */
+function homeWith(head: string, main = ''): Routes[string] {
+  const home = RICH_HOME.replace('<head>', `<head>${head}`).replace('<main>', `<main>${main}`);
+  return { headers: { 'content-type': 'text/html' }, chunks: [home] };
+}
+
+function routesWith(head: string, main = '', sheets: Routes = {}): Routes {
+  return { ...ROUTES, ...sheets, '/': homeWith(head, main) };
+}
+
 /** The `dom` part of the `--json` output for a home page with this `<head>` content. */
 async function domSummaryFor(
   head: string,
   jsdom?: NonNullable<Parameters<typeof main>[1]>['jsdom'],
 ): Promise<Record<string, unknown>> {
-  currentFetch = routedFetch({
-    ...ROUTES,
-    '/': {
-      headers: { 'content-type': 'text/html' },
-      chunks: [RICH_HOME.replace('<head>', `<head>${head}`)],
-    },
-  }).fetch;
+  currentFetch = routedFetch(routesWith(head)).fetch;
   const sink = collector();
   const code = await main([...DOM_ARGS, '--json'], {
     ...dependenciesFor(sink),
@@ -111,8 +115,8 @@ const THREE_STYLE_SHEETS =
 
 describe('CLI: --dom says what it cannot measure without a browser', () => {
   it('counts the external style sheets that the scan did not read', async () => {
-    // jsdom fetches no style sheet. A class that such a sheet hides stays
-    // visible to the rules, so the output must name the gap.
+    // The site answers 404 for each sheet. A class that such a sheet hides
+    // stays visible to the rules, so the output must name the gap.
     assert.equal((await domSummaryFor(THREE_STYLE_SHEETS))['unreadStyleSheets'], 3);
     assert.equal(
       (await domSummaryFor('<style>.menu { display: none }</style>'))['unreadStyleSheets'],
@@ -122,13 +126,7 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
 
   it('prints the gap in the text report, and prints nothing when there is none', async () => {
     const report = async (head: string): Promise<string> => {
-      currentFetch = routedFetch({
-        ...ROUTES,
-        '/': {
-          headers: { 'content-type': 'text/html' },
-          chunks: [RICH_HOME.replace('<head>', `<head>${head}`)],
-        },
-      }).fetch;
+      currentFetch = routedFetch(routesWith(head)).fetch;
       const sink = collector();
       assert.equal(await main(DOM_ARGS, dependenciesFor(sink)), 0);
       return sink.out.join('\n');
@@ -153,7 +151,14 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
 
   it('gives findings from a jsdom after the first one with a cascade', async () => {
     const dom = await domSummaryFor('', jsdomVersion(32));
-    assert.deepEqual(Object.keys(dom), ['violations', 'incomplete', 'unreadStyleSheets']);
+    assert.deepEqual(Object.keys(dom), [
+      'violations',
+      'incomplete',
+      'readStyleSheets',
+      'unreadStyleSheets',
+      'requests',
+      'hosts',
+    ]);
   });
 
   it('runs the DOM rules only when the command has --dom', async () => {
@@ -168,6 +173,167 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
   it('says that jsdom is missing when the package is not installed', async () => {
     const dom = await domSummaryFor('', () => Promise.reject(new Error('Cannot find package')));
     assert.match(String(dom['error']), /^jsdom not installed/);
+  });
+});
+
+const CSS = { 'content-type': 'text/css' };
+const VAGUE_LINK =
+  '<a class="vague" href="/more">click here</a><div class="card">Trail boots</div>';
+
+describe('CLI: --dom reads the external style sheets of the page', () => {
+  /** Scan a home page with a vague link and a card, and give the `dom` result and the requests. */
+  async function scanWithSheets(
+    head: string,
+    sheets: Routes,
+    flags: readonly string[] = [],
+  ): Promise<{ dom: Record<string, unknown>; text: string; sheetRequests: string[] }> {
+    const stub = routedFetch(routesWith(head, VAGUE_LINK, sheets));
+    currentFetch = stub.fetch;
+    const json = collector();
+    assert.equal(await main([...DOM_ARGS, '--json', ...flags], dependenciesFor(json)), 0);
+    const sheetRequests = stub.requests
+      .map((request) => request.url)
+      .filter((url) => url.endsWith('.css'));
+    const text = collector();
+    assert.equal(await main([...DOM_ARGS, ...flags], dependenciesFor(text)), 0);
+    return {
+      dom: (JSON.parse(json.out.join('\n')) as { dom: Record<string, unknown> }).dom,
+      text: text.out.join('\n'),
+      sheetRequests,
+    };
+  }
+
+  const nodes = (
+    dom: Record<string, unknown>,
+    kind: 'violations' | 'incomplete',
+    id: string,
+  ): number =>
+    (dom[kind] as { id: string; nodes: number }[]).find((finding) => finding.id === id)?.nodes ?? 0;
+
+  const TWO_SHEETS =
+    '<link rel="stylesheet" href="/hide.css"><link rel="stylesheet" href="http://127.0.0.2:8080/cursor.css">';
+  const SHEETS: Routes = {
+    '/hide.css': { headers: CSS, chunks: ['.vague { display: none }'] },
+    '/cursor.css': { headers: CSS, chunks: ['.card { cursor: pointer }'] },
+  };
+
+  it('gives the findings of the page with its sheets: a hidden link goes, a pointer cursor comes', async () => {
+    const without = await scanWithSheets('', {});
+    const withSheets = await scanWithSheets(TWO_SHEETS, SHEETS);
+    assert.equal(nodes(without.dom, 'violations', 'honeyguide-ambiguous-control-name'), 1);
+    assert.equal(nodes(withSheets.dom, 'violations', 'honeyguide-ambiguous-control-name'), 0);
+    assert.equal(nodes(without.dom, 'incomplete', 'honeyguide-nonsemantic-control'), 0);
+    assert.equal(nodes(withSheets.dom, 'incomplete', 'honeyguide-nonsemantic-control'), 1);
+  });
+
+  it('reports the sheets, the requests and the hosts of the DOM phase', async () => {
+    const { dom, text } = await scanWithSheets(TWO_SHEETS, SHEETS);
+    assert.deepEqual(
+      [dom['readStyleSheets'], dom['unreadStyleSheets'], dom['requests'], dom['hosts']],
+      [2, 0, 3, ['127.0.0.1:8080', '127.0.0.2:8080']],
+    );
+    assert.match(
+      text,
+      /2 external style sheets read\. 3 requests to 127\.0\.0\.1:8080, 127\.0\.0\.2:8080\./,
+    );
+    assert.doesNotMatch(text, /Not measured/);
+  });
+
+  it('reports one request to one host for a page with no sheet', async () => {
+    const { dom, text } = await scanWithSheets('', {});
+    assert.deepEqual(
+      [dom['readStyleSheets'], dom['unreadStyleSheets'], dom['requests'], dom['hosts']],
+      [0, 0, 1, ['127.0.0.1:8080']],
+    );
+    assert.match(text, /0 external style sheets read\. 1 request to 127\.0\.0\.1:8080\./);
+  });
+
+  it('keeps the note for the sheets that it could not read', async () => {
+    const { dom, text } = await scanWithSheets(
+      `${TWO_SHEETS}<link rel="stylesheet" href="/gone.css">`,
+      SHEETS,
+    );
+    assert.deepEqual([dom['readStyleSheets'], dom['unreadStyleSheets']], [2, 1]);
+    assert.match(text, /2 external style sheets read\./);
+    assert.match(text, /! Not measured without a browser: the effect of 1 external style sheet\./);
+  });
+
+  it('sends no style sheet request with --no-style-sheets, and counts each sheet as unread', async () => {
+    const { dom, text, sheetRequests } = await scanWithSheets(TWO_SHEETS, SHEETS, [
+      '--no-style-sheets',
+    ]);
+    assert.deepEqual(sheetRequests, []);
+    assert.deepEqual(
+      [dom['readStyleSheets'], dom['unreadStyleSheets'], dom['requests'], dom['hosts']],
+      [0, 2, 1, ['127.0.0.1:8080']],
+    );
+    assert.equal(nodes(dom, 'violations', 'honeyguide-ambiguous-control-name'), 1);
+    assert.match(text, /the effect of 2 external style sheets\./);
+  });
+
+  it('resolves a relative sheet URL against the page that answered after a redirect', async () => {
+    const stub = routedFetch({
+      ...ROUTES,
+      '/': { status: 302, headers: { location: '/en/' } },
+      '/en/': homeWith('<link rel="stylesheet" href="hide.css">', VAGUE_LINK),
+      '/en/hide.css': { headers: CSS, chunks: ['.vague { display: none }'] },
+    });
+    const sink = collector();
+    assert.equal(
+      await main([...DOM_ARGS, '--json'], { ...dependenciesFor(sink), fetch: stub.fetch }),
+      0,
+    );
+    const dom = (JSON.parse(sink.out.join('\n')) as { dom: Record<string, unknown> }).dom;
+    assert.deepEqual([dom['readStyleSheets'], dom['unreadStyleSheets']], [1, 0]);
+  });
+
+  it('sends at most 124 requests in the DOM phase', async () => {
+    // Each of 100 sheets needs two requests here, and the home page needs one.
+    const names = Array.from({ length: 150 }, (_unused, index) => `/s${index}.css`);
+    const redirects = Object.fromEntries(
+      names.map((name) => [name, { status: 302, headers: { location: `/v2${name}` } }]),
+    );
+    const sheets = Object.fromEntries(
+      names.map((name) => [`/v2${name}`, { headers: CSS, chunks: [''] }]),
+    );
+    const { dom } = await scanWithSheets(
+      names.map((name) => `<link rel="stylesheet" href="${name}">`).join(''),
+      { ...redirects, ...sheets },
+    );
+    assert.equal(dom['requests'], 124);
+    assert.equal(dom['unreadStyleSheets'], 150 - (dom['readStyleSheets'] as number));
+    assert.ok((dom['readStyleSheets'] as number) >= 23, 'each sheet that got two requests is read');
+  });
+
+  it('gives jsdom at most 8 MiB of sheets for one page', async () => {
+    const threeMebibytes = `/*${'x'.repeat(3 * 1024 * 1024)}*/`;
+    const names = ['/a.css', '/b.css', '/c.css', '/d.css'];
+    const { dom } = await scanWithSheets(
+      names.map((name) => `<link rel="stylesheet" href="${name}">`).join(''),
+      Object.fromEntries(names.map((name) => [name, { headers: CSS, chunks: [threeMebibytes] }])),
+    );
+    assert.deepEqual([dom['readStyleSheets'], dom['unreadStyleSheets']], [2, 2]);
+  });
+
+  it('names the extra requests of --dom before the scan starts', async () => {
+    const banner = async (flags: readonly string[]): Promise<string> => {
+      const sink = collector();
+      await main(
+        [TARGET, '--allow-private-addresses', '--no-ua-probes', ...flags],
+        dependenciesFor(sink),
+      );
+      return sink.err.join('\n');
+    };
+    assert.match(
+      await banner(['--dom']),
+      /plus the home page and at most 100 style sheets for --dom, at most 60s/,
+    );
+    assert.match(
+      await banner(['--dom', '--no-style-sheets']),
+      /plus the home page for --dom, at most 60s/,
+    );
+    assert.match(await banner([]), /plus redirect hops, at most 60s/);
+    assert.equal(await banner(['--json', '--dom']), '');
   });
 });
 
