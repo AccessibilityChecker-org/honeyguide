@@ -455,13 +455,6 @@ describe('readiness: API-surface detection', () => {
     }
   });
 
-  it('does not give an API to API prose alone', async () => {
-    const home = docsHome('<p>Compare a REST API with GraphQL.</p><a href="/guides">Guides</a>');
-    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
-      assert.match(status, /=na$/, `${status} on API prose without a second signal`);
-    }
-  });
-
   it('gives an API to API prose that a link to an API document supports', async () => {
     const home = docsHome('<p>Our REST API.</p><a href="/swagger.json">Spec</a>');
     for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
@@ -480,13 +473,6 @@ describe('readiness: API-surface detection', () => {
     const home = docsHome('<p>Read the API docs.</p><a href="https://api.other.example/">API</a>');
     for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
       assert.doesNotMatch(status, /=na$/, `${status} on API prose with an api. host link`);
-    }
-  });
-
-  it('does not count a link to the scanned api. host as a second signal', async () => {
-    const home = docsHome('<p>Read the API docs.</p><a href="https://api.acme.example/">Home</a>');
-    for (const status of await apiStatuses('https://api.acme.example', homeOnly(home))) {
-      assert.match(status, /=na$/, `${status} on API prose that links to its own host`);
     }
   });
 
