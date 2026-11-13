@@ -449,7 +449,9 @@ describe('readiness: API-surface detection', () => {
   });
 
   it('gives an API to a site that links to a separate developer host', async () => {
-    const home = docsHome('<a href="https://developer.acme.example/">Developers</a>');
+    // A broken href before it must not stop the scan of the links that follow.
+    const home = docsHome(`<a href="http://[broken">Old post</a>
+      <a href="https://developer.acme.example/">Developers</a>`);
     for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
       assert.doesNotMatch(status, /=na$/, `${status} on a site with a developer host`);
     }
@@ -462,10 +464,19 @@ describe('readiness: API-surface detection', () => {
     }
   });
 
-  it('does not count a tag page that repeats the prose word as an API document', async () => {
-    const blog = docsHome('<p>Five GraphQL tips.</p><a href="/tags/graphql">GraphQL</a>');
+  it('does not count a tag page or a longer path that starts with graphql as an API document', async () => {
+    const blog = docsHome(`<p>Five GraphQL tips.</p>
+      <a href="/tags/graphql">GraphQL</a><a href="/graphql-meetups">Meetups</a>`);
     for (const status of await apiStatuses('https://blog.example', homeOnly(blog))) {
-      assert.match(status, /=na$/, `${status} on a blog with a GraphQL tag page`);
+      assert.match(status, /=na$/, `${status} on a blog with GraphQL pages`);
+    }
+  });
+
+  it('counts developer. and api. only as the first label of another host', async () => {
+    const home = docsHome(`<p>Read the API docs.</p>
+      <a href="https://fordevelopers.example/">Jobs</a><a href="https://openapi.example/">Tools</a>`);
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on hosts that contain developers. or api. later`);
     }
   });
 
