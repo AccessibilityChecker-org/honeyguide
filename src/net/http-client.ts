@@ -28,7 +28,7 @@
 import { errorMessage, isHoneyguideError } from '../errors.js';
 import type { ScanBudget } from './budget.js';
 import type { UrlPolicy } from './url-policy.js';
-import { UrlBlockedError } from '../errors.js';
+import { UrlRefusedError } from '../errors.js';
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -72,7 +72,7 @@ export class ResponseHeaders {
 }
 
 export type FailureKind =
-  | 'blocked'
+  | 'refused'
   | 'network'
   | 'timeout'
   | 'budget'
@@ -99,7 +99,7 @@ const NO_EVIDENCE_FAILURE_KINDS = {
   budget: true,
   aborted: true,
   'circuit-open': true,
-  blocked: true,
+  refused: true,
   'rate-limited': true,
   network: false,
   timeout: false,
@@ -113,7 +113,7 @@ export function carriesNoEvidence(failure: RequestFailure | null): boolean {
 export interface RequestFailure {
   readonly kind: FailureKind;
   readonly message: string;
-  /** Present for `blocked`: the URL policy's stable reason slug. */
+  /** Present for `refused`: the URL policy's stable reason slug. */
   readonly reason?: string;
 }
 
@@ -415,7 +415,7 @@ export class HttpClient {
       this.options.budget.noteRefusal();
       return done(
         failed(hop.url, {
-          kind: 'blocked',
+          kind: 'refused',
           reason: 'outside-request-origin',
           message:
             `refusing to follow this request to ${originOf(hop.url) ?? hop.url}: ` +
@@ -436,13 +436,13 @@ export class HttpClient {
     } catch (error) {
       return done(failed(hop.url, classifyThrow(error)));
     }
-    if (allowed instanceof UrlBlockedError) {
+    if (allowed instanceof UrlRefusedError) {
       // The scanner declined the destination. Nothing was sent, so a check
       // reading this must report `na` rather than the target's absence.
       this.options.budget.noteRefusal();
       return done(
         failed(hop.url, {
-          kind: 'blocked',
+          kind: 'refused',
           message: allowed.message,
           reason: allowed.reason,
         }),

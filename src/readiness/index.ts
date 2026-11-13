@@ -28,7 +28,7 @@ import {
   BudgetExceededError,
   InvalidArgumentError,
   TargetUnreachableError,
-  UrlBlockedError,
+  UrlRefusedError,
   errorMessage,
 } from '../errors.js';
 import { ScanBudget } from '../net/budget.js';
@@ -503,7 +503,7 @@ export function normalizeSite(site: unknown): string {
  *
  * @throws {InvalidArgumentError}   an option is the wrong type or out of range
  * @throws {TargetUnreachableError} the homepage could not be fetched at all
- * @throws {UrlBlockedError}        the target itself is not a permitted destination
+ * @throws {UrlRefusedError}        the target itself is not a permitted destination
  */
 export async function checkReadiness(
   site: string,
@@ -897,9 +897,9 @@ function assertResponseReachable(home: HttpResponse, target: string): void {
     );
   }
 
-  if (failure?.kind === 'blocked') {
+  if (failure?.kind === 'refused') {
     // A refusal is not a broken site, so it must not read like one.
-    throw new UrlBlockedError(failure.reason ?? 'refused', `will not scan ${target}: ${reason}`, {
+    throw new UrlRefusedError(failure.reason ?? 'refused', `will not scan ${target}: ${reason}`, {
       details: { origin: target },
     });
   }

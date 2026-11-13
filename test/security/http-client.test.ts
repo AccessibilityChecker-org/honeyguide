@@ -69,7 +69,7 @@ describe('HTTP client: redirects are revalidated', () => {
     );
     const response = await client.get('https://example.com/');
     assert.equal(response.status, 0);
-    assert.equal(response.failure?.kind, 'blocked');
+    assert.equal(response.failure?.kind, 'refused');
     assert.equal(response.failure?.reason, 'non-public-address');
     assert.equal(response.body, '');
   });
@@ -87,7 +87,7 @@ describe('HTTP client: redirects are revalidated', () => {
         : { status: 302, headers: { location: next } };
     });
     const response = await client.get('https://example.com/');
-    assert.equal(response.failure?.kind, 'blocked');
+    assert.equal(response.failure?.kind, 'refused');
     assert.equal(response.redirectChain.length, 3);
   });
 

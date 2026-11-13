@@ -31,8 +31,14 @@ export type { NodeResult, RuleResult } from './core/engine.js';
 export type { Rule, RuleContext, RuleData, RuleVerdict } from './define-rule.js';
 export type { ImpactTally, ResultsSummary } from './results.js';
 export {
+  AbortedError,
+  BudgetExceededError,
+  DeadlineExceededError,
   HoneyguideError,
   InvalidArgumentError,
+  TargetUnreachableError,
+  UnsupportedEnvironmentError,
+  UrlRefusedError,
   isHoneyguideError,
   type HoneyguideErrorCode,
 } from './errors.js';

@@ -9,6 +9,11 @@ carries its own format version, and any calibration change is listed here.
 
 ### Added
 
+- The package entry point exports each error class: `UrlRefusedError`,
+  `TargetUnreachableError`, `BudgetExceededError`, `DeadlineExceededError`,
+  `AbortedError` and `UnsupportedEnvironmentError`, next to `HoneyguideError` and
+  `InvalidArgumentError`. A caller can use `instanceof` to tell the failures apart.
+
 - `scanOrigin(site)` and `scanPage(url, origin)` in `honeyguide/readiness`. The origin
   scan makes the requests that are about the site; a page scan makes one. A scanner that
   audits many pages of one site should fetch the origin once and reuse it.
@@ -22,6 +27,10 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- **Breaking:** the error class `UrlBlockedError` is now `UrlRefusedError`, and its
+  `code` `URL_BLOCKED` is now `URL_REFUSED`. The `failure.kind` of a request that the
+  URL policy refused is now `refused`, not `blocked`. The word "blocked" stays free for
+  a site that blocks the scanner.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

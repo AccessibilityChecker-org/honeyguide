@@ -64,6 +64,30 @@ in. Each bucket reports how many checks were `unmeasured` and how many were
 `notApplicable`, and a scan that measured less than two thirds of the applicable weight
 throws instead of returning a number.
 
+## Errors
+
+Each error that a scan throws is a `HoneyguideError` with a stable `code`. The package
+entry point exports each class, so a caller can use `instanceof`:
+
+```js
+import { TargetUnreachableError, UrlRefusedError } from 'honeyguide';
+```
+
+| Class                         | `code`                    | When                                                          |
+| ----------------------------- | ------------------------- | ------------------------------------------------------------- |
+| `InvalidArgumentError`        | `INVALID_ARGUMENT`        | An argument or an option has the wrong type or range.         |
+| `UrlRefusedError`             | `URL_REFUSED`             | The URL policy refused the target. No connection was made.    |
+| `TargetUnreachableError`      | `TARGET_UNREACHABLE`      | The homepage gave no answer, or too few requests got answers. |
+| `BudgetExceededError`         | `BUDGET_EXCEEDED`         | The request or byte budget left too little to score.          |
+| `DeadlineExceededError`       | `DEADLINE_EXCEEDED`       | A step of the scan passed the deadline.                       |
+| `AbortedError`                | `ABORTED`                 | The caller aborted the scan with `signal`.                    |
+| `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.         |
+
+`UrlRefusedError` also carries `reason`, a stable slug such as `non-public-address` or
+`dns-failure`. When the homepage request reaches its timeout or the caller aborts it,
+`checkReadiness` throws `TargetUnreachableError`, and `details.kind` is `timeout` or
+`aborted`.
+
 ## Scoring model
 
 One score from three parts. All weights and thresholds below are Honeyguide's own
@@ -299,6 +323,6 @@ results (no extra fetches): `ai_search_visibility`, `browser_agent_usability`,
 - Applicability detection (API surface, commerce) is heuristic; `na` evidence strings say
   what was and wasn't detected so you can audit the decision.
 - Results reflect live network behavior; a flaky CDN can move a borderline check between
-  runs even with the retry. Gate CI on the `blocked` tier or a threshold with headroom.
+  runs even with the retry. Gate CI on the `not-ready` tier or a threshold with headroom.
 - A score is not a proof: the definitive test is still driving a real agent through your
   funnel. Honeyguide's [validation loop](./validation.md) exists for exactly that reason.

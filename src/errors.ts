@@ -17,7 +17,7 @@ export type HoneyguideErrorCode =
   /** The runtime is missing something the library needs (e.g. no global fetch). */
   | 'UNSUPPORTED_ENVIRONMENT'
   /** An outbound request was refused by the URL policy before any connection. */
-  | 'URL_BLOCKED'
+  | 'URL_REFUSED'
   /** The target could not be reached at all, so there is nothing to report on. */
   | 'TARGET_UNREACHABLE'
   /** A response exceeded its size cap and was truncated or dropped. */
@@ -57,13 +57,13 @@ export class InvalidArgumentError extends HoneyguideError {
 }
 
 /** The URL policy refused a destination. No connection was attempted. */
-export class UrlBlockedError extends HoneyguideError {
+export class UrlRefusedError extends HoneyguideError {
   /** Stable reason slug, e.g. `private-address`, `disallowed-scheme`. */
   readonly reason: string;
 
   constructor(reason: string, message: string, options: HoneyguideErrorOptions = {}) {
-    super('URL_BLOCKED', message, options);
-    this.name = 'UrlBlockedError';
+    super('URL_REFUSED', message, options);
+    this.name = 'UrlRefusedError';
     this.reason = reason;
   }
 }
