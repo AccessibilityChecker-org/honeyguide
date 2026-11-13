@@ -1159,7 +1159,7 @@ describe('readiness: trust pages that the homepage links to', () => {
   });
 
   it('does not take a deeper link on its slug alone, or a link whose text only starts with "About"', async () => {
-    const { urls } = await scan('https://plain.example', {
+    const { trust } = await scan('https://plain.example', {
       '/': {
         headers: html,
         chunks: [
@@ -1171,8 +1171,7 @@ describe('readiness: trust pages that the homepage links to', () => {
       '/blog/privacy': trustPage('Why privacy matters'),
       '/cookies': trustPage('About cookies'),
     });
-    assert.equal(count(urls, '/blog/privacy'), 1, 'only the interior sample');
-    assert.equal(count(urls, '/cookies'), 1, 'only the interior sample');
+    assert.equal(trust.status, 'fail', trust.evidence);
   });
 
   it('treats a first path segment as a locale only when the page language agrees', async () => {
@@ -1183,13 +1182,22 @@ describe('readiness: trust pages that the homepage links to', () => {
     assert.equal(count(urls, '/my/about'), 0, '"my" is not the language of the page');
   });
 
-  it('tries the root path when the linked page is a stub', async () => {
+  it('tries the root path when the linked page is a stub or an error page', async () => {
     const { trust } = await scan('https://plain.example', {
-      '/': { headers: html, chunks: [home('<a href="/about-stub">About</a>')] },
+      '/': {
+        headers: html,
+        chunks: [home('<a href="/about-stub">About</a> <a href="/gone">Contact</a>')],
+      },
       '/about-stub': { headers: html, chunks: ['<html lang="en"><body>hi</body></html>'] },
       '/about': trustPage('About'),
+      '/gone': {
+        status: 404,
+        headers: html,
+        chunks: [page('Contact', copy('This page moved. Search the site or go back home. '))],
+      },
+      '/contact': trustPage('Contact'),
     });
-    assert.match(trust.evidence, /^about verified/);
+    assert.match(trust.evidence, /^about, contact verified/);
   });
 
   it('tries the root path when the linked page is the homepage again', async () => {
