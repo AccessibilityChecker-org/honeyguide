@@ -10,14 +10,13 @@ carries its own format version, and any calibration change is listed here.
 ### Added
 
 - A site that blocks the scanner gets no score. When the homepage answers HTTP 401 or
-  403, or with a bot challenge, the scanner makes no other request and throws the new
+  403, or with a bot challenge, the scanner makes no other request. It throws the new
   `TargetBlockedError` (`TARGET_BLOCKED`) with `access`, `status` and `vendor`. The CLI
-  prints "could not scan". Before, the scanner graded the block page: a web shop that
-  sent HTTP 403 got 28.9 and advice about its page titles.
+  prints "could not scan". Before, the scanner graded the block page.
 - `access` on each report: `ok`, `challenged` or `forbidden`. `blockedBy` names the
   bot-protection vendor when the response names it (Cloudflare, AWS WAF, DataDome,
-  HUMAN Security, Akamai). On a blocked page of a site that answers (`scanPage`), the checks of
-  its content are `unmeasured`.
+  HUMAN Security, Akamai). On a blocked page of a site that answers (`scanPage`), the
+  checks of its content are `unmeasured`.
 
 - The package entry point exports each error class: `UrlRefusedError`,
   `TargetUnreachableError`, `BudgetExceededError`, `DeadlineExceededError`,

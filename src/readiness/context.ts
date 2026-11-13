@@ -225,11 +225,9 @@ function recordGroupReads(
 const PAGE_CONTENT_KEYS = ['document', 'html', 'text', 'headings', 'jsonLd'] as const;
 
 /**
- * Record each read of the page content, for a page that answered with a block.
- *
- * The content of a block page is not the content of the site, so a check that
- * reads it has measured nothing. The check that grades the block itself reads
- * `pageAccess` and `home`, which stay plain.
+ * Record each read of the content of a block page: a check that reads it has
+ * measured nothing. The check that grades the block reads `pageAccess` and
+ * `home`, which stay plain.
  */
 function recordContentReads(context: ScanContext, access: ResourceAccess, reason: string): void {
   for (const key of PAGE_CONTENT_KEYS) {

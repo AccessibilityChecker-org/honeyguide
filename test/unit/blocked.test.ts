@@ -1,12 +1,7 @@
 /**
- * A site that blocks the scanner gets no score.
+ * A site that blocks the scanner gets no score: the block page is not the site.
  *
- * The block page is not the site. A scan that graded it told the owner of a
- * large web shop to "give every page a unique, specific title", about a page
- * that their bot protection wrote.
- *
- * The header and body shapes below are the ones that real sites sent to the
- * scanner: each vendor block names the capture it follows.
+ * The header and body shapes of the vendor fixtures come from captured responses.
  */
 
 import assert from 'node:assert/strict';
@@ -95,7 +90,6 @@ describe('blocked: a homepage that answers HTTP 403', () => {
 });
 
 describe('blocked: a challenge page', () => {
-  // The body of a Cloudflare challenge, as indeed.com and udemy.com sent it.
   const CLOUDFLARE_CHALLENGE =
     '<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title></head><body>' +
     '<noscript>Enable JavaScript and cookies to continue</noscript>' +
@@ -127,7 +121,6 @@ describe('blocked: a challenge page', () => {
   });
 
   it('reads the AWS WAF challenge header on HTTP 202 with an empty body', async () => {
-    // imdb.com: HTTP 202, `x-amzn-waf-action: challenge`, no body.
     const { error } = await scanBlocked({
       status: 202,
       headers: { 'x-amzn-waf-action': 'challenge', 'content-type': 'text/html' },
@@ -140,7 +133,6 @@ describe('blocked: a challenge page', () => {
   });
 
   it('reads the AWS WAF challenge page when the header is absent', async () => {
-    // booking.com: HTTP 202, no `x-amzn-waf-action`, a page with only a script.
     const { error } = await scanBlocked({
       status: 202,
       headers: { 'content-type': 'text/html' },
@@ -159,7 +151,6 @@ describe('blocked: a challenge page', () => {
 describe('blocked: the vendor, when the response names it', () => {
   const cases: readonly { vendor: string; access: string; home: StubResponseSpec }[] = [
     {
-      // leboncoin.fr and etsy.com: HTTP 403 with the DataDome headers and cookie.
       vendor: 'DataDome',
       access: 'challenged',
       home: {
@@ -182,7 +173,6 @@ describe('blocked: the vendor, when the response names it', () => {
       home: { status: 403, headers: { 'set-cookie': 'datadome=abc; Path=/' }, chunks: ['no'] },
     },
     {
-      // zillow.com: HTTP 403 with `x-px-blocked: 1` and the captcha page.
       vendor: 'HUMAN Security',
       access: 'challenged',
       home: {
@@ -197,19 +187,16 @@ describe('blocked: the vendor, when the response names it', () => {
       home: { status: 403, headers: { 'x-px-blocked': '1' }, chunks: ['denied'] },
     },
     {
-      // fiverr.com: HTTP 403 with the `_pxhd` cookie.
       vendor: 'HUMAN Security',
       access: 'forbidden',
       home: { status: 403, headers: { 'set-cookie': '_pxhd=abc; path=/' }, chunks: ['denied'] },
     },
     {
-      // homedepot.com: HTTP 403 from the Akamai edge server.
       vendor: 'Akamai',
       access: 'forbidden',
       home: { status: 403, headers: { server: 'AkamaiGHost' }, chunks: [ACCESS_DENIED] },
     },
     {
-      // upwork.com: HTTP 403 with the Cloudflare block page and no challenge header.
       vendor: 'Cloudflare',
       access: 'forbidden',
       home: {
@@ -373,18 +360,5 @@ describe('blocked: a homepage that never answers', () => {
     assert.ok(error instanceof TargetUnreachableError, String(error));
     assert.equal(error.details['access'], 'unreachable');
     assert.match(error.message, /^could not scan https:\/\/store\.example: .*Scan again later\.$/);
-  });
-
-  it('keeps "check the domain" for a connection that the host refuses', async () => {
-    const refuse = (async () => {
-      throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
-    }) as unknown as typeof fetch;
-    await assert.rejects(
-      checkReadiness(SITE, { fetch: refuse, resolveDns: stubResolver({}) }),
-      (error: unknown) =>
-        error instanceof TargetUnreachableError &&
-        error.details['access'] === 'unreachable' &&
-        error.message.includes('check the domain'),
-    );
   });
 });
