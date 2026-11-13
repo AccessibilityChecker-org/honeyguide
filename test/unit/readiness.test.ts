@@ -17,6 +17,7 @@ import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
 import { assertLinearCost } from '../support/cost.js';
+import { honeyguideError } from '../support/errors.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
@@ -240,7 +241,7 @@ describe('readiness: sites that fail the fundamentals', () => {
     }) as unknown as typeof fetch;
     await assert.rejects(
       () => scanWithFetch('https://nope.example', deadFetch),
-      /could not reach https:\/\/nope\.example/,
+      honeyguideError('TARGET_UNREACHABLE', { origin: 'https://nope.example', kind: 'network' }),
     );
   });
 });
@@ -855,35 +856,42 @@ describe('readiness: option validation', () => {
   it('rejects an unknown option rather than ignoring it', async () => {
     await assert.rejects(
       () => checkReadiness('example.com', { fetch: validFetch, probes: true } as never),
-      /unknown option\(s\): probes/,
+      honeyguideError('INVALID_ARGUMENT', { unknownKeys: ['probes'] }),
     );
   });
 
   it('rejects an option of the wrong type', async () => {
     await assert.rejects(
       () => checkReadiness('example.com', { fetch: validFetch, probe: 'yes' } as never),
-      /probe must be a boolean, received a string/,
+      honeyguideError('INVALID_ARGUMENT', {
+        path: 'checkReadiness(options).probe',
+        expected: 'a boolean',
+        received: 'a string',
+      }),
     );
   });
 
   it('rejects an out-of-range numeric option', async () => {
     await assert.rejects(
       () => checkReadiness('example.com', { fetch: validFetch, maxConcurrent: 0 }),
-      /maxConcurrent must be at least 1/,
+      honeyguideError('INVALID_ARGUMENT', {
+        path: 'checkReadiness(options).maxConcurrent',
+        min: 1,
+      }),
     );
   });
 
   it('rejects a site that is not a string', async () => {
     await assert.rejects(
       () => checkReadiness(42 as never, { fetch: validFetch }),
-      /checkReadiness\(site\) must be a string/,
+      honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: 'a string' }),
     );
   });
 
   it('rejects an empty site', async () => {
     await assert.rejects(
       () => checkReadiness('   ', { fetch: validFetch }),
-      /checkReadiness\(site\) must not be empty/,
+      honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: undefined }),
     );
   });
 });
@@ -986,7 +994,7 @@ describe('readiness: DNS is a required control', () => {
           fetch: validFetch,
           resolveDns: stubResolver({ 'example.com': [] }),
         }),
-      /will not scan https:\/\/example\.com/,
+      honeyguideError('URL_BLOCKED', { origin: 'https://example.com', reason: 'dns-failure' }),
     );
   });
 });

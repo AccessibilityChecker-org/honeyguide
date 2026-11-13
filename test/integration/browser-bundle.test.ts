@@ -131,7 +131,8 @@ describe('browser bundle', () => {
     const { window, api } = loadInPage();
     try {
       const payload = api.toAxePayload();
-      assert.equal(payload.checks.length, api.rules.length);
+      assert.equal(api.rules.length, 8);
+      assert.equal(payload.checks.length, 8);
       for (const check of payload.checks) {
         assert.equal(typeof check.evaluate, 'function');
       }

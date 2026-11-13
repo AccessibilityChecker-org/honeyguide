@@ -16,6 +16,7 @@ import { HoneyguideError } from '../../src/errors.js';
 import { checkReadiness } from '../../src/readiness/index.js';
 import { stubResolver } from '../support/net.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
+import { honeyguideError } from '../support/errors.js';
 import { routedFetch, scanRoutes } from '../support/readiness.js';
 import { runOnFakeClock } from '../support/time.js';
 
@@ -322,7 +323,7 @@ describe('options change what the scan does', () => {
           allowedHosts: ['someone-else.test'],
           uaProbes: false,
         }),
-      /will not scan|not in the configured host allowlist/,
+      honeyguideError('URL_BLOCKED', { reason: 'not-in-allowlist' }),
     );
   });
 
@@ -337,7 +338,7 @@ describe('options change what the scan does', () => {
           signal: controller.signal,
           uaProbes: false,
         }),
-      /could not reach|cancelled|will not scan/,
+      honeyguideError('TARGET_UNREACHABLE', { kind: 'aborted' }),
     );
   });
 
@@ -368,7 +369,11 @@ describe('options change what the scan does', () => {
 
     if (outcome.kind === 'error') {
       assert.ok(outcome.error instanceof HoneyguideError, 'a cancelled scan threw a foreign error');
-      assert.match(String(outcome.error), /abort|budget|measured nothing/i);
+      // An abort is in the report as a cancelled budget, so the scan names one of these.
+      assert.ok(
+        outcome.error.code === 'ABORTED' || outcome.error.code === 'BUDGET_EXCEEDED',
+        `a cancelled scan threw ${outcome.error.code}`,
+      );
     } else {
       assert.ok(
         outcome.report.coverage.unmeasured > 0 || outcome.report.warnings.length > 0,
@@ -451,7 +456,11 @@ describe('options change what the scan does', () => {
       }),
     );
     assert.equal(outcome.status, 'rejected');
-    assert.match(String((outcome as PromiseRejectedResult).reason), /could not reach/);
+    assert.ok(
+      honeyguideError('TARGET_UNREACHABLE', { kind: 'timeout' })(
+        (outcome as PromiseRejectedResult).reason,
+      ),
+    );
     assert.ok(waits.length > 0, 'no request reached the transport');
     assert.deepEqual([...new Set(waits)], [120], 'each request ends at its 120ms timeout');
   });

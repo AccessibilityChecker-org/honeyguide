@@ -11,6 +11,7 @@ import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
 import { InvalidArgumentError } from '../../src/errors.js';
+import { honeyguideError } from '../support/errors.js';
 import { configure, run, toAxePayload } from '../../src/adapters/axe.js';
 import { enrich } from '../../src/results.js';
 import { scan } from '../../src/index.js';
@@ -126,7 +127,7 @@ describe('axe adapter', () => {
         { ...standalone.honeyguide.byAgentImpact },
       );
       // A comparison of two empty lists proves nothing.
-      assert.ok(viaAxe.violations.length >= 2, 'the fixture should produce several violations');
+      assert.equal(viaAxe.violations.length, 3);
     } finally {
       restoreGlobals(previous);
       adapterDom.window.close();
@@ -136,15 +137,15 @@ describe('axe adapter', () => {
 
   it('produces a payload with one check per rule', () => {
     const payload = toAxePayload();
-    assert.equal(payload.rules.length, payload.checks.length);
-    assert.ok(payload.rules.length >= 8);
+    assert.equal(payload.rules.length, 8);
+    assert.equal(payload.checks.length, 8);
   });
 
   it('rejects anything that is not an axe instance, by name', () => {
     for (const value of [undefined, null, {}, 'axe', 42]) {
       assert.throws(() => configure(value), InvalidArgumentError);
     }
-    assert.throws(() => configure({}), /no configure\(\)\/run\(\)/);
+    assert.throws(() => configure({}), honeyguideError('INVALID_ARGUMENT'));
   });
 });
 

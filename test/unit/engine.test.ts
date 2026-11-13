@@ -15,6 +15,7 @@ import { AGENT_IMPACT } from '../../src/severity.js';
 import { impactRank, worstImpact } from '../../src/severity.js';
 import { assertCostOrder, JSDOM_SCAN_ORDER } from '../support/cost.js';
 import { scanHtml, violated, violatingNodes } from '../support/dom.js';
+import { honeyguideError } from '../support/errors.js';
 
 describe('rule registry', () => {
   it('exposes every rule with complete metadata', () => {
@@ -52,8 +53,9 @@ describe('scan results', () => {
   it('summarises by agent impact', () => {
     const results = scanHtml('<div onclick="x()">Buy</div>');
     assert.equal(results.honeyguide.worstAgentImpact, 'blocker');
-    assert.ok(results.honeyguide.byAgentImpact.blocker >= 1);
-    assert.equal(results.honeyguide.violationCount, results.violations.length);
+    assert.equal(results.honeyguide.byAgentImpact.blocker, 1);
+    assert.equal(results.violations.length, 1);
+    assert.equal(results.honeyguide.violationCount, 1);
   });
 
   it('ranks impacts consistently', () => {
@@ -69,9 +71,7 @@ describe('scan input validation', () => {
   it('rejects an HTML string with a message that says what to do', () => {
     assert.throws(
       () => scan('<div>not a document</div>' as unknown as Document),
-      (error: unknown) =>
-        error instanceof InvalidArgumentError &&
-        error.message.includes('must be a Document or Element'),
+      honeyguideError('INVALID_ARGUMENT', { received: 'a string' }),
     );
   });
 
@@ -85,14 +85,20 @@ describe('scan input validation', () => {
     const dom = new JSDOM('<!doctype html><body><p>hi</p></body>');
     const document = dom.window.document as unknown as Document;
     try {
-      assert.throws(() => scan(document, 'nonsense' as never), /scan\(options\) must be an object/);
+      assert.throws(
+        () => scan(document, 'nonsense' as never),
+        honeyguideError('INVALID_ARGUMENT', { path: 'scan(options)', expected: 'an object' }),
+      );
       assert.throws(
         () => scan(document, { rules: 'nonsemantic-control' } as never),
-        /scan\(options\)\.rules must be an array of strings/,
+        honeyguideError('INVALID_ARGUMENT', {
+          path: 'scan(options).rules',
+          expected: 'an array of strings',
+        }),
       );
       assert.throws(
         () => scan(document, { rules: ['no-such-rule'] }),
-        /names unknown rule\(s\): honeyguide-no-such-rule/,
+        honeyguideError('INVALID_ARGUMENT', { unknown: ['honeyguide-no-such-rule'] }),
       );
     } finally {
       dom.window.close();
@@ -104,7 +110,7 @@ describe('scan input validation', () => {
     try {
       assert.throws(
         () => scan(dom.window.document as unknown as Document, { rulez: ['x'] } as never),
-        /unknown option\(s\): rulez/,
+        honeyguideError('INVALID_ARGUMENT', { unknownKeys: ['rulez'] }),
       );
     } finally {
       dom.window.close();
@@ -119,7 +125,7 @@ describe('scan input validation', () => {
           scan(dom.window.document as unknown as Document, {
             rules: ['nonsemantic-control', 'nonsemantic-controll'],
           }),
-        /names unknown rule\(s\): honeyguide-nonsemantic-controll/,
+        honeyguideError('INVALID_ARGUMENT', { unknown: ['honeyguide-nonsemantic-controll'] }),
       );
     } finally {
       dom.window.close();
@@ -132,7 +138,7 @@ describe('scan input validation', () => {
       const main = dom.window.document.querySelector('main');
       assert.ok(main);
       const results = scan(main as unknown as Element);
-      assert.ok(results.violations.length >= 1);
+      assert.equal(results.violations.length, 1);
     } finally {
       dom.window.close();
     }
@@ -419,7 +425,7 @@ describe('targets', () => {
       const targets = results.violations.flatMap((finding) =>
         finding.nodes.map((node) => node.target[0] ?? ''),
       );
-      assert.ok(targets.length >= 2, `expected two findings, got ${targets.length}`);
+      assert.equal(targets.length, 2);
       assert.equal(
         new Set(targets).size,
         targets.length,
@@ -449,7 +455,7 @@ describe('targets across the shapes that collide', () => {
         const targets = scan(doc).violations.flatMap((finding) =>
           finding.nodes.map((node) => node.target[0] ?? ''),
         );
-        assert.ok(targets.length >= 2, body);
+        assert.equal(targets.length, 2, body);
         assert.equal(new Set(targets).size, targets.length, `collide: ${targets.join(' | ')}`);
         for (const target of targets) assert.equal(doc.querySelectorAll(target).length, 1, target);
       } finally {

@@ -18,6 +18,7 @@ import { gzipSync } from 'node:zlib';
 import { createPinnedFetch } from '../../src/net/pinned-fetch.js';
 import type { PinnedFetch } from '../../src/net/pinned-fetch.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
+import { honeyguideError } from '../support/errors.js';
 
 const BODY = `<html><body><p>${'Real copy that was gzipped on the wire. '.repeat(40)}</p></body></html>`;
 
@@ -88,7 +89,10 @@ describe('pinned transport', () => {
   it('refuses a destination the policy refuses, before connecting', async () => {
     const strict = await createPinnedFetch({ policy: new UrlPolicy({}) });
     try {
-      await assert.rejects(() => strict.fetch(`${origin}/`, {}), /non-public|loopback|refus/i);
+      await assert.rejects(
+        () => strict.fetch(`${origin}/`, {}),
+        honeyguideError('URL_BLOCKED', { reason: 'non-public-address', addressClass: 'loopback' }),
+      );
     } finally {
       await strict.close();
     }
@@ -103,8 +107,7 @@ describe('pinned transport: the connector itself', () => {
     // fail closed rather than resolve the name itself.
     await assert.rejects(
       () => pinned.fetch(`${origin}/elsewhere`, { redirect: 'follow' }),
-      (error: unknown) =>
-        String((error as Error).cause ?? error).includes('no policy-approved address is pinned'),
+      (error: unknown) => honeyguideError('UNSUPPORTED_ENVIRONMENT')((error as Error).cause),
     );
     // The manual mode http-client uses returns the redirect itself.
     const manual = await pinned.fetch(`${origin}/elsewhere`, { redirect: 'manual' });

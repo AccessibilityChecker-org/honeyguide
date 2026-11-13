@@ -170,8 +170,7 @@ describe('URL policy: a refusal keeps its own error code', () => {
       (error: unknown) =>
         error instanceof UrlBlockedError &&
         error.code === 'URL_BLOCKED' &&
-        error.reason === 'non-public-address' &&
-        error.message.startsWith('will not scan'),
+        error.reason === 'non-public-address',
     );
   });
 });
