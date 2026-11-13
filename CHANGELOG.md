@@ -32,9 +32,9 @@ carries its own format version, and any calibration change is listed here.
 - Breaking: `normalizeSite` in `honeyguide/readiness` is now `normaliseSite`.
 - Breaking: the `Rule` type has no `enabled` field and no `options` field, and `evaluate`
   takes only the node. No rule used them. `toAxePayload()` (`honeyguide/axe`,
-  `honeyguide/browser`) sends no `enabled` on a rule and no `options` on a check; axe-core
-  uses its defaults, so the axe results are the same. The error for an empty `rules` list
-  is now `scanDom(options).rules matched no rule.`
+  `honeyguide/browser`) sends no `enabled` on a rule and no `options` on a check. The axe
+  results are the same, because axe-core uses its defaults. The error for an empty `rules`
+  list is now `scanDom(options).rules matched no rule.`
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

@@ -125,7 +125,7 @@ describe('scan input validation', () => {
         () => scanDom(dom.window.document as unknown as Document, { rules: [] }),
         (error: unknown) =>
           error instanceof InvalidArgumentError &&
-          error.message.startsWith('scanDom(options).rules matched no '),
+          error.message === 'scanDom(options).rules matched no rule.',
       );
     } finally {
       dom.window.close();
