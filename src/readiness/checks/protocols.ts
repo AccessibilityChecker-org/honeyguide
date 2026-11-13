@@ -13,7 +13,7 @@
  */
 
 import { parseJsonObject } from '../../validate.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
+import type { CheckDefinition, CheckResult, OpenApiSummary, ScanContext } from '../types.js';
 import {
   describeStatus,
   hasApiSurface,
@@ -56,13 +56,20 @@ function tooLargeToCheck(context: ScanContext): CheckResult | null {
   };
 }
 
+/** Says that no schema check ran, so that a reader does not take silence for "valid". */
+function unvalidatedNote(spec: OpenApiSummary, separator: string): string {
+  if (spec.unvalidatedVersion === null) return '';
+  return `${separator}OpenAPI ${spec.unvalidatedVersion} is not validated`;
+}
+
 function openapiSpec(context: ScanContext): CheckResult {
   if (context.openapi !== null) {
     const validity =
       context.openapi.validationProblem === null ? '' : ', not valid against the OpenAPI schema';
+    const unvalidated = unvalidatedNote(context.openapi, ', ');
     return {
       status: 'pass',
-      evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity})`,
+      evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity}${unvalidated})`,
     };
   }
   const tooLarge = tooLargeToCheck(context);
@@ -94,6 +101,7 @@ function openapiQuality(context: ScanContext): CheckResult {
     return { status: 'fail', evidence: 'spec has no operations' };
   }
 
+  const unvalidated = unvalidatedNote(spec, '; ');
   const problems: string[] = [];
   if (spec.validationProblem !== null) {
     // A generated client or an agent's tool loader will refuse it outright.
@@ -120,12 +128,12 @@ function openapiQuality(context: ScanContext): CheckResult {
   if (problems.length === 0) {
     return {
       status: 'pass',
-      evidence: `${spec.operationCount} operations: ${spec.operationIdPercent}% operationId (unique), ${spec.describedPercent}% described, ${spec.typedErrorPercent}% with schema-typed errors`,
+      evidence: `${spec.operationCount} operations: ${spec.operationIdPercent}% operationId (unique), ${spec.describedPercent}% described, ${spec.typedErrorPercent}% with schema-typed errors${unvalidated}`,
     };
   }
   return {
     status: problems.length === 1 ? 'partial' : 'fail',
-    evidence: problems.join('; '),
+    evidence: problems.join('; ') + unvalidated,
   };
 }
 

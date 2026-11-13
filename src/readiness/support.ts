@@ -410,6 +410,66 @@ const OFFLINE_PARSE = {
   dereference: { circular: 'ignore' },
 } as const;
 
+/** A 3.x version after 3.1, for which the library has no schema. */
+const LATER_MINOR_VERSION = /^3\.(?:[2-9]|\d{2,})\.\d+$/;
+const RESOLVABLE_VERSION = '3.1.2';
+
+interface ValidatedDocument {
+  /** The document with its references resolved, where the library resolved them. */
+  readonly result: unknown;
+  readonly validationProblem: string | null;
+  readonly unvalidatedVersion: string | null;
+}
+
+/**
+ * OpenAPI 3.1 and later permit `components` with no `paths`. The library
+ * accepts a document with no `paths` only when it has `webhooks`.
+ */
+function needsWebhooks(spec: Readonly<Record<string, unknown>>, version: string): boolean {
+  return (
+    spec['paths'] === undefined &&
+    spec['webhooks'] === undefined &&
+    asRecord(spec['components']) !== undefined &&
+    !version.startsWith('3.0.')
+  );
+}
+
+async function validateDocument(
+  spec: Readonly<Record<string, unknown>>,
+): Promise<ValidatedDocument> {
+  const version = asString(spec['openapi']) ?? '';
+  const source = needsWebhooks(spec, version) ? { ...spec, webhooks: {} } : spec;
+  // The library types its result as an OpenAPI document; the checks read it
+  // as the untrusted record it still is, so the value is re-checked, not cast.
+  try {
+    const result: unknown = await SwaggerParser.validate(
+      structuredClone(source) as never,
+      OFFLINE_PARSE,
+    );
+    return { result, validationProblem: null, unvalidatedVersion: null };
+  } catch (error) {
+    // The library has no schema for a later 3.x version, and it refuses to
+    // resolve the references of one. A `$ref` resolves the same way in each
+    // 3.x version, so the copy states a version that the library knows.
+    const later = LATER_MINOR_VERSION.test(version);
+    const resolvable = later ? { ...source, openapi: RESOLVABLE_VERSION } : source;
+    let result: unknown;
+    try {
+      result = await SwaggerParser.dereference(structuredClone(resolvable) as never, OFFLINE_PARSE);
+    } catch {
+      // A reference that points nowhere stops dereferencing, but the document
+      // is still a published spec: summarise what was written, with every
+      // `$ref` left bare and therefore uncredited.
+      result = spec;
+    }
+    return {
+      result,
+      validationProblem: later ? null : describeValidationError(error),
+      unvalidatedVersion: later ? version : null,
+    };
+  }
+}
+
 /**
  * Parse an OpenAPI document into the quality stats the checks report on.
  *
@@ -430,23 +490,7 @@ export async function parseOpenApi(
   const spec = parseJsonObject(response.body);
   if (spec === null) return null;
 
-  // The library types its result as an OpenAPI document; the checks read it
-  // as the untrusted record it still is, so the value is re-checked, not cast.
-  let result: unknown;
-  let validationProblem: string | null = null;
-  try {
-    result = await SwaggerParser.validate(structuredClone(spec) as never, OFFLINE_PARSE);
-  } catch (error) {
-    validationProblem = describeValidationError(error);
-    try {
-      result = await SwaggerParser.dereference(structuredClone(spec) as never, OFFLINE_PARSE);
-    } catch {
-      // A reference that points nowhere stops dereferencing, but the document
-      // is still a published spec: summarise what was written, with every
-      // `$ref` left bare and therefore uncredited.
-      result = spec;
-    }
-  }
+  const { result, validationProblem, unvalidatedVersion } = await validateDocument(spec);
   const document = asRecord(result);
   if (document === undefined) return null;
 
@@ -480,6 +524,7 @@ export async function parseOpenApi(
     typedErrorPercent: percent(withTypedErrors),
     scopes: collectOAuthScopes(document),
     validationProblem,
+    unvalidatedVersion,
   };
 }
 

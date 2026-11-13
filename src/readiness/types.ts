@@ -299,6 +299,8 @@ export interface OpenApiSummary {
   readonly scopes: readonly string[];
   /** The validator's first objection, or null when the document is valid. */
   readonly validationProblem: string | null;
+  /** The `openapi` version when the validator has no schema for it, else null. */
+  readonly unvalidatedVersion: string | null;
 }
 
 /** Everything a check may read. Assembled once per scan by `buildContext`. */

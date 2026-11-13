@@ -51,6 +51,10 @@ carries its own format version, and any calibration change is listed here.
   and `openapi-quality` are unmeasured with the evidence "too large to check"; they
   were "not parseable JSON" or not applicable. An HTML page at an OpenAPI path is not a
   document.
+- An OpenAPI 3.2 document no longer reads as "not valid OpenAPI". The validator has no
+  schema for 3.2, so the evidence of `openapi-spec` and `openapi-quality` says
+  "OpenAPI 3.2.0 is not validated", and the other measurements count. An OpenAPI 3.1
+  document with `components` and no `paths` is valid, as the specification says.
 
 ## 1.0.0
 

@@ -81,6 +81,7 @@ const VALID_SUMMARY = {
   typedErrorPercent: 100,
   scopes: [],
   validationProblem: null,
+  unvalidatedVersion: null,
 };
 
 /** A document with one operation whose 404 response is the given value. */
@@ -142,6 +143,79 @@ describe('an invalid document keeps its summary and names the first problem', ()
       summary?.validationProblem,
       "Validation failed. Duplicate operation id 'listItems'",
     );
+  });
+});
+
+describe('a document that the specification permits and the library refuses', () => {
+  const NOT_FOUND = { $ref: '#/components/responses/NotFound' };
+  const COMPONENTS = { responses: { NotFound: TYPED_ERROR } };
+
+  it('does not validate OpenAPI 3.2, and still reads a $ref', async () => {
+    for (const version of ['3.2.0', '3.2.1', '3.10.0']) {
+      const spec = { ...(withNotFound(NOT_FOUND, COMPONENTS) as object), openapi: version };
+      assert.deepEqual(
+        await summarize(spec),
+        { ...VALID_SUMMARY, unvalidatedVersion: version },
+        version,
+      );
+    }
+  });
+
+  it('validates an OpenAPI 3.1 document that has `components` and no `paths`', async () => {
+    const spec = { openapi: '3.1.0', info: OPENAPI_30.info, components: COMPONENTS };
+    const summary = await summarize(spec);
+    assert.equal(summary?.operationCount, 0);
+    assert.equal(summary.validationProblem, null);
+    assert.equal(summary.unvalidatedVersion, null);
+
+    const invalid = await summarize({ ...spec, components: { responses: { NotFound: {} } } });
+    assert.equal(
+      invalid?.validationProblem,
+      "/components/responses/NotFound must have required property 'description'",
+    );
+  });
+
+  it('reads OpenAPI 3.2 with `components` and no `paths` as not validated', async () => {
+    const summary = await summarize({
+      openapi: '3.2.0',
+      info: OPENAPI_30.info,
+      components: COMPONENTS,
+    });
+    assert.equal(summary?.validationProblem, null);
+    assert.equal(summary.unvalidatedVersion, '3.2.0');
+  });
+
+  it('still refuses a document with no `paths` that the specification does not permit', async () => {
+    for (const spec of [
+      { openapi: '3.1.0', info: OPENAPI_30.info },
+      { openapi: '3.1.0', info: OPENAPI_30.info, components: [] },
+      { openapi: '3.0.3', info: OPENAPI_30.info, components: COMPONENTS },
+    ]) {
+      const summary = await summarize(spec);
+      assert.notEqual(summary?.validationProblem, null, JSON.stringify(spec));
+      assert.equal(summary?.unvalidatedVersion, null);
+    }
+  });
+
+  it('says in the evidence of both checks that the version is not validated', async () => {
+    const spec = { ...(withNotFound(NOT_FOUND, COMPONENTS) as object), openapi: '3.2.0' };
+    const checks = await scanDocument(JSON.stringify(spec));
+    assert.equal(
+      checks['openapi-spec']?.evidence,
+      'OpenAPI spec published (1 operations, OpenAPI 3.2.0 is not validated)',
+    );
+    assert.equal(checks['openapi-spec']?.status, 'pass');
+    assert.equal(
+      checks['openapi-quality']?.evidence,
+      '1 operations: 100% operationId (unique), 100% described, 100% with schema-typed errors; OpenAPI 3.2.0 is not validated',
+    );
+    assert.equal(checks['openapi-quality']?.status, 'pass');
+
+    const sloppy = { openapi: '3.2.0', info: OPENAPI_30.info, paths: { '/a': { get: {} } } };
+    const failed = await scanDocument(JSON.stringify(sloppy));
+    assert.equal(failed['openapi-quality']?.status, 'fail');
+    assert.match(failed['openapi-quality']?.evidence ?? '', /; OpenAPI 3\.2\.0 is not validated$/);
+    assert.doesNotMatch(failed['openapi-quality']?.evidence ?? '', /not valid OpenAPI/);
   });
 });
 
