@@ -115,7 +115,7 @@ location of the scanner: when two scans of one site differ, compare `finalUrl` f
 
 Two results differ after a redirect to another site. A consent or login page gives no
 report: when the final URL carries a URL of your site as the place to return to, the
-scan stops with `TARGET_UNREACHABLE` and sends no more requests. And when `/about`,
+scan stops with `TARGET_UNREACHABLE` and sends no more requests. When `/about`,
 `/contact` or `/privacy` does not answer on the final host, the scan asks the host in
 your URL for it (at most 7 more requests). A page counts when it stays on your host and
 is not the page that your host gives for a missing path.

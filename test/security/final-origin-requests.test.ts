@@ -92,7 +92,6 @@ describe('final origin: the DNS check covers the host where the homepage landed'
  */
 describe('final origin: a redirect to another site', () => {
   const other = 'https://other.example';
-  const ROBOTS = { headers: { 'content-type': 'text/plain' }, chunks: ['User-agent: *\n'] };
 
   it('does not follow a trust page of the typed host to a private address', async () => {
     const inner = 'https://inner.example';
@@ -124,9 +123,8 @@ describe('final origin: a redirect to another site', () => {
         status: 302,
         headers: { location: `${gate}/consent?callbackUrl=${encodeURIComponent(`${APEX}/ok`)}` },
       },
-      '/robots.txt': ROBOTS,
     },
-    [gate]: { '/consent': HOME, '/robots.txt': ROBOTS },
+    [gate]: { '/consent': HOME },
   };
 
   it('sends one request to a consent host and none after it', async () => {

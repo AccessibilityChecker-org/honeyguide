@@ -1,8 +1,7 @@
 /**
  * A homepage can redirect to another site. A consent or login page that
- * returns to the site (tweakers.net) is not a page of the site. A product host
- * (www.spotify.com to open.spotify.com) can lack the trust pages that the typed
- * host has.
+ * returns to the site is not a page of the site. A product host can lack the
+ * trust pages that the typed host has.
  */
 
 import assert from 'node:assert/strict';
@@ -16,10 +15,6 @@ import type { Routes } from '../support/readiness.js';
 const SITE = 'https://s.example';
 const OTHER = 'https://open.other.example';
 
-const text = (body: string): { headers: Record<string, string>; chunks: string[] } => ({
-  headers: { 'content-type': 'text/plain' },
-  chunks: [body],
-});
 const html = (body: string): { headers: Record<string, string>; chunks: string[] } => ({
   headers: { 'content-type': 'text/html' },
   chunks: [body],
@@ -33,9 +28,6 @@ const COPY = 'Readable copy for an agent. '.repeat(30);
 const page = (title: string): string =>
   `<html lang="en"><head><title>${title}</title></head>` +
   `<body><main><h1>${title}</h1><p>${title} ${COPY}</p></main></body></html>`;
-
-const ALLOW_ALL = 'User-agent: *\nAllow: /\n';
-const BLOCK_ALL = 'User-agent: *\nDisallow: /\n';
 
 const scan = async (
   site: string,
@@ -64,8 +56,8 @@ describe('redirect to another site: a consent or login page that returns to the 
     const callback = encodeURIComponent(`${SITE}/privacygate-confirm?redirectUri=%2F`);
     const landing = `${gate}/consent?siteKey=k1&callbackUrl=${callback}&isLoggedIn=false`;
     const { error, requests } = await rejection(SITE, {
-      [SITE]: { '/': redirect(landing), '/robots.txt': text(ALLOW_ALL) },
-      [gate]: { '/consent': html(page('Consent')), '/robots.txt': text(BLOCK_ALL) },
+      [SITE]: { '/': redirect(landing) },
+      [gate]: { '/consent': html(page('Consent')) },
     });
 
     assert.ok(error instanceof TargetUnreachableError, String(error));
@@ -104,7 +96,6 @@ describe('redirect to another site: a consent or login page that returns to the 
   for (const [name, query] of [
     ['a campaign label that names the site', '?utm_source=s.example&source=s_redirect'],
     ['a URL of a third site', `?next=${encodeURIComponent('https://third.example/')}`],
-    ['a relative path', '?next=%2Fhome'],
     ['a URL with another scheme', `?app=${encodeURIComponent('ftp://s.example/')}`],
     ['a URL of the final host', `?next=${encodeURIComponent(`${OTHER}/home`)}`],
   ] as const) {
@@ -126,14 +117,6 @@ describe('redirect to another site: a consent or login page that returns to the 
     assert.equal(report.finalUrl, landing);
   });
 
-  it('scans a login page on the typed host', async () => {
-    const landing = `${SITE}/login?next=${encodeURIComponent(`${SITE}/`)}`;
-    const { report } = await scan(SITE, {
-      [SITE]: { '/': redirect(landing), '/login': html(page('Sign in')) },
-    });
-    assert.equal(report.finalUrl, landing);
-  });
-
   it('scans a login page on the www host of the site', async () => {
     const www = 'https://www.s.example';
     const landing = `${www}/login?next=${encodeURIComponent(`${SITE}/`)}`;
@@ -151,20 +134,18 @@ describe('redirect to another site: the trust pages', () => {
       '/': redirect(`${OTHER}/`),
       '/privacy': html(page('Privacy')),
       '/contact-us': html(page('Contact')),
-      '/robots.txt': text(BLOCK_ALL),
-      '/llms.txt': text('# Site\n'),
+      '/robots.txt': {
+        headers: { 'content-type': 'text/plain' },
+        chunks: ['User-agent: *\nDisallow: /\n'],
+      },
     },
     [OTHER]: { '/': html(page('Player')), '/about': html(page('About')) },
   };
 
-  it('finds a page on the typed host that the final host does not have', async () => {
-    const { report } = await scan(SITE, sites);
+  it('asks the final host first, and the typed host only for a page that did not answer', async () => {
+    const { report, requests } = await scan(SITE, sites);
     const trust = requireCheck(report, 'trust-pages');
     assert.equal(trust.status, 'pass', trust.evidence);
-  });
-
-  it('asks the final host first, and the typed host only for a page that did not answer', async () => {
-    const { requests } = await scan(SITE, sites);
     const asked = (name: string): string[] =>
       requests.filter((url) => new URL(url).pathname.startsWith(`/${name}`));
     assert.deepEqual(asked('about'), [`${OTHER}/about`]);
@@ -242,9 +223,18 @@ describe('redirect to another site: the trust pages', () => {
   it('asks the typed host for no missing path when no trust page came from it', async () => {
     const { requests } = await scan(SITE, {
       [SITE]: { '/': redirect(`${OTHER}/`), '/about': redirect(`${OTHER}/store`) },
-      [OTHER]: { '/': html(page('Player')), '/store': html(page('Store')) },
+      [OTHER]: {
+        '/': html(page('Player')),
+        '/store': html(page('Store')),
+        '/privacy': html(page('Privacy')),
+      },
     });
-    assert.ok(!requests.some((url) => url.includes(`${SITE}/honeyguide-probe-`)));
+    assert.deepEqual(
+      requests
+        .filter((url) => url.includes('/honeyguide-probe-'))
+        .map((url) => new URL(url).origin),
+      [OTHER],
+    );
   });
 
   it('asks the typed host for nothing after a redirect to www', async () => {

@@ -478,9 +478,8 @@ async function fetchFixedPages(
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
   // A crawler that follows the homepage redirect reads the files on that host,
-  // so every request here goes to `finalOrigin`. The trust pages are the one
-  // exception: after a redirect to another site, the typed host can still hold
-  // them (`www.spotify.com/privacy`, when the homepage lands on the web player).
+  // so every request here goes to `finalOrigin`. The exception is a trust page
+  // that only the typed host has after a redirect to another site.
   const movedSite = !isSameSite(origin, finalOrigin);
   const trustPage = async (path: string, variant: string): Promise<HttpResponse> => {
     const landed = await firstAnswering(
@@ -514,7 +513,7 @@ async function fetchFixedPages(
   ]);
 
   // The typed host has its own page for a missing path, so a trust page from
-  // that host needs that page as the reference. One request, and only then.
+  // that host needs that page as the reference.
   const fromTypedHost = [about, contact, privacy].some(
     (page) => movedSite && page.ok && isSameSite(origin, page.url),
   );
@@ -649,8 +648,7 @@ function internalPath(
  * The host of a consent or login page on another site, or null.
  *
  * Such a page must send the visitor back, so its URL carries a URL of a host
- * that the redirect passed. That mark needs no list of vendors, and a redirect
- * to a new domain or to a product host does not have it.
+ * that the redirect passed.
  */
 function gateHost(home: HttpResponse): string | null {
   if (isSameSite(home.requestedUrl, home.url)) return null;
