@@ -6,19 +6,17 @@
 
 import { carriesNoEvidence } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import {
-  AI_BOTS,
-  describeStatus,
-  isChallengePage,
-  isRootDisallowed,
-  parseRobots,
-} from '../support.js';
+import { describeBlock, isChallengePage } from '../bot-protection.js';
+import { AI_BOTS, describeStatus, isRootDisallowed, parseRobots } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
 
 function httpAccessibility(context: ScanContext): CheckResult {
-  const { home } = context;
+  const { home, pageAccess } = context;
+  if (pageAccess.access === 'challenged') {
+    return { status: 'fail', evidence: `homepage returned ${describeBlock(pageAccess)}` };
+  }
   if (!home.ok) {
     const detail = home.failure === null ? '' : ` (${home.failure.message})`;
     return { status: 'fail', evidence: `homepage returned ${describeStatus(home)}${detail}` };
@@ -30,12 +28,6 @@ function httpAccessibility(context: ScanContext): CheckResult {
     return {
       status: 'partial',
       evidence: `HTTP ${home.status} but Content-Type is "${contentType}"`,
-    };
-  }
-  if (isChallengePage(context.html)) {
-    return {
-      status: 'fail',
-      evidence: `HTTP ${home.status} but the body is a bot-challenge page`,
     };
   }
   return { status: 'pass', evidence: `HTTP ${home.status}, ${contentType}` };

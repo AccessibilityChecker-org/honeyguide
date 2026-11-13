@@ -73,20 +73,49 @@ entry point exports each class, so a caller can use `instanceof`:
 import { TargetUnreachableError, UrlRefusedError } from 'honeyguide';
 ```
 
-| Class                         | `code`                    | When                                                          |
-| ----------------------------- | ------------------------- | ------------------------------------------------------------- |
-| `InvalidArgumentError`        | `INVALID_ARGUMENT`        | An argument or an option has the wrong type or range.         |
-| `UrlRefusedError`             | `URL_REFUSED`             | The URL policy refused the target. No connection was made.    |
-| `TargetUnreachableError`      | `TARGET_UNREACHABLE`      | The homepage gave no answer, or too few requests got answers. |
-| `BudgetExceededError`         | `BUDGET_EXCEEDED`         | The request or byte budget left too little to score.          |
-| `DeadlineExceededError`       | `DEADLINE_EXCEEDED`       | A step of the scan passed the deadline.                       |
-| `AbortedError`                | `ABORTED`                 | The caller aborted the scan with `signal`.                    |
-| `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.         |
+| Class                         | `code`                    | When                                                           |
+| ----------------------------- | ------------------------- | -------------------------------------------------------------- |
+| `InvalidArgumentError`        | `INVALID_ARGUMENT`        | An argument or an option has the wrong type or range.          |
+| `UrlRefusedError`             | `URL_REFUSED`             | The URL policy refused the target. No connection was made.     |
+| `TargetUnreachableError`      | `TARGET_UNREACHABLE`      | The homepage gave no answer, or too few requests got answers.  |
+| `TargetBlockedError`          | `TARGET_BLOCKED`          | The site answered the scanner with a block or a bot challenge. |
+| `BudgetExceededError`         | `BUDGET_EXCEEDED`         | The request or byte budget left too little to score.           |
+| `DeadlineExceededError`       | `DEADLINE_EXCEEDED`       | A step of the scan passed the deadline.                        |
+| `AbortedError`                | `ABORTED`                 | The caller aborted the scan with `signal`.                     |
+| `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.          |
 
 `UrlRefusedError` also carries `reason`, a stable slug such as `non-public-address` or
 `dns-failure`. When the homepage request reaches its timeout or the caller aborts it,
 `checkReadiness` throws `TargetUnreachableError`, and `details.kind` is `timeout` or
-`aborted`.
+`aborted`. `details.access` is `unreachable`.
+
+## When a site blocks the scanner
+
+A block page is not the site, so the scanner does not score it. Each report has an
+`access` field:
+
+| `access`      | Meaning                                                      |
+| ------------- | ------------------------------------------------------------ |
+| `ok`          | The scanner read the page.                                   |
+| `challenged`  | The response was a bot challenge.                            |
+| `forbidden`   | The response was HTTP 401 or 403.                            |
+| `unreachable` | The page gave no response. Only an error carries this value. |
+
+When the homepage is `challenged` or `forbidden`, the scanner makes no other request
+and throws `TargetBlockedError`, with `access`, `status` and `vendor`. The CLI prints
+"could not scan" and no score. When one page of a site that answers is blocked
+(`scanPage`), the checks of its content are `unmeasured`, the report has a warning with
+the status code, and `blockedBy` names the vendor. The two-thirds rule above then
+decides between a report and `TargetBlockedError`.
+
+The scanner reads a block from the first response only: the status code, a challenge
+header (`cf-mitigated: challenge`, `x-amzn-waf-action`), and the text of a known
+challenge page. It knows Cloudflare, AWS WAF, DataDome, HUMAN Security and Akamai,
+and `vendor` is `null` for a block that names none of them. A 2xx page with real text is
+never a block, whatever cookies or headers the bot protection of the site adds.
+
+A homepage request that reaches its timeout throws `TargetUnreachableError` with the
+text "the site does not answer automated requests".
 
 ## Scoring model
 

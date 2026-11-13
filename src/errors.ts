@@ -20,6 +20,8 @@ export type HoneyguideErrorCode =
   | 'URL_REFUSED'
   /** The target could not be reached at all, so there is nothing to report on. */
   | 'TARGET_UNREACHABLE'
+  /** The target answered the scanner with a block or a bot challenge, not with the site. */
+  | 'TARGET_BLOCKED'
   /** A response exceeded its size cap and was truncated or dropped. */
   | 'RESPONSE_TOO_LARGE'
   /** The scan's total byte or request budget ran out. */
@@ -73,6 +75,28 @@ export class TargetUnreachableError extends HoneyguideError {
   constructor(message: string, options: HoneyguideErrorOptions = {}) {
     super('TARGET_UNREACHABLE', message, options);
     this.name = 'TargetUnreachableError';
+  }
+}
+
+/** The site blocked the scanner, so the scan has no page to score. */
+export class TargetBlockedError extends HoneyguideError {
+  /** `challenged` for a bot challenge, `forbidden` for HTTP 401 or 403. */
+  readonly access: 'challenged' | 'forbidden';
+  /** The HTTP status of the blocked response. */
+  readonly status: number;
+  /** The bot-protection vendor, or null when the response does not name one. */
+  readonly vendor: string | null;
+
+  constructor(
+    block: { access: 'challenged' | 'forbidden'; status: number; vendor: string | null },
+    message: string,
+    options: HoneyguideErrorOptions = {},
+  ) {
+    super('TARGET_BLOCKED', message, options);
+    this.name = 'TargetBlockedError';
+    this.access = block.access;
+    this.status = block.status;
+    this.vendor = block.vendor;
   }
 }
 

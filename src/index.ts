@@ -36,6 +36,7 @@ export {
   DeadlineExceededError,
   HoneyguideError,
   InvalidArgumentError,
+  TargetBlockedError,
   TargetUnreachableError,
   UnsupportedEnvironmentError,
   UrlRefusedError,

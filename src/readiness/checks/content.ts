@@ -5,7 +5,7 @@
 
 import type { HtmlDocument } from '../../html/document.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import { isChallengePage } from '../support.js';
+import { isChallengePage } from '../bot-protection.js';
 
 const SPA_ROOT_IDS: ReadonlySet<string> = new Set(['root', 'app', '__next', '__nuxt']);
 const LANDMARK_TAGS = ['main', 'nav', 'header', 'footer'] as const;

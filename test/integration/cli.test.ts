@@ -171,6 +171,60 @@ describe('CLI: end to end', () => {
     assert.match(sink.err.join('\n'), /TARGET_UNREACHABLE/);
   });
 
+  // Issue #37: each of these three gives "could not scan" and no score.
+  const NO_SCORE: readonly { name: string; code: string; serve: typeof fetch }[] = [
+    {
+      name: 'a homepage that answers HTTP 403',
+      code: 'TARGET_BLOCKED',
+      serve: routedFetch({ ...ROUTES, '/': { status: 403, chunks: ['Access Denied'] } }).fetch,
+    },
+    {
+      name: 'a challenge page with HTTP 200',
+      code: 'TARGET_BLOCKED',
+      serve: routedFetch({
+        ...ROUTES,
+        '/': {
+          headers: { 'content-type': 'text/html' },
+          chunks: ['<html><title>Just a moment...</title><script>_cf_chl_opt={}</script></html>'],
+        },
+      }).fetch,
+    },
+    {
+      name: 'a homepage that reaches the request timeout',
+      code: 'TARGET_UNREACHABLE',
+      serve: (async (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+          });
+        })) as unknown as typeof fetch,
+    },
+  ];
+
+  for (const { name, code, serve } of NO_SCORE) {
+    for (const format of ['text', 'json'] as const) {
+      it(`prints "could not scan" and no score for ${name} (${format})`, async () => {
+        currentFetch = serve;
+        const sink = collector();
+        const exit = await main(
+          [
+            TARGET,
+            '--allow-private-addresses',
+            '--timeout=1000',
+            ...(format === 'json' ? ['--json'] : []),
+          ],
+          dependenciesFor(sink),
+        );
+        assert.notEqual(exit, 0);
+        assert.deepEqual(sink.out, [], 'no report and no score on stdout');
+        const errors = sink.err.join('\n');
+        assert.match(errors, /honeyguide: could not scan http:\/\/127\.0\.0\.1:8080: /);
+        assert.match(errors, new RegExp(`\\[${code}\\]`));
+        assert.doesNotMatch(errors, /\d \/ 100/);
+      });
+    }
+  }
+
   it('refuses a private target unless told it is allowed', async () => {
     const sink = collector();
     const code = await main([TARGET, '--no-ua-probes'], dependenciesFor(sink));

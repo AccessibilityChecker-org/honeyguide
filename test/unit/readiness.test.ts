@@ -13,12 +13,8 @@ import {
   scanOrigin,
   scanPage,
 } from '../../src/readiness/index.js';
-import {
-  hasApiSurface,
-  isChallengePage,
-  isRootDisallowed,
-  parseRobots,
-} from '../../src/readiness/support.js';
+import { isChallengePage } from '../../src/readiness/bot-protection.js';
+import { hasApiSurface, isRootDisallowed, parseRobots } from '../../src/readiness/support.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';

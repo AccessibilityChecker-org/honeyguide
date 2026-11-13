@@ -6,13 +6,13 @@
  */
 
 import { HtmlDocument } from '../../html/document.js';
+import { isChallengePage } from '../bot-protection.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import {
   describeStatus,
   describeUcp,
   hasApiSurface,
   isCatchAllPage,
-  isChallengePage,
   isUsefulJsonDocument,
   looksLikeCommerce,
 } from '../support.js';

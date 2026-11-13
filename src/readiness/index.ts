@@ -27,6 +27,7 @@
 import {
   BudgetExceededError,
   InvalidArgumentError,
+  TargetBlockedError,
   TargetUnreachableError,
   UrlRefusedError,
   errorMessage,
@@ -61,6 +62,7 @@ import { discoveryChecks } from './checks/discovery.js';
 import { machineContentChecks } from './checks/machine-content.js';
 import { protocolChecks } from './checks/protocols.js';
 import { securityChecks } from './checks/security.js';
+import { describeBlock } from './bot-protection.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
 import { probeMcpQuality } from './mcp-probe.js';
@@ -76,6 +78,7 @@ import type {
   EmergingSignal,
   GuidanceEntry,
   Impact,
+  PageAccess,
   ProfileScore,
   PageProbeResult,
   ReadinessCheck,
@@ -503,6 +506,7 @@ export function normalizeSite(site: unknown): string {
  *
  * @throws {InvalidArgumentError}   an option is the wrong type or out of range
  * @throws {TargetUnreachableError} the homepage could not be fetched at all
+ * @throws {TargetBlockedError}     the site answered the scanner with a block or a bot challenge
  * @throws {UrlRefusedError}        the target itself is not a permitted destination
  */
 export async function checkReadiness(
@@ -668,7 +672,7 @@ async function originPhase(
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
-  if (context.home.failure !== null) return context;
+  if (context.home.failure !== null || context.homeAccess.access !== 'ok') return context;
   const rateLimitedBefore = http.rateLimited;
   await probeOrigin(http, context, resolved);
   context.rateLimited += http.rateLimited - rateLimitedBefore;
@@ -765,6 +769,8 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     site: originContext.origin,
     ...(isHomepage ? {} : { page: pageUrl }),
     checkedAt: nowIso(),
+    access: context.pageAccess.access,
+    ...(context.pageAccess.vendor === null ? {} : { blockedBy: context.pageAccess.vendor }),
     score,
     tier,
     label,
@@ -844,6 +850,10 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
     ': a score from what is left would not describe the site.';
   const details = { origin: context.origin, measuredWeight: measured, applicableWeight: total };
 
+  if (context.pageAccess.access !== 'ok') {
+    throw blockedError(context.home.requestedUrl, context.pageAccess, details);
+  }
+
   // The class and the advice have to match what actually went wrong.
   // Throwing `BudgetExceededError` with "raise maxRequests" for an origin that
   // stopped answering sends a caller to enlarge a budget that was never spent,
@@ -876,8 +886,26 @@ function assertReachable(context: ScanContext, pageUrl = context.origin): void {
 }
 
 function assertOriginReachable(context: OriginContext): void {
+  if (context.homeAccess.access !== 'ok') {
+    throw blockedError(context.origin, context.homeAccess, { origin: context.origin });
+  }
   if (context.home.failure === null) return;
   assertResponseReachable(context.home, context.origin);
+}
+
+/** The error for a page that answered the scanner with a block: there is no score to give. */
+function blockedError(
+  target: string,
+  verdict: PageAccess,
+  details: Readonly<Record<string, unknown>>,
+): TargetBlockedError {
+  const access = verdict.access === 'challenged' ? 'challenged' : 'forbidden';
+  return new TargetBlockedError(
+    { access, status: verdict.status, vendor: verdict.vendor },
+    `could not scan ${target}: the site answered the scanner with ${describeBlock(verdict)}. ` +
+      'A score needs a page that the scanner can read.',
+    { details },
+  );
 }
 
 function assertResponseReachable(home: HttpResponse, target: string): void {
@@ -903,16 +931,22 @@ function assertResponseReachable(home: HttpResponse, target: string): void {
       details: { origin: target },
     });
   }
-  if (failure?.kind === 'rate-limited') {
-    // The site answered, so "check the domain" is the wrong advice.
-    throw new TargetUnreachableError(`could not scan ${target}: ${reason}. Scan again later.`, {
-      details: { origin: target, kind: failure.kind },
-    });
-  }
-  const message = `could not reach ${target} (${reason}): check the domain and try again`;
-  throw new TargetUnreachableError(message, {
-    details: { origin: target, kind: failure?.kind ?? 'network' },
+  const kind = failure?.kind ?? 'network';
+  throw new TargetUnreachableError(unreachableMessage(kind, target, reason), {
+    details: { origin: target, kind, access: 'unreachable' },
   });
+}
+
+/** The advice has to match the cause: "check the domain" is right only when no answer came at all. */
+function unreachableMessage(kind: string, target: string, reason: string): string {
+  // The site answered.
+  if (kind === 'rate-limited') return `could not scan ${target}: ${reason}. Scan again later.`;
+  // The name resolved and the request went out. A site that drops automated
+  // requests looks exactly like this.
+  if (kind === 'timeout') {
+    return `could not scan ${target}: the site does not answer automated requests (${reason})`;
+  }
+  return `could not reach ${target} (${reason}): check the domain and try again`;
 }
 
 const VALID_STATUSES: ReadonlySet<string> = new Set(['pass', 'partial', 'fail', 'na']);

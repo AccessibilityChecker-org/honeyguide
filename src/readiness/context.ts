@@ -23,11 +23,13 @@ import {
   type ResourceKey,
   type ResourceAccess,
   type OpenApiSummary,
+  type PageAccess,
   type ResourceMap,
   type ResolvedReadinessOptions,
   type ScanContext,
   type UaProbe,
 } from './types.js';
+import { classifyAccess, describeBlock } from './bot-protection.js';
 import { parseOpenApi, summarizeJsonLd } from './support.js';
 
 /**
@@ -219,6 +221,30 @@ function recordGroupReads(
   }
 }
 
+/** The parts of the context that hold the content of the page under test. */
+const PAGE_CONTENT_KEYS = ['document', 'html', 'text', 'headings', 'jsonLd'] as const;
+
+/**
+ * Record each read of the page content, for a page that answered with a block.
+ *
+ * The content of a block page is not the content of the site, so a check that
+ * reads it has measured nothing. The check that grades the block itself reads
+ * `pageAccess` and `home`, which stay plain.
+ */
+function recordContentReads(context: ScanContext, access: ResourceAccess, reason: string): void {
+  for (const key of PAGE_CONTENT_KEYS) {
+    const value = context[key];
+    Object.defineProperty(context, key, {
+      enumerable: true,
+      configurable: true,
+      get: (): unknown => {
+        access.note(reason);
+        return value;
+      },
+    });
+  }
+}
+
 /**
  * Everything a scan learns about an ORIGIN, as opposed to a page on it.
  *
@@ -235,6 +261,8 @@ export interface OriginContext {
   readonly origin: string;
   readonly finalOrigin: string;
   readonly home: HttpResponse;
+  /** Whether `home` is the homepage, or a block in front of it. */
+  readonly homeAccess: PageAccess;
   readonly homeDocument: HtmlDocument;
   readonly resources: ResourceMap;
   readonly fixedPages: FixedPages;
@@ -279,6 +307,17 @@ export async function buildOriginContext(
   const rateLimitedBefore = http.rateLimited;
   const finalOrigin = originOf(home.url) ?? origin;
   const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
+
+  // A block page says nothing about the other paths, and forty more requests
+  // to a site that refused the first one would only confirm the refusal.
+  const homeAccess = classifyAccess(home, homeDocument.text.length);
+  if (homeAccess.access !== 'ok') {
+    const block = `the homepage answered the scanner with ${describeBlock(homeAccess)}`;
+    warnings.push(`${block}, so the scanner requested no other path of the site`);
+    const skipped = http.abandon(origin, `not requested: ${block}`);
+    http.abandon(finalOrigin, `not requested: ${block}`);
+    return unreachableOrigin(origin, home, warnings, { homeAccess, unfetched: skipped });
+  }
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
@@ -312,6 +351,7 @@ export async function buildOriginContext(
     origin,
     finalOrigin,
     home,
+    homeAccess,
     homeDocument,
     resources,
     fixedPages,
@@ -357,24 +397,36 @@ function gradeUaProbeRateLimits(
   };
 }
 
-function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[]): OriginContext {
+/**
+ * An origin whose homepage gave nothing to build on: no answer, or a block.
+ *
+ * `unfetched` stands in for each request that the scan did not make.
+ */
+function unreachableOrigin(
+  origin: string,
+  home: HttpResponse,
+  warnings: string[],
+  block?: { homeAccess: PageAccess; unfetched: HttpResponse },
+): OriginContext {
+  const unfetched = block?.unfetched ?? home;
   const resources = Object.fromEntries(
-    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, home]),
+    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, unfetched]),
   ) as ResourceMap;
   return {
     origin,
     finalOrigin: origin,
     home,
+    homeAccess: block?.homeAccess ?? { access: 'ok', status: home.status, vendor: null },
     homeDocument: HtmlDocument.parse(''),
     resources,
     fixedPages: {
-      robots: home,
-      notFound: home,
-      markdown: home,
-      sitemapHead: home,
-      about: home,
-      contact: home,
-      privacy: home,
+      robots: unfetched,
+      notFound: unfetched,
+      markdown: unfetched,
+      sitemapHead: unfetched,
+      about: unfetched,
+      contact: unfetched,
+      privacy: unfetched,
     },
     uaProbes: null,
     sampled: [],
@@ -419,6 +471,17 @@ export function buildPageContext(
   if (page.response !== originContext.home && page.response.ok && page.response.truncated) {
     warnings.push(`${page.url} was larger than the response cap and was read only in part`);
   }
+  const pageAccess =
+    page.response === originContext.home
+      ? originContext.homeAccess
+      : classifyAccess(page.response, document.text.length);
+  const pageBlock =
+    pageAccess.access === 'ok'
+      ? null
+      : `${page.url} answered the scanner with ${describeBlock(pageAccess)}`;
+  if (pageBlock !== null && page.response !== originContext.home) {
+    warnings.push(`${pageBlock}, so the checks of its content were not measured`);
+  }
 
   const context: ScanContext = {
     origin: originContext.origin,
@@ -427,6 +490,7 @@ export function buildPageContext(
     budget: http.budget,
     options,
     home: page.response,
+    pageAccess,
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,
     markdown: fixedPages.markdown,
@@ -460,6 +524,7 @@ export function buildPageContext(
   // Recording the read instead makes it `na` and `unmeasured`, like every
   // other check starved of a request.
   recordGroupReads(context, access, { sampled, readable, uaProbes });
+  if (pageBlock !== null) recordContentReads(context, access, pageBlock);
   return context;
 }
 

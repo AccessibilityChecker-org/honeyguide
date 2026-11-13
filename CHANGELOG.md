@@ -9,6 +9,16 @@ carries its own format version, and any calibration change is listed here.
 
 ### Added
 
+- A site that blocks the scanner gets no score. When the homepage answers HTTP 401 or
+  403, or with a bot challenge, the scanner makes no other request and throws the new
+  `TargetBlockedError` (`TARGET_BLOCKED`) with `access`, `status` and `vendor`. The CLI
+  prints "could not scan". Before, the scanner graded the block page: a web shop that
+  sent HTTP 403 got 28.9 and advice about its page titles.
+- `access` on each report: `ok`, `challenged` or `forbidden`. `blockedBy` names the
+  bot-protection vendor when the response names it (Cloudflare, AWS WAF, DataDome,
+  HUMAN Security, Akamai). On a blocked page of a site that answers (`scanPage`), the checks of
+  its content are `unmeasured`.
+
 - The package entry point exports each error class: `UrlRefusedError`,
   `TargetUnreachableError`, `BudgetExceededError`, `DeadlineExceededError`,
   `AbortedError` and `UnsupportedEnvironmentError`, next to `HoneyguideError` and
@@ -53,6 +63,11 @@ carries its own format version, and any calibration change is listed here.
   `TARGET_UNREACHABLE`. A 429 that only the AI user-agent probes get, while the
   scanner's own requests get answers, still counts as a block. A retry waits
   outside the concurrency limit, so one wait does not hold back other requests.
+- A homepage request that reaches its timeout no longer tells the user to check the
+  domain. The error text is "the site does not answer automated requests".
+- `http-accessibility` reads a bot challenge from the response headers too
+  (`cf-mitigated`, `x-amzn-waf-action`). A page with real text that quotes a challenge
+  phrase is no longer a challenge page.
 - A connection that resets during a response body is a network failure. The HTTP
   client returned the part that arrived as a complete response, or reported a spent
   byte budget. A homepage that reset this way stopped the scan with `BUDGET_EXCEEDED`

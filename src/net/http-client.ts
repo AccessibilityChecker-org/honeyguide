@@ -38,7 +38,13 @@ export class ResponseHeaders {
 
   constructor(source: Iterable<readonly [string, string]> = []) {
     const map = new Map<string, string>();
-    for (const [name, value] of source) map.set(name.toLowerCase(), value);
+    for (const [name, value] of source) {
+      const key = name.toLowerCase();
+      // `Headers` gives each `Set-Cookie` as its own entry. One per line, so
+      // that a later cookie does not replace the cookies before it.
+      const earlier = key === 'set-cookie' ? map.get(key) : undefined;
+      map.set(key, earlier === undefined ? value : `${earlier}\n${value}`);
+    }
     this.entries = map;
   }
 
@@ -195,7 +201,8 @@ export class HttpClient {
     Pick<HttpClientOptions, 'fetchImpl' | 'policy' | 'budget'>;
   private readonly gate: ConcurrencyGate;
   private readonly breaker = new Map<string, number>();
-  private readonly abandonedOrigins = new Set<string>();
+  /** Origin to the reason that the client stopped contacting it. */
+  private readonly abandonedOrigins = new Map<string, string>();
   private rateLimitedCount = 0;
 
   constructor(options: HttpClientOptions) {
@@ -221,6 +228,18 @@ export class HttpClient {
   /** How many requests ended as HTTP 429 after the retry policy gave up. */
   get rateLimited(): number {
     return this.rateLimitedCount;
+  }
+
+  /**
+   * Stop contacting the origin of `url`. The client sends no later request to
+   * it and answers each one as `circuit-open` with `reason`.
+   *
+   * @returns that answer, for a caller that fills in the requests it skips.
+   */
+  abandon(url: string, reason: string): HttpResponse {
+    const origin = originOf(url);
+    if (origin !== null) this.abandonedOrigins.set(origin, reason);
+    return failed(url, { kind: 'circuit-open', message: reason });
   }
 
   async get(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
@@ -399,16 +418,12 @@ export class HttpClient {
   /** One hop: breaker, policy, budget, request, then redirect handling. */
   private async sendOneHop(hop: Hop, options: RequestOptions): Promise<HopOutcome> {
     const origin = originOf(hop.url);
-    if (origin !== null && this.abandonedOrigins.has(origin)) {
+    const abandoned = origin === null ? undefined : this.abandonedOrigins.get(origin);
+    if (abandoned !== undefined) {
       // Nothing is sent, so this counts as a refusal: a check that reads the
       // result must report `na`, not the absence of whatever it asked for.
       this.options.budget.noteRefusal();
-      return done(
-        failed(hop.url, {
-          kind: 'circuit-open',
-          message: `stopped contacting ${origin} after ${this.options.circuitBreakerThreshold} consecutive failures`,
-        }),
-      );
+      return done(failed(hop.url, { kind: 'circuit-open', message: abandoned }));
     }
 
     if (!isPermittedOrigin(hop.url, options.allowedOrigins)) {
@@ -564,7 +579,12 @@ export class HttpClient {
     if (failure.kind !== 'network' && failure.kind !== 'timeout') return;
     const count = (this.breaker.get(origin) ?? 0) + 1;
     this.breaker.set(origin, count);
-    if (count >= this.options.circuitBreakerThreshold) this.abandonedOrigins.add(origin);
+    if (count >= this.options.circuitBreakerThreshold) {
+      this.abandonedOrigins.set(
+        origin,
+        `stopped contacting ${origin} after ${count} consecutive failures`,
+      );
+    }
   }
 
   private recordSuccess(origin: string | null): void {
