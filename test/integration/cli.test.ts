@@ -8,12 +8,28 @@
  */
 
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, it } from 'vitest';
+import type { LookupAddress, LookupAllOptions } from 'node:dns';
+import { lookup } from 'node:dns/promises';
+import { afterEach, beforeEach, describe, it, vi } from 'vitest';
 
 import { main } from '../../src/cli/main.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
+
+// The CLI has no resolver option, so the resolver of the URL policy is replaced
+// here. A test that needs a DNS answer gives one; each other lookup fails the
+// test, so no test of this file can depend on the resolver of the machine.
+vi.mock('node:dns/promises', () => ({
+  lookup: vi.fn(async (hostname: string) => {
+    throw new Error(`this test gave no DNS answer for ${hostname}`);
+  }),
+}));
+
+/** The `{ all: true }` form of `lookup`, which is the form that the URL policy calls. */
+const resolver = vi.mocked(
+  lookup as (hostname: string, options: LookupAllOptions) => Promise<LookupAddress[]>,
+);
 
 const TARGET = 'http://127.0.0.1:8080';
 
@@ -256,11 +272,22 @@ describe('CLI: end to end', () => {
   }
 
   it('exits 20 for a host name that does not resolve', async () => {
-    // `.invalid` never resolves (RFC 2606), with or without a network.
+    resolver.mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND no-such-host.test'));
     const sink = collector();
-    const code = await main(['https://no-such-host.invalid'], dependenciesFor(sink));
+    const code = await main(['https://no-such-host.test'], dependenciesFor(sink));
     assert.equal(code, 20);
-    assert.match(sink.err.join('\n'), /could not resolve no-such-host\.invalid.*\[URL_REFUSED\]/);
+    assert.match(
+      sink.err.join('\n'),
+      /could not resolve no-such-host\.test: getaddrinfo ENOTFOUND.*\[URL_REFUSED\]/,
+    );
+  });
+
+  it('exits 20 for a host name that resolves to no address', async () => {
+    resolver.mockResolvedValueOnce([]);
+    const sink = collector();
+    const code = await main(['https://no-address.test'], dependenciesFor(sink));
+    assert.equal(code, 20);
+    assert.match(sink.err.join('\n'), /no-address\.test resolved to no addresses.*\[URL_REFUSED\]/);
   });
 
   it('exits 22 when the deadline leaves too little to score', async () => {
