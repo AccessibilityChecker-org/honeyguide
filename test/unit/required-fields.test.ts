@@ -10,7 +10,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import type { ReadinessReport } from '../../src/readiness/types.js';
+import { REQUIRED_FIELDS } from '../../src/readiness/required-fields.js';
+import { RESOURCE_PATHS, type ReadinessReport } from '../../src/readiness/types.js';
 import { checksById, scanRoutes } from '../support/readiness.js';
 
 /** A value that every field accepts as present. `payment` also feeds the AP2 signal. */
@@ -184,6 +185,23 @@ const holds = (report: ReadinessReport, place: Place): boolean => {
 /** The places in the report that counted the document, as readable labels. */
 const countedIn = (report: ReadinessReport, places: readonly Place[]): string[] =>
   places.filter((place) => holds(report, place)).map(describePlace);
+
+describe('required fields: the cases cover the whole table', () => {
+  // The cases spell out each list again to pin the specification. This test
+  // makes sure that a field added to the table also gets a case.
+  it('has one case for each document in the table, with the same fields', () => {
+    const covered = Object.fromEntries(
+      DOCUMENTS.map((document) => [document.path, [...document.fields].sort()]),
+    );
+    const expected = Object.fromEntries(
+      Object.entries(REQUIRED_FIELDS).map(([key, fields]) => [
+        RESOURCE_PATHS[key as keyof typeof REQUIRED_FIELDS],
+        [...fields].sort(),
+      ]),
+    );
+    assert.deepEqual(covered, expected);
+  });
+});
 
 describe('required fields: one field is enough, in every check that reads the document', () => {
   for (const document of DOCUMENTS) {
