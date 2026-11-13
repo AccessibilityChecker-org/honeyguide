@@ -80,21 +80,15 @@ export function isFocusable(node: Element): boolean {
 }
 
 /**
- * The scan that runs now, or `null` between scans.
- *
- * A rule asks the same question about each element of a subtree, and each
- * answer needs the ancestors or the descendants of the element. Without a
- * memo, a page of N elements below D levels costs N times D steps, and each
- * step is slow in jsdom. A memo lives for one scan only, because a page can
- * change between two scans.
+ * The scan that runs now, or `null` between scans. A memo lives for one scan
+ * only, because a page can change between two scans.
  */
-let currentScan: { readonly tree: ParentNode } | null = null;
+let currentScan: { readonly root: ParentNode } | null = null;
 
 /** Run one scan of `root` with memos for the helpers below. The DOM must not change during `work`. */
 export function withScanMemo<Result>(root: ParentNode, work: () => Result): Result {
   const outer = currentScan;
-  // The root of a tree is a document, a shadow root or an element without a parent.
-  currentScan = { tree: root.getRootNode() as ParentNode };
+  currentScan = { root };
   try {
     return work();
   } finally {
@@ -120,6 +114,8 @@ export function perScan<Memo extends object>(create: () => Memo): () => Memo | n
   };
 }
 
+type NearestMemo = WeakMap<Element, Element | null>;
+
 /**
  * The nearest element for which `test` holds: the start element or one of its
  * ancestors.
@@ -129,7 +125,7 @@ export function perScan<Memo extends object>(create: () => Memo): () => Memo | n
  */
 function nearest(
   start: Element | null,
-  memo: WeakMap<Element, Element | null>,
+  memo: NearestMemo,
   test: (element: Element) => boolean,
 ): Element | null {
   const passed: Element[] = [];
@@ -149,8 +145,6 @@ function nearest(
   for (const element of passed) memo.set(element, found);
   return found;
 }
-
-type NearestMemo = WeakMap<Element, Element | null>;
 
 /** True when an ANCESTOR is already a control, so the rule does not double-flag. */
 export function withinControl(node: Element): boolean {
@@ -183,12 +177,11 @@ const enclosingTags = perScan(() => new Map<string, NearestMemo>());
 
 /**
  * Does the element contain a descendant that matches `selector`? The same
- * answer as `node.querySelector(selector) !== null`, for an element of the
- * scanned tree.
+ * answer as `node.querySelector(selector) !== null`, for an element below the
+ * scanned root.
  *
- * A query for each element reads the subtree of each element, and nested
- * elements then read the same descendants again. In a scan, one query over the
- * tree marks each ancestor of a match.
+ * In a scan, one query marks each ancestor of a match, so nested elements do
+ * not read the same descendants again.
  */
 export function hasDescendant(node: Element, selector: string): boolean {
   const bySelector = holders();
@@ -196,7 +189,7 @@ export function hasDescendant(node: Element, selector: string): boolean {
   let found = bySelector.get(selector);
   if (found === undefined) {
     found = new WeakSet();
-    for (const match of currentScan.tree.querySelectorAll(selector)) {
+    for (const match of currentScan.root.querySelectorAll(selector)) {
       for (let up = match.parentElement; up !== null && !found.has(up); up = up.parentElement) {
         found.add(up);
       }
@@ -429,20 +422,13 @@ export function looksClickableByCursor(node: Element): boolean | undefined {
 }
 
 /**
- * Can this element have a cursor in the computed style of jsdom?
+ * Can this element have a cursor in the computed style of jsdom 25?
  *
- * jsdom 25 resolves each inherited property through all ancestors for each
- * `getComputedStyle` call, so the call costs the depth of the element. Its
- * `cursor` is not one of those properties: it comes only from
- * a stylesheet rule that matches the element, from the inline style, or from
- * the stylesheet of jsdom itself, which gives a pointer to image-map areas
- * only. Most elements have none of these, and for them the answer needs no
- * computed style. The test accepts more than that cascade does (each rule that
- * names a cursor, in each medium), so it can only send an element to the real
- * computed style, never keep one from it.
- *
- * jsdom 31 computes the cursor as a browser does, and its computed style is
- * fast. There, each element goes to the real computed style.
+ * There, `getComputedStyle` costs the depth of the element, and `cursor` comes
+ * only from a stylesheet rule that matches the element, from the inline style,
+ * or from the stylesheet of jsdom itself (image-map areas). The test accepts
+ * each rule that names a cursor, in each medium, so it never keeps an element
+ * with a cursor from the computed style.
  */
 function mayHaveCursor(node: Element, view: Window, memo: CursorMemo): boolean {
   if (memo.selectors === undefined) memo.selectors = cursorSelectors(node.ownerDocument, view);
@@ -470,8 +456,8 @@ interface CursorMemo {
 const cursorMemo = perScan((): CursorMemo => ({ selectors: undefined }));
 
 function cursorSelectors(doc: Document, view: Window): readonly string[] | null {
-  // The cascade above gives the root element an empty cursor. A cascade with
-  // initial values and inheritance gives it `auto`.
+  // The cascade of jsdom 25 gives the root element an empty cursor. jsdom 31 and
+  // a browser give it `auto`, and their computed style needs no shortcut.
   if (!isJsdom(view) || view.getComputedStyle(doc.documentElement).cursor !== '') return null;
   const found: string[] = [];
   const pending: CSSRuleList[] = Array.from(doc.styleSheets, (sheet) => sheet.cssRules);
