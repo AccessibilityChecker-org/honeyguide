@@ -9,6 +9,7 @@ import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
 import { scan } from '../../src/index.js';
+import { assertCostOrder, JSDOM_SCAN_ORDER } from '../support/cost.js';
 import { needsReview, scanHtml, violated } from '../support/dom.js';
 
 describe('nonsemantic-control', () => {
@@ -123,21 +124,35 @@ describe('input-missing-autocomplete', () => {
     }
   });
 
-  it('scales to a large labelled form', () => {
+  it('scales to a large labelled form', async () => {
     // Three per-node recomputations made this cubic in form size: the label
     // lookup, the identity-field walk, and the label index rebuilt for each.
     // 400 labelled fields blocked `scan()` for 40 seconds, and `scan()` has no
     // deadline and no abort signal.
     const field = (index: number): string =>
       `<label for="f${index}">Email ${index}</label><input id="f${index}" name="email${index}">`;
-    const fields = Array.from({ length: 400 }, (_unused, index) => field(index)).join('');
+    const form = (count: number): string =>
+      `<form>${Array.from({ length: count }, (_unused, index) => field(index)).join('')}</form>`;
 
-    const started = Date.now();
-    const results = scanHtml(`<form>${fields}</form>`, { only });
-    const elapsed = Date.now() - started;
-
+    const results = scanHtml(form(400), { only });
     assert.equal(results.violations[0]?.nodes.length, 400, 'every field should still be reported');
-    assert.ok(elapsed < 3_000, `400 labelled fields took ${elapsed}ms`);
+
+    const doms: JSDOM[] = [];
+    try {
+      await assertCostOrder(
+        { order: JSDOM_SCAN_ORDER, what: 'labelled fields in one form', size: 400 },
+        (count) => {
+          const dom = new JSDOM(
+            `<!doctype html><html lang="en"><body>${form(count)}</body></html>`,
+          );
+          doms.push(dom);
+          return dom.window.document as unknown as Document;
+        },
+        (doc) => scan(doc, { rules: [only] }),
+      );
+    } finally {
+      for (const dom of doms) dom.window.close();
+    }
   });
 
   it('reads a label bound by for= and one that wraps the field', () => {

@@ -1,5 +1,5 @@
 /**
- * Wall-clock ceilings on every synchronous hot path, over pathological shapes.
+ * Linear cost on every synchronous hot path, over pathological shapes.
  *
  * Four separate quadratic paths shipped and were found one at a time, across
  * separate reviews: the tokenizer's raw-text scan, the engine's CSS-path
@@ -20,74 +20,87 @@ import { describe, it } from 'vitest';
 import { HtmlDocument } from '../../src/html/document.js';
 import { scan } from '../../src/index.js';
 import { stripJsCommentsAndStrings } from '../../src/readiness/emerging.js';
-
-/**
- * Generous on purpose.
- *
- * Every historical failure was 2.5 to 40 SECONDS on inputs this size, and the
- * fixed versions are tens of milliseconds. A ceiling three orders of magnitude
- * above the target does not go flaky on a loaded machine, and still fails the
- * moment something goes quadratic again.
- */
-const CEILING_MS = 2_500;
+import { assertCostOrder, assertLinearCost, JSDOM_SCAN_ORDER } from '../support/cost.js';
 
 /**
  * Sizes are calibrated, not maximal.
  *
  * A test-runner timeout cannot interrupt synchronous work — which is precisely
  * what these bugs are — so the only way a regression fails FAST is for the
- * input to be small enough that even the quadratic version finishes. Each size
- * below was chosen so the fixed code takes tens of milliseconds and the
- * historical broken code takes five to fifteen seconds: far enough apart to
- * fail unambiguously, close enough that a red suite still returns promptly.
- * Reintroducing a bug with the sizes set to "obviously catastrophic" ran past
- * ten minutes on one case, and a property test nobody waits for is a property test nobody runs.
+ * input to be small enough that even the quadratic version finishes. A
+ * property test nobody waits for is a property test nobody runs.
  */
 
-function timed(what: string, work: () => void): void {
-  const started = Date.now();
-  work();
-  const elapsed = Date.now() - started;
-  assert.ok(elapsed < CEILING_MS, `${what} took ${elapsed}ms (ceiling ${CEILING_MS}ms)`);
+/** The inline style grows with the child count, so a cost per child times style length is quadratic. */
+const STYLE_CHARS_PER_CHILD = 5;
+
+const SCRIPT_BYTES = 600_000;
+
+interface Shape {
+  readonly what: string;
+  /** How the cost may grow with `size`, when the shape has its own order. */
+  readonly order?: number;
+  /** The count in `what`: how many times the large input repeats its unit. */
+  readonly size: number;
+  readonly markup: (size: number) => string;
 }
 
 /** Page shapes an attacker or a careless CMS can produce, at realistic sizes. */
-const PATHOLOGICAL_PAGES: readonly { readonly what: string; readonly html: string }[] = [
+const PATHOLOGICAL_PAGES: readonly Shape[] = [
   {
     what: '50k raw-text elements (quadratic lowercasing)',
-    html: `<p>hi</p>${'<script></script>'.repeat(50_000)}`,
+    size: 50_000,
+    markup: (size) => `<p>hi</p>${'<script></script>'.repeat(size)}`,
   },
   {
     what: '16k children under one long inline style (hidden test per child)',
-    html: `<div style="${';'.repeat(80_000)}">${'<span>x</span>'.repeat(16_000)}</div>`,
+    size: 16_000,
+    markup: (size) =>
+      `<div style="${';'.repeat(size * STYLE_CHARS_PER_CHILD)}">${'<span>x</span>'.repeat(size)}</div>`,
   },
-  { what: '10k levels of real nesting', html: `${'<div>'.repeat(10_000)}x` },
-  // parse5's in-body stack walk is quadratic in depth without the guard: this
-  // size took 46 seconds uncapped and takes tens of milliseconds capped.
+  {
+    what: '10k levels of real nesting',
+    size: 10_000,
+    markup: (size) => `${'<div>'.repeat(size)}x`,
+  },
+  // parse5's in-body stack walk is quadratic in depth without the guard.
   {
     what: '100k levels of nesting (0.5 MiB), the parse5 depth shape',
-    html: `${'<div>'.repeat(100_000)}x`,
+    size: 100_000,
+    markup: (size) => `${'<div>'.repeat(size)}x`,
   },
-  { what: '40k attributes on one tag', html: `<div ${'data-x="1" '.repeat(40_000)}>text</div>` },
-  { what: '200k character references', html: `<p>${'&amp;'.repeat(200_000)}</p>` },
-  { what: '400k bare angle brackets', html: '<'.repeat(400_000) },
-  { what: '60k unterminated CDATA opens', html: `${'<![CDATA['.repeat(60_000)}x` },
+  {
+    what: '40k attributes on one tag',
+    size: 40_000,
+    markup: (size) => `<div ${'data-x="1" '.repeat(size)}>text</div>`,
+  },
+  {
+    what: '200k character references',
+    size: 200_000,
+    markup: (size) => `<p>${'&amp;'.repeat(size)}</p>`,
+  },
+  { what: '400k bare angle brackets', size: 400_000, markup: (size) => '<'.repeat(size) },
+  {
+    what: '60k unterminated CDATA opens',
+    size: 60_000,
+    markup: (size) => `${'<![CDATA['.repeat(size)}x`,
+  },
   {
     what: '20k JSON-LD blocks',
-    html: '<script type="application/ld+json">{}</script>'.repeat(20_000),
+    size: 20_000,
+    markup: (size) => '<script type="application/ld+json">{}</script>'.repeat(size),
   },
-  { what: '100k comment opens', html: `${'<!--'.repeat(100_000)}x` },
-  { what: '50k unclosed paragraphs', html: '<p>text'.repeat(50_000) },
+  { what: '100k comment opens', size: 100_000, markup: (size) => `${'<!--'.repeat(size)}x` },
+  { what: '50k unclosed paragraphs', size: 50_000, markup: (size) => '<p>text'.repeat(size) },
 ];
 
 describe('property: the HTML parser stays cheap on hostile markup', () => {
-  for (const { what, html } of PATHOLOGICAL_PAGES) {
-    it(what, () => {
+  for (const { what, size, markup } of PATHOLOGICAL_PAGES) {
+    it(what, async () => {
       // `parse` is eager — it tokenizes and builds the tree — so it has to be
-      // INSIDE the ceiling. Calling it outside meant the first case here,
-      // named for the historical tokenizer quadratic, could not fail: 38ms
-      // became 3,437ms and the property test stayed green.
-      timed(what, () => {
+      // INSIDE the measurement. Calling it outside meant the first case here,
+      // named for the historical tokenizer quadratic, could not fail.
+      await assertLinearCost(what, size, markup, (html) => {
         const doc = HtmlDocument.parse(html);
         const read = [
           doc.text.length,
@@ -103,48 +116,64 @@ describe('property: the HTML parser stays cheap on hostile markup', () => {
 });
 
 /** DOM shapes that made `scan()` super-linear, each at a size a real page reaches. */
-const PATHOLOGICAL_DOMS: readonly { readonly what: string; readonly body: string }[] = [
+const PATHOLOGICAL_DOMS: readonly Shape[] = [
   {
     what: '700 sibling links (CSS-path nth-of-type)',
-    body: `<div>${'<a href="/x">click here</a>'.repeat(700)}</div>`,
+    size: 700,
+    markup: (size) => `<div>${'<a href="/x">click here</a>'.repeat(size)}</div>`,
   },
   {
     what: '600 labelled identity fields in one form',
-    body: `<form>${Array.from(
-      { length: 600 },
-      (_unused, index) =>
-        `<label for="f${index}">Email ${index}</label><input id="f${index}" name="email${index}">`,
-    ).join('')}</form>`,
+    size: 600,
+    markup: (size) =>
+      `<form>${Array.from(
+        { length: size },
+        (_unused, index) =>
+          `<label for="f${index}">Email ${index}</label><input id="f${index}" name="email${index}">`,
+      ).join('')}</form>`,
   },
   {
     what: '800 unlabelled fields in one form',
-    body: `<form>${'<input name="email" placeholder="Email">'.repeat(800)}</form>`,
+    size: 800,
+    markup: (size) => `<form>${'<input name="email" placeholder="Email">'.repeat(size)}</form>`,
   },
   {
     what: '800 buttons with generic names',
-    body: '<button>click here</button>'.repeat(800),
+    size: 800,
+    markup: (size) => '<button>click here</button>'.repeat(size),
   },
+  // `nonsemantic-control` reads the ancestors and the subtree of each node,
+  // so its cost is quadratic in nesting depth. An HTML parser stops at 512
+  // levels. A third factor of depth is the fault: a style read that goes up
+  // through each ancestor, for each descendant, took three minutes.
   {
     what: '800 nested divs each with a click handler',
-    body: `${'<div onclick="x()">'.repeat(800)}text${'</div>'.repeat(800)}`,
+    order: 2,
+    size: 800,
+    markup: (size) => `${'<div onclick="x()">'.repeat(size)}text${'</div>'.repeat(size)}`,
   },
   {
     what: '1.5k images without alt',
-    body: '<img src="a.png">'.repeat(1_500),
+    size: 1_500,
+    markup: (size) => '<img src="a.png">'.repeat(size),
   },
 ];
 
 describe('property: scan() stays cheap on hostile DOMs', () => {
-  for (const { what, body } of PATHOLOGICAL_DOMS) {
-    it(what, () => {
-      const dom = new JSDOM(`<!doctype html><html lang="en"><body>${body}</body></html>`);
+  for (const { what, order = JSDOM_SCAN_ORDER, size, markup } of PATHOLOGICAL_DOMS) {
+    it(what, async () => {
+      const doms: JSDOM[] = [];
+      const documentOfSize = (count: number): Document => {
+        const dom = new JSDOM(
+          `<!doctype html><html lang="en"><body>${markup(count)}</body></html>`,
+        );
+        doms.push(dom);
+        return dom.window.document as unknown as Document;
+      };
       try {
-        const doc = dom.window.document as unknown as Document;
-        timed(what, () => {
-          scan(doc);
-        });
+        await assertCostOrder({ order, what, size }, documentOfSize, (doc) => scan(doc));
       } finally {
-        dom.window.close();
+        for (const dom of doms) dom.window.close();
       }
     });
   }
@@ -165,11 +194,13 @@ describe('property: the inline-script stripper stays linear', () => {
   ];
 
   for (const { what, unit } of shapes) {
-    it(what, () => {
-      const source = unit.repeat(Math.ceil(600_000 / unit.length));
-      timed(`${what} (${source.length} bytes)`, () => {
-        stripJsCommentsAndStrings(source);
-      });
+    it(what, async () => {
+      await assertLinearCost(
+        what,
+        Math.ceil(SCRIPT_BYTES / unit.length),
+        (repeats) => unit.repeat(repeats),
+        stripJsCommentsAndStrings,
+      );
     });
   }
 });

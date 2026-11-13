@@ -13,6 +13,7 @@ import { runRules } from '../../src/core/engine.js';
 import { defineRule } from '../../src/define-rule.js';
 import { AGENT_IMPACT } from '../../src/severity.js';
 import { impactRank, worstImpact } from '../../src/severity.js';
+import { assertCostOrder, JSDOM_SCAN_ORDER } from '../support/cost.js';
 import { scanHtml, violated, violatingNodes } from '../support/dom.js';
 
 describe('rule registry', () => {
@@ -329,32 +330,35 @@ describe('what a rule records reaches the result', () => {
 });
 
 describe('cost of serializing results', () => {
-  it('stays linear in sibling count when many nodes are reported', () => {
+  it('stays linear in sibling count when many nodes are reported', async () => {
     // `[...parent.children].filter(...).indexOf(element)` copies a live
     // collection and then searches it, once per reported node and again for
     // each ancestor, so serializing findings was quadratic in sibling count: a
     // category page with a thousand sibling links took 15 seconds inside
     // `scan()`, which has no deadline and no abort signal.
-    const timeFor = (count: number): number => {
-      const links = '<a href="/x">click here</a>'.repeat(count);
-      const dom = new JSDOM(`<!doctype html><body><div>${links}</div></body>`);
-      try {
-        const started = Date.now();
-        const results = scan(dom.window.document as unknown as Document, {
-          rules: ['ambiguous-control-name'],
-        });
-        const reported =
-          (results.violations[0]?.nodes.length ?? 0) + (results.incomplete[0]?.nodes.length ?? 0);
-        assert.equal(reported, count, 'every sibling should be reported');
-        return Date.now() - started;
-      } finally {
-        dom.window.close();
-      }
+    const doms: JSDOM[] = [];
+    const reported = (doc: Document): number => {
+      const results = scan(doc, { rules: ['ambiguous-control-name'] });
+      return (
+        (results.violations[0]?.nodes.length ?? 0) + (results.incomplete[0]?.nodes.length ?? 0)
+      );
     };
-
-    timeFor(100); // warm up, so the first run's JIT cost is not the measurement
-    const elapsed = timeFor(1_000);
-    assert.ok(elapsed < 2_000, `1,000 sibling findings took ${elapsed}ms`);
+    try {
+      await assertCostOrder(
+        { order: JSDOM_SCAN_ORDER, what: 'sibling findings', size: 1_000 },
+        (count) => {
+          const links = '<a href="/x">click here</a>'.repeat(count);
+          const dom = new JSDOM(`<!doctype html><body><div>${links}</div></body>`);
+          doms.push(dom);
+          const doc = dom.window.document as unknown as Document;
+          assert.equal(reported(doc), count, 'every sibling should be reported');
+          return doc;
+        },
+        reported,
+      );
+    } finally {
+      for (const dom of doms) dom.window.close();
+    }
   });
 
   it('numbers nth-of-type from the element\u2019s real position', () => {

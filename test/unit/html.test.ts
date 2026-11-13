@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { HtmlDocument, MAX_TREE_DEPTH, capNestingDepth } from '../../src/html/document.js';
+import { assertLinearCost } from '../support/cost.js';
 
 /** A short, printable label for an input in an assertion message. */
 function preview(input: string): string {
@@ -384,17 +385,20 @@ describe('document model: text that renders for nobody', () => {
     assert.equal(doc.title, 'Shop');
   });
 
-  it('costs no more for a long style attribute than a short one', () => {
+  it('costs no more for a long style attribute than a short one', async () => {
     // The hidden test was re-run once per child and once per text run, so the
     // inline-style regex turned `.text` into children x style length.
-    const children = '<span>x</span>'.repeat(20_000);
-    const page = `<div style="${';'.repeat(100_000)}">${children}</div>`;
-    const started = Date.now();
-    const text = HtmlDocument.parse(page).text;
-    const elapsed = Date.now() - started;
+    const page = (children: number): string =>
+      `<div style="${';'.repeat(children * 5)}">${'<span>x</span>'.repeat(children)}</div>`;
 
-    assert.equal(text.split(' ').length, 20_000);
-    assert.ok(elapsed < 1_500, `a 254 KB page with a 100 KB style attribute took ${elapsed}ms`);
+    assert.equal(HtmlDocument.parse(page(20_000)).text.split(' ').length, 20_000);
+    // The style grows with the child count, so that product is quadratic here.
+    await assertLinearCost(
+      'children under one long inline style',
+      20_000,
+      page,
+      (html) => HtmlDocument.parse(html).text,
+    );
   });
 
   it('keeps text whose inline style does not hide it', () => {
@@ -444,17 +448,14 @@ describe('parser: CDATA', () => {
 });
 
 describe('parser: cost', () => {
-  it('parses a document full of raw-text elements in linear time', () => {
+  it('parses a document full of raw-text elements in linear time', async () => {
     // Lowercasing the whole document once per <script> made this quadratic:
     // 2 MiB of script tags took 20 seconds, blocking the event loop so that no
     // deadline or abort signal could fire.
-    const scripts = '<script></script>'.repeat(120_000);
-    const started = Date.now();
-    const doc = HtmlDocument.parse(`<p>hello</p>${scripts}`);
-    const elapsed = Date.now() - started;
+    const page = (scripts: number): string => `<p>hello</p>${'<script></script>'.repeat(scripts)}`;
 
-    assert.equal(doc.text, 'hello');
-    assert.ok(elapsed < 4_000, `parsing 2 MiB of script tags took ${elapsed}ms`);
+    assert.equal(HtmlDocument.parse(page(120_000)).text, 'hello');
+    await assertLinearCost('script tags', 120_000, page, (html) => HtmlDocument.parse(html));
   });
 });
 
@@ -479,11 +480,13 @@ describe('depth guard', () => {
     assert.equal(doc.text, 'x after');
   });
 
-  it('keeps parsing linear in depth', () => {
-    const started = Date.now();
-    HtmlDocument.parse(`${'<div>'.repeat(100_000)}x`);
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 2_000, `100k nested divs took ${elapsed}ms`);
+  it('keeps parsing linear in depth', async () => {
+    await assertLinearCost(
+      'nested divs',
+      100_000,
+      (depth) => `${'<div>'.repeat(depth)}x`,
+      (html) => HtmlDocument.parse(html),
+    );
   });
 });
 

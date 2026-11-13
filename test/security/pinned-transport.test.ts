@@ -8,8 +8,10 @@
  */
 
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
+import type { Socket } from 'node:net';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
@@ -133,9 +135,23 @@ describe('pinned transport: the connector itself', () => {
     const short = await createPinnedFetch({
       policy: new UrlPolicy({ allowPrivateAddresses: true }),
     });
-    await (await short.fetch(`${origin}/`, {})).text();
-    const started = Date.now();
-    await short.close();
-    assert.ok(Date.now() - started < 1_000);
+    const opened: Socket[] = [];
+    const record = (socket: Socket): void => {
+      opened.push(socket);
+    };
+    server.on('connection', record);
+    try {
+      await (await short.fetch(`${origin}/`, {})).text();
+      assert.equal(opened.length, 1, 'the pool keeps one connection open');
+      await short.close();
+      // An open socket holds the process open. The server sees the end of the
+      // connection only when the pool closed its side.
+      for (const socket of opened) {
+        if (!socket.destroyed) await once(socket, 'close');
+      }
+      await assert.rejects(async () => short.fetch(`${origin}/`, {}));
+    } finally {
+      server.off('connection', record);
+    }
   });
 });

@@ -21,17 +21,14 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'vitest';
 import ts from 'typescript';
 
-/** Input size every pattern is measured at. Large enough that O(n²) is obvious. */
-const STRESS_CHARS = 150_000;
+import { assertLinearCost } from '../support/cost.js';
 
 /**
- * Wall-clock ceiling per pattern per filler.
- *
- * A linear pattern does this in single-digit milliseconds. The historical
- * failures took 2.5 to 37 SECONDS on inputs this size, so the gap is three
- * orders of magnitude and the threshold does not need to be delicate.
+ * The size of the large input for each pattern. A quadratic pattern then
+ * costs seconds, so a failure still returns, and a linear pattern costs less
+ * than a millisecond.
  */
-const CEILING_MS = 200;
+const STRESS_CHARS = 50_000;
 
 interface FoundPattern {
   readonly file: string;
@@ -146,14 +143,6 @@ function fillersFor(source: string): string[] {
   return [...new Set(candidates)];
 }
 
-function stress(regex: RegExp, filler: string): number {
-  const repeats = Math.max(1, Math.floor(STRESS_CHARS / filler.length));
-  const input = filler.repeat(repeats);
-  const started = process.hrtime.bigint();
-  regex.test(input);
-  return Number(process.hrtime.bigint() - started) / 1e6;
-}
-
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const patterns = collectPatterns(repoRoot);
 
@@ -165,19 +154,15 @@ describe('property: no regular expression in src/ backtracks catastrophically', 
   });
 
   for (const pattern of patterns) {
-    it(`${pattern.file}:${pattern.line} ${pattern.source}`, () => {
-      const slow: string[] = [];
+    it(`${pattern.file}:${pattern.line} ${pattern.source}`, async () => {
       for (const filler of fillersFor(pattern.source)) {
-        const elapsed = stress(pattern.regex, filler);
-        if (elapsed > CEILING_MS) {
-          slow.push(`${JSON.stringify(filler)} repeated: ${elapsed.toFixed(0)}ms`);
-        }
+        await assertLinearCost(
+          `${pattern.source} on ${JSON.stringify(filler)} repeated`,
+          Math.max(1, Math.floor(STRESS_CHARS / filler.length)),
+          (repeats) => filler.repeat(repeats),
+          (input) => pattern.regex.test(input),
+        );
       }
-      assert.deepEqual(
-        slow,
-        [],
-        `${pattern.source} is super-linear on ${STRESS_CHARS} characters of:\n  ${slow.join('\n  ')}`,
-      );
     });
   }
 });

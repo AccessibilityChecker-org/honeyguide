@@ -11,8 +11,10 @@ import { describe, it } from 'vitest';
 
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
+import type { HttpResponse } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import { FakeClock, stubResolver } from '../support/net.js';
+import { runOnFakeClock } from '../support/time.js';
 
 const KILOBYTE = 1024;
 
@@ -190,16 +192,18 @@ describe('scan deadline', () => {
       sleep: async () => undefined,
     });
 
-    const startedAt = Date.now();
-    const response = await client.get('https://example.com/');
-    const elapsed = Date.now() - startedAt;
+    const { elapsedMs, outcome } = await runOnFakeClock(async () =>
+      client.get('https://example.com/'),
+    );
+    assert.equal(outcome.status, 'fulfilled');
+    const response = (outcome as PromiseFulfilledResult<HttpResponse>).value;
 
     assert.equal(response.status, 0, 'a hung resolver must not produce a response');
     assert.ok(
       response.failure?.kind === 'timeout' || response.failure?.kind === 'aborted',
       `expected a timeout, got ${JSON.stringify(response.failure)}`,
     );
-    assert.ok(elapsed < 1_000, `waited ${elapsed}ms on a 120ms request timeout`);
+    assert.equal(elapsedMs, 120, 'the request ends at its 120ms timeout');
   });
 
   it('stops in-flight work when the caller aborts mid-request', async () => {
@@ -264,11 +268,13 @@ describe('scan deadline', () => {
       sleep: async () => undefined,
     });
 
-    const startedAt = Date.now();
-    const response = await client.get('https://example.com/');
-    const elapsed = Date.now() - startedAt;
+    const { elapsedMs, outcome } = await runOnFakeClock(async () =>
+      client.get('https://example.com/'),
+    );
+    assert.equal(outcome.status, 'fulfilled');
+    const response = (outcome as PromiseFulfilledResult<HttpResponse>).value;
 
-    assert.ok(elapsed < 2_000, `a stalled body held the scan for ${elapsed}ms`);
+    assert.equal(elapsedMs, 150, 'the read ends at the 150ms request timeout');
     assert.ok(
       response.failure !== null || response.truncated,
       'a stalled body should end as a failure or a truncated read',

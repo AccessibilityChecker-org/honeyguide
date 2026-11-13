@@ -14,6 +14,7 @@ import { describe, it } from 'vitest';
 import { stripJsCommentsAndStrings } from '../../src/readiness/emerging.js';
 import type { ReadinessOptions } from '../../src/readiness/index.js';
 import type { EmergingSignal, ReadinessReport } from '../../src/readiness/types.js';
+import { assertLinearCost } from '../support/cost.js';
 import { MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
@@ -121,19 +122,18 @@ describe('WebMCP: writing about it is not implementing it', () => {
     assert.equal(webmcpSignal(await scanPage(talksAboutIt)), undefined);
   });
 
-  it('strips a large minified script in linear time', () => {
+  it('strips a large minified script in linear time', async () => {
     // `opensRegex` was handed the whole output-so-far, and slicing an
     // accumulated rope flattens it, so every `/` in a bundle re-copied
     // everything before it. The work is synchronous inside a check, so no
     // deadline and no abort signal can interrupt it.
     const unit = 'var a=b/c;var re=/[\'"]+/g;function f(x){return x/2}';
-    const source = unit.repeat(20_000);
-    assert.ok(source.length > 1_000_000, `fixture is only ${source.length} bytes`);
-
-    const started = Date.now();
-    stripJsCommentsAndStrings(source);
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 2_000, `${source.length} bytes of minified script took ${elapsed}ms`);
+    await assertLinearCost(
+      'a megabyte of minified script',
+      20_000,
+      (repeats) => unit.repeat(repeats),
+      stripJsCommentsAndStrings,
+    );
   });
 
   it('does not let a regex containing a quote eat a minified script', () => {

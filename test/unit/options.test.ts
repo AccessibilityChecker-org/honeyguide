@@ -17,6 +17,7 @@ import { checkReadiness } from '../../src/readiness/index.js';
 import { stubResolver } from '../support/net.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { routedFetch, scanRoutes } from '../support/readiness.js';
+import { runOnFakeClock } from '../support/time.js';
 
 const LINKED_HOME = `<html lang="en"><head><title>Many pages</title></head><body><main>
   <h1>Index</h1>
@@ -353,7 +354,6 @@ describe('options change what the scan does', () => {
       return routed(url, init);
     }) as unknown as typeof fetch;
 
-    const started = Date.now();
     // Either outcome is honest: a rejection naming the abort, or a report that
     // says work was cut short. A complete-looking report is not.
     const outcome = await checkReadiness('https://store.example', {
@@ -376,8 +376,6 @@ describe('options change what the scan does', () => {
       );
     }
 
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 5_000, `a cancelled scan took ${elapsed}ms`);
     assert.ok(requestsSeen >= 2, 'the abort should have happened mid-flight');
     // The assertion that fails when the abort handler is disabled: a scan that
     // ignores the signal goes on to make thirty-odd requests. Only what was
@@ -394,24 +392,34 @@ describe('options change what the scan does', () => {
     // clock. A deadline applied per request lets a scan of forty 300ms requests
     // run for many times its stated bound.
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
+    // Like a real transport, the request ends when its signal fires.
     const slowFetch = (async (url: string, init: RequestInit) => {
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await new Promise<void>((resolve, reject) => {
+        setTimeout(resolve, 300);
+        init.signal?.addEventListener('abort', () => {
+          const error = new Error('aborted');
+          error.name = 'AbortError';
+          reject(error);
+        });
+      });
       return routed(url, init);
     }) as unknown as typeof fetch;
 
-    const started = Date.now();
-    const outcome = await checkReadiness('https://store.example', {
-      fetch: slowFetch,
-      resolveDns: stubResolver({}),
-      deadlineMs: 1_000,
-      uaProbes: false,
-    }).then(
-      () => 'report',
-      (error: unknown) => (error instanceof HoneyguideError ? error.code : 'foreign error'),
+    const { elapsedMs, outcome: settled } = await runOnFakeClock(async () =>
+      checkReadiness('https://store.example', {
+        fetch: slowFetch,
+        resolveDns: stubResolver({}),
+        deadlineMs: 1_000,
+        uaProbes: false,
+      }).then(
+        () => 'report',
+        (error: unknown) => (error instanceof HoneyguideError ? error.code : 'foreign error'),
+      ),
     );
-    const elapsed = Date.now() - started;
+    assert.equal(settled.status, 'fulfilled');
+    const outcome = (settled as PromiseFulfilledResult<string>).value;
 
-    assert.ok(elapsed < 2_500, `a 1000ms deadline let the scan run for ${elapsed}ms`);
+    assert.equal(elapsedMs, 1_000, `a 1000ms deadline let the scan run for ${elapsedMs}ms`);
     // A report (cut short and saying so), or the scan's own deadline/budget
     // error. Anything else is a transport or programming error leaking out.
     assert.ok(
@@ -421,29 +429,30 @@ describe('options change what the scan does', () => {
   });
 
   it('timeoutMs is applied per request', async () => {
-    const slowFetch = (async (_url: string, init: RequestInit) =>
-      new Promise<Response>((_resolve, reject) => {
+    const waits: number[] = [];
+    const slowFetch = (async (_url: string, init: RequestInit) => {
+      const requested = Date.now();
+      return new Promise<Response>((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => {
+          waits.push(Date.now() - requested);
           const error = new Error('aborted');
           error.name = 'AbortError';
           reject(error);
         });
-      })) as unknown as typeof fetch;
+      });
+    }) as unknown as typeof fetch;
 
-    const started = Date.now();
-    await assert.rejects(
-      () =>
-        checkReadiness('https://slow.example', {
-          fetch: slowFetch,
-          resolveDns: stubResolver({}),
-          timeoutMs: 120,
-          uaProbes: false,
-        }),
-      /could not reach/,
+    const { outcome } = await runOnFakeClock(async () =>
+      checkReadiness('https://slow.example', {
+        fetch: slowFetch,
+        resolveDns: stubResolver({}),
+        timeoutMs: 120,
+        uaProbes: false,
+      }),
     );
-    // A 5-second allowance on a 120ms timeout accepts a fortyfold regression.
-    // One retry plus scheduling slack is the honest budget here.
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 1_200, `a 120ms timeout took ${elapsed}ms`);
+    assert.equal(outcome.status, 'rejected');
+    assert.match(String((outcome as PromiseRejectedResult).reason), /could not reach/);
+    assert.ok(waits.length > 0, 'no request reached the transport');
+    assert.deepEqual([...new Set(waits)], [120], 'each request ends at its 120ms timeout');
   });
 });
