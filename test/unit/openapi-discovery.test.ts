@@ -121,7 +121,7 @@ describe('OpenAPI discovery: the homepage Link header', () => {
     const routes = (link: string | null): Routes => ({
       '/': {
         headers: { 'content-type': 'text/html', ...(link === null ? {} : { link }) },
-        chunks: [`${RICH_HOME}<a href="/api">API</a> our REST API docs`],
+        chunks: [`${RICH_HOME}<a href="/api/docs">API</a> our REST API docs`],
       },
     });
     const ids = ['openapi-spec', 'oauth-discovery', 'scoped-permissions'];

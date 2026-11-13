@@ -421,15 +421,8 @@ describe('readiness: API-surface detection', () => {
     <body><main><h1>Acme Bakery</h1><p>${'We bake bread every morning. '.repeat(30)}</p>
     <a href="/menu">Menu</a><a href="/visit">Visit</a></main></body></html>`;
 
-  async function apiChecks(llmsBody: string, contentType = 'text/plain'): Promise<string[]> {
-    const report = await scanRoutes(
-      'https://bakery.example',
-      {
-        '/': { headers: { 'content-type': 'text/html' }, chunks: [BAKERY_HOME] },
-        '/llms.txt': { headers: { 'content-type': contentType }, chunks: [llmsBody] },
-      },
-      { uaProbes: false },
-    );
+  async function apiStatuses(site: string, routes: Routes): Promise<string[]> {
+    const report = await scanRoutes(site, routes, { uaProbes: false });
     const watched = [
       'openapi-spec',
       'oauth-discovery',
@@ -440,6 +433,152 @@ describe('readiness: API-surface detection', () => {
       .filter((check) => watched.includes(check.id))
       .map((check) => `${check.id}=${check.status}`);
   }
+
+  const apiChecks = (llmsBody: string, contentType = 'text/plain'): Promise<string[]> =>
+    apiStatuses('https://bakery.example', {
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [BAKERY_HOME] },
+      '/llms.txt': { headers: { 'content-type': contentType }, chunks: [llmsBody] },
+    });
+
+  const homeOnly = (html: string): Routes => ({
+    '/': { headers: { 'content-type': 'text/html' }, chunks: [html] },
+  });
+
+  const docsHome = (body: string): string => `<html lang="en"><head><title>Docs</title>
+    <meta name="description" content="Documentation for web developers."></head>
+    <body><main><h1>Docs</h1><p>${'Guides for the web platform. '.repeat(30)}</p>
+    ${body}</main></body></html>`;
+
+  it('does not give an API to a documentation site that links to its own developer host', async () => {
+    // MDN documents web APIs but has none of its own. Its homepage says "API
+    // reference" and links to developer.mozilla.org, the host under scan.
+    const mdn = docsHome(`<p>Read the Web API reference.</p>
+      <a href="/en-US/docs/Web/API">Web APIs</a>
+      <a href="/en-US/docs/Web/API/Fetch_API">Fetch API</a>
+      <a href="https://developer.mozilla.org/en-US/">MDN</a>`);
+    for (const status of await apiStatuses('https://developer.mozilla.org', homeOnly(mdn))) {
+      assert.match(status, /=na$/, `${status} on a documentation site without an API`);
+    }
+  });
+
+  it('gives an API to a site that links to its developer subdomain', async () => {
+    // A broken href before it must not stop the scan of the links that follow.
+    const home = docsHome(`<a href="http://[broken">Old post</a>
+      <a href="https://developer.acme.example/">Developers</a>`);
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a site with a developer host`);
+    }
+  });
+
+  it('gives an API to API prose that a link to an API document supports', async () => {
+    const home = docsHome('<p>Our REST API.</p><a href="/swagger.json">Spec</a>');
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on API prose with an API document link`);
+    }
+  });
+
+  it('does not count a tag page or a longer path that starts with graphql as an API document', async () => {
+    const blog = docsHome(`<p>Five GraphQL tips.</p>
+      <a href="/tags/graphql">GraphQL</a><a href="/graphql-meetups">Meetups</a>`);
+    for (const status of await apiStatuses('https://blog.example', homeOnly(blog))) {
+      assert.match(status, /=na$/, `${status} on a blog with GraphQL pages`);
+    }
+  });
+
+  it('counts developer. and api. only as the first label of another host', async () => {
+    const home = docsHome(`<p>Read the API docs.</p>
+      <a href="https://fordevelopers.acme.example/">Jobs</a>
+      <a href="https://openapi.acme.example/">Tools</a>`);
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on hosts that contain developers. or api. later`);
+    }
+  });
+
+  it('gives an API to API prose next to a link to an api. subdomain of the www. host', async () => {
+    const home = docsHome('<p>Read the API docs.</p><a href="https://api.acme.example/">API</a>');
+    for (const status of await apiStatuses('https://www.acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on API prose with an api. host link`);
+    }
+  });
+
+  it('does not give an API to a site that links to the developer host of another domain', async () => {
+    // astro.build links to developer.chrome.com, the documentation of Chrome.
+    const home = docsHome(`<p>Read the API docs.</p>
+      <a href="https://developer.chrome.com/">Chrome</a><a href="https://api.chrome.com/">API</a>`);
+    for (const status of await apiStatuses('https://astro.build', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a link to the developer host of another domain`);
+    }
+  });
+
+  it('does not take the last two labels as the domain of the scanned site', async () => {
+    const home = docsHome('<a href="https://developer.other.co.uk/">Partner</a>');
+    for (const status of await apiStatuses('https://example.co.uk', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a developer host under the same public suffix`);
+    }
+  });
+
+  it('does not count the developer host of a sibling subdomain', async () => {
+    const home = docsHome('<a href="https://developer.acme.example/">Developers</a>');
+    for (const status of await apiStatuses('https://blog.acme.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a blog that links to a sibling developer host`);
+    }
+  });
+
+  it('compares a developer host without case or a trailing dot', async () => {
+    const dotted = docsHome('<a href="https://DEVELOPER.Acme.Example./">Developers</a>');
+    for (const status of await apiStatuses('https://ACME.example', homeOnly(dotted))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host with a trailing dot`);
+    }
+    const plain = docsHome('<a href="https://developer.acme.example/">Developers</a>');
+    for (const status of await apiStatuses('https://acme.example.', homeOnly(plain))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a scanned host with a trailing dot`);
+    }
+  });
+
+  it('removes www. only as the first label of the scanned host', async () => {
+    const home = docsHome('<a href="https://developer.aexample/">Partner</a>');
+    for (const status of await apiStatuses('https://awww.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a scanned host that contains www. later`);
+    }
+  });
+
+  it('compares a developer host on an IDN domain', async () => {
+    const home = docsHome('<a href="https://developer.bäckerei.example/">Entwickler</a>');
+    for (const status of await apiStatuses('https://xn--bckerei-5wa.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host of an IDN domain`);
+    }
+  });
+
+  it('takes the domain of the scanned site from the host where the homepage landed', async () => {
+    const routes = (link: string): Routes => ({
+      '/': { status: 301, headers: { location: 'https://www.acme.example/en/' } },
+      '/en/': { headers: { 'content-type': 'text/html' }, chunks: [docsHome(link)] },
+    });
+    for (const status of await apiStatuses(
+      'https://old.example',
+      routes('<a href="https://developer.acme.example/">Developers</a>'),
+    )) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host of the final domain`);
+    }
+    for (const status of await apiStatuses(
+      'https://old.example',
+      routes('<a href="https://developer.old.example/">Old</a>'),
+    )) {
+      assert.match(status, /=na$/, `${status} on a developer host of the typed domain`);
+    }
+  });
+
+  it('resolves a relative link against the page that the homepage redirects to', async () => {
+    // `graphql` on /en-US/ is /en-US/graphql, a page, not the endpoint at /graphql.
+    const home = docsHome('<p>Learn GraphQL.</p><a href="graphql">GraphQL</a>');
+    const routes: Routes = {
+      '/': { status: 301, headers: { location: '/en-US/' } },
+      '/en-US/': { headers: { 'content-type': 'text/html' }, chunks: [home] },
+    };
+    for (const status of await apiStatuses('https://docs.example', routes)) {
+      assert.match(status, /=na$/, `${status} on a relative link under a redirect`);
+    }
+  });
 
   it('does not treat the bare word "api" in prose as an API surface', async () => {
     // `\bapi\b` matched "No public api yet." and turned four protocol checks

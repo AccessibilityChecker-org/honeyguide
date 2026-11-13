@@ -93,6 +93,13 @@ carries its own format version, and any calibration change is listed here.
   `resource`, as RFC 9728 requires. `authorization_servers` or `scopes_supported` alone
   no longer count. `resource` alone no longer counts as authorization server metadata.
 
+- API detection is stricter. A `developer.` or `api.` host counts only as a subdomain of
+  the scanned site: the host where the homepage landed, without `www.`. A link to
+  `developer.chrome.com` from `astro.build` no longer gives Astro an API. API prose such
+  as "API reference" counts only with a link to an API document or an `api.` host. A
+  `graphql` or `swagger` path counts only at the root or under `/api`. A documentation
+  site such as MDN gets `na` on the four API checks, not `fail`.
+
 ### Fixed
 
 - A response body that a connection reset cuts short is now a `network` failure. Before,

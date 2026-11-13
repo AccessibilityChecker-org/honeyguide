@@ -696,16 +696,54 @@ export function hasApiSurface(context: ScanContext): boolean {
   ) {
     return true;
   }
-  if (API_PROSE.test(context.text)) return true;
   // `looksLikeText` because a single-page app answers /llms.txt with its own
   // HTML shell, and an `href="https://api.example.com"` in that shell is not a
   // claim the site makes about having an API.
   const { llms } = resources;
   if (llms.ok && looksLikeText(llms) && mentionsApiSurface(llms.body)) return true;
-  return context.document
-    .links()
-    .some((link) => API_LINK_PATH.test(link.href) || /^https?:\/\/developers?\./i.test(link.href));
+  return linksShowApi(context);
 }
+
+function linksShowApi(context: ScanContext): boolean {
+  const hrefs = context.document.links();
+  if (hrefs.length === 0) return false;
+  // Relative links resolve against the page itself, which may sit below a redirect.
+  const links = hrefs.flatMap((link) => {
+    try {
+      return [new URL(link.href, context.home.url)];
+    } catch {
+      return [];
+    }
+  });
+  // A `developer.` or `api.` host counts only below the host where the homepage
+  // landed, without `www.`. Without a public-suffix list, a parent such as `co.uk`
+  // is not safe, so a sibling of `blog.example.com` does not count.
+  const site = siteDomain(new URL(context.finalOrigin).hostname);
+  const isSiteSubdomain = (url: URL, prefix: RegExp): boolean => {
+    const host = withoutTrailingDot(url.hostname);
+    return prefix.test(host) && host.endsWith(`.${site}`);
+  };
+  if (
+    links.some((url) => API_LINK_PATH.test(url.pathname) || isSiteSubdomain(url, /^developers?\./i))
+  ) {
+    return true;
+  }
+  // A documentation site such as MDN says "API reference" about APIs it does
+  // not serve, so the prose counts only next to a link to an API document.
+  return (
+    API_PROSE.test(context.text) &&
+    links.some((url) => API_DOCUMENT_PATH.test(url.pathname) || isSiteSubdomain(url, /^api\./i))
+  );
+}
+
+const withoutTrailingDot = (host: string): string => host.replace(/\.$/, '');
+
+const siteDomain = (host: string): string => withoutTrailingDot(host).replace(/^www\./, '');
+
+// A bare `graphql` or `swagger` segment deeper in a path is often a tag or a
+// category page about that word, so it counts only at the root or under `/api`.
+const API_DOCUMENT_PATH =
+  /\/(?:openapi|swagger)\.(?:json|ya?ml)$|\/(?:api-reference|api-docs|redoc)(?:\/|$)|^(?:\/api)?\/(?:openapi|swagger|graphql|graphiql)\/?$/i;
 
 const PURCHASE_PATHS: ReadonlySet<string> = new Set(['/cart', '/checkout']);
 const ADD_TO_CART = /add to (?:cart|bag)/i;
