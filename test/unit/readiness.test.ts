@@ -6,7 +6,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { CHECKS, CORE_POINTS, checkReadiness } from '../../src/readiness/index.js';
+import {
+  CHECKS,
+  CORE_POINTS,
+  checkReadiness,
+  scanOrigin,
+  scanPage,
+} from '../../src/readiness/index.js';
 import {
   hasApiSurface,
   isChallengePage,
@@ -1208,6 +1214,22 @@ describe('readiness: trust pages that the homepage links to', () => {
       '/about': trustPage('About'),
     });
     assert.match(trust.evidence, /^about verified/);
+  });
+
+  it('does not take a copy of the homepage for a trust page on a scan of another page', async () => {
+    // The page scan compares the trust pages with the scanned page, not with
+    // the homepage, so only the lookup can reject this copy.
+    const homepage = home('');
+    const { fetch } = routedFetch({
+      '/': { headers: html, chunks: [homepage] },
+      '/about-us': { headers: html, chunks: [homepage] },
+      '/pricing': trustPage('Pricing'),
+    });
+    const options = { fetch, resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://plain.example', options);
+    const report = await scanPage('https://plain.example/pricing', origin, options);
+    const trust = requireCheck(report, 'trust-pages');
+    assert.equal(trust.status, 'fail', trust.evidence);
   });
 
   it('requests a linked trust page once when the interior sample also picks it', async () => {
