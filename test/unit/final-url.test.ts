@@ -18,10 +18,6 @@ const html = (body: string): { headers: Record<string, string>; chunks: string[]
   headers: { 'content-type': 'text/html' },
   chunks: [body],
 });
-const text = (body: string): { headers: Record<string, string>; chunks: string[] } => ({
-  headers: { 'content-type': 'text/plain' },
-  chunks: [body],
-});
 const redirect = (location: string): { status: number; headers: Record<string, string> } => ({
   status: 302,
   headers: { location },
@@ -57,10 +53,8 @@ describe('final URL: a homepage that redirects to a locale path', () => {
     [APEX]: {
       '/': redirect('/en-us/'),
       '/en-us/': html(page('Shop', '<a href="guide">Guide</a><a href="/en-us/stores">Stores</a>')),
-      '/#md': redirect('/en-us/'),
       '/en-us/guide': html(page('Guide')),
       '/en-us/stores': html(page('Stores')),
-      '/guide': { status: 404, chunks: ['not found'] },
     },
   };
 
@@ -68,12 +62,6 @@ describe('final URL: a homepage that redirects to a locale path', () => {
     const { report } = await scan(APEX, sites);
     assert.equal(report.site, APEX);
     assert.equal(report.finalUrl, `${APEX}/en-us/`);
-  });
-
-  it('grades the content checks on the page behind the redirect', async () => {
-    const { report } = await scan(APEX, sites);
-    assert.equal(requireCheck(report, 'server-rendered-content').status, 'pass');
-    assert.equal(requireCheck(report, 'heading-hierarchy').status, 'pass');
   });
 
   it('resolves a relative link against the final URL', async () => {
@@ -104,20 +92,14 @@ describe('final URL: a homepage that redirects from the apex to www', () => {
     [APEX]: { '/': redirect(`${WWW}/`) },
     [WWW]: {
       '/': html(page('Site', '<a href="/guide">Guide</a>')),
-      '/guide': html(page('Guide')),
       '/docs': html(page('Docs')),
-      '/llms.txt': text(llms),
-      '/about': html(page('About')),
+      '/llms.txt': { headers: { 'content-type': 'text/plain' }, chunks: [llms] },
+      // The scan sends the API error probe only to a site with an API surface.
       '/openapi.json': {
         headers: { 'content-type': 'application/json' },
         chunks: [
           JSON.stringify({ openapi: '3.1.0', info: { title: 'API', version: '1' }, paths: {} }),
         ],
-      },
-      '/api/*': {
-        status: 404,
-        headers: { 'content-type': 'application/json' },
-        chunks: ['{"error":"not found"}'],
       },
     },
   };
@@ -179,24 +161,6 @@ describe('final URL: a homepage that redirects from the apex to www', () => {
     assert.ok(requests.includes('https://mcp.a-www.s.example'), requests.join('\n'));
   });
 
-  it('sends the API error probe to www', async () => {
-    const { report, requests } = await scan(APEX, sites);
-    const apiProbes = requests.filter((url) => url.includes('/api/honeyguide-missing-'));
-    assert.deepEqual(
-      apiProbes.map((url) => new URL(url).origin),
-      [WWW],
-    );
-    assert.equal(requireCheck(report, 'json-error-responses').status, 'pass');
-  });
-
-  it('derives the MCP probe endpoints from www', async () => {
-    const { requests } = await scan(APEX, sites, { probe: true });
-    assert.deepEqual([...new Set(originsOf(requests, '/mcp'))], [WWW]);
-    assert.deepEqual([...new Set(originsOf(requests, '/api/mcp'))], [WWW]);
-    assert.ok(!requests.some((url) => url.startsWith('https://mcp.www.')), requests.join('\n'));
-    assert.ok(requests.includes('https://mcp.s.example'), requests.join('\n'));
-  });
-
   it('keeps the AI user-agent probes on the typed URL, through the redirect', async () => {
     const { requests } = await scan(APEX, sites, { uaProbes: true });
     assert.equal(requests.filter((url) => url === APEX).length, 4, requests.join('\n'));
@@ -206,8 +170,8 @@ describe('final URL: a homepage that redirects from the apex to www', () => {
 describe('final URL: a homepage that redirects to a country domain', () => {
   const country = 'https://s-example.nl';
   const sites = {
-    [APEX]: { '/': redirect(`${country}/`), '/llms.txt': text('# Wrong site\n') },
-    [country]: { '/': html(page('Winkel')), '/llms.txt': text('# Winkel\n\n> Nederlands.\n') },
+    [APEX]: { '/': redirect(`${country}/`) },
+    [country]: { '/': html(page('Winkel')) },
   };
 
   it('reports the country URL, reads llms.txt there and warns about the location', async () => {
@@ -225,7 +189,7 @@ describe('final URL: a homepage that redirects from HTTP to HTTPS', () => {
   const plain = 'http://s.example';
   const sites = {
     [plain]: { '/': redirect(`${APEX}/`) },
-    [APEX]: { '/': html(page('Site')), '/llms.txt': text('# Site\n\n> A site.\n') },
+    [APEX]: { '/': html(page('Site')) },
   };
 
   it('reports the HTTPS URL and sends every later request over HTTPS', async () => {

@@ -23,12 +23,15 @@ const HOME = {
   headers: { 'content-type': 'text/html' },
   chunks: ['<html lang="en"><head><title>Site</title></head><body><h1>Site</h1></body></html>'],
 };
-const APEX_ROUTES: Routes = { '/': { status: 301, headers: { location: `${WWW}/` } } };
+const redirectTo = (location: string): Routes => ({
+  '/': { status: 301, headers: { location } },
+});
+const TO_WWW = { [APEX]: redirectTo(`${WWW}/`), [WWW]: { '/': HOME } };
 
 describe('final origin: the DNS check covers the host where the homepage landed', () => {
   it('refuses a redirect to a host that resolves to a private address', async () => {
     for (const probe of [false, true]) {
-      const routed = originRoutedFetch({ [APEX]: APEX_ROUTES, [WWW]: { '/': HOME } });
+      const routed = originRoutedFetch(TO_WWW);
       await assert.rejects(
         checkReadiness(APEX, {
           fetch: routed.fetch,
@@ -43,7 +46,7 @@ describe('final origin: the DNS check covers the host where the homepage landed'
 
   it('resolves each host before the first request to it', async () => {
     const events: string[] = [];
-    const routed = originRoutedFetch({ [APEX]: APEX_ROUTES, [WWW]: { '/': HOME } });
+    const routed = originRoutedFetch(TO_WWW);
     const recording = (async (input: string, init: RequestInit) => {
       events.push(`request ${new URL(input).hostname}`);
       return routed.fetch(input, init);
@@ -68,7 +71,7 @@ describe('final origin: the DNS check covers the host where the homepage landed'
   });
 
   it('sends no request to a final host outside allowedHosts', async () => {
-    const routed = originRoutedFetch({ [APEX]: APEX_ROUTES, [WWW]: { '/': HOME } });
+    const routed = originRoutedFetch(TO_WWW);
     await assert.rejects(
       checkReadiness(APEX, {
         fetch: routed.fetch,
@@ -88,19 +91,26 @@ describe('final origin: the DNS check covers the host where the homepage landed'
  */
 describe('final origin: the active probes after a redirect to another site', () => {
   const other = 'https://other.example';
-  const sites = {
-    [APEX]: { '/': { status: 301, headers: { location: `${other}/` } } },
-    [other]: { '/': HOME },
+  const toOther = {
+    [APEX]: redirectTo(`${other}/`),
+    [other]: {
+      '/': HOME,
+      '/.well-known/mcp.json': {
+        headers: { 'content-type': 'application/json' },
+        chunks: [JSON.stringify({ servers: [{ url: `${other}/named-mcp` }] })],
+      },
+    },
   };
 
-  const postedHosts = async (options: {
-    probeEndpointHosts?: readonly string[];
-    probeAllowCrossOrigin?: boolean;
-  }): Promise<{ hosts: string[]; warnings: readonly string[] }> => {
+  /** The hosts that received a POST request, and the warnings of the report. */
+  const postedHosts = async (
+    sites: Readonly<Record<string, Routes>>,
+    options: { probeEndpointHosts?: readonly string[]; probeAllowCrossOrigin?: boolean } = {},
+  ): Promise<{ hosts: string[]; warnings: readonly string[] }> => {
     const posted = new Set<string>();
     const routed = originRoutedFetch(sites);
     const recording = (async (input: string, init: RequestInit) => {
-      if (init.method === 'POST') posted.add(new URL(input).hostname);
+      if (init.method === 'POST') posted.add(new URL(input).host);
       return routed.fetch(input, init);
     }) as unknown as typeof fetch;
     const report = await checkReadiness(APEX, {
@@ -113,8 +123,8 @@ describe('final origin: the active probes after a redirect to another site', () 
     return { hosts: [...posted].sort(), warnings: report.warnings };
   };
 
-  it('sends no POST to the other site and says that the probe stayed', async () => {
-    const { hosts, warnings } = await postedHosts({});
+  it('sends no POST to the other site, also not to an endpoint that the other site names', async () => {
+    const { hosts, warnings } = await postedHosts(toOther);
     assert.deepEqual(hosts, ['mcp.s.example', 's.example']);
     assert.ok(
       warnings.some((line) => line.includes('the MCP probe stayed on s.example')),
@@ -123,51 +133,31 @@ describe('final origin: the active probes after a redirect to another site', () 
   });
 
   it('probes the other site when the operator names its host', async () => {
-    const { hosts, warnings } = await postedHosts({ probeEndpointHosts: ['Other.example '] });
+    const { hosts, warnings } = await postedHosts(toOther, {
+      probeEndpointHosts: ['Other.example '],
+    });
     assert.deepEqual(hosts, ['mcp.other.example', 'other.example']);
     assert.ok(!warnings.some((line) => line.includes('the MCP probe stayed')), warnings.join('\n'));
   });
 
   it('probes the other site when the operator permits every cross-origin endpoint', async () => {
-    const { hosts } = await postedHosts({ probeAllowCrossOrigin: true });
+    const { hosts } = await postedHosts(toOther, { probeAllowCrossOrigin: true });
     assert.deepEqual(hosts, ['mcp.other.example', 'other.example']);
   });
 
   it('follows a redirect to www on the same site', async () => {
-    const posted = new Set<string>();
-    const routed = originRoutedFetch({ [APEX]: APEX_ROUTES, [WWW]: { '/': HOME } });
-    const recording = (async (input: string, init: RequestInit) => {
-      if (init.method === 'POST') posted.add(new URL(input).hostname);
-      return routed.fetch(input, init);
-    }) as unknown as typeof fetch;
-    const report = await checkReadiness(APEX, {
-      fetch: recording,
-      probe: true,
-      uaProbes: false,
-      resolveDns: async () => [PUBLIC],
-    });
-    assert.deepEqual([...posted].sort(), ['mcp.s.example', 'www.s.example']);
-    assert.ok(!report.warnings.some((line) => line.includes('the MCP probe stayed')));
+    const { hosts, warnings } = await postedHosts(TO_WWW);
+    assert.deepEqual(hosts, ['mcp.s.example', 'www.s.example']);
+    assert.ok(!warnings.some((line) => line.includes('the MCP probe stayed')), warnings.join('\n'));
   });
 
   it('treats another port on the same host as another site', async () => {
     const ported = 'https://s.example:8443';
-    const posted = new Set<string>();
-    const routed = originRoutedFetch({
-      [APEX]: { '/': { status: 301, headers: { location: `${ported}/` } } },
+    const { hosts } = await postedHosts({
+      [APEX]: redirectTo(`${ported}/`),
       [ported]: { '/': HOME },
     });
-    const recording = (async (input: string, init: RequestInit) => {
-      if (init.method === 'POST') posted.add(new URL(input).host);
-      return routed.fetch(input, init);
-    }) as unknown as typeof fetch;
-    await checkReadiness(APEX, {
-      fetch: recording,
-      probe: true,
-      uaProbes: false,
-      resolveDns: async () => [PUBLIC],
-    });
-    assert.ok(!posted.has('s.example:8443'), [...posted].join(', '));
+    assert.deepEqual(hosts, ['mcp.s.example', 's.example']);
   });
 });
 
