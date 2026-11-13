@@ -285,6 +285,12 @@ export async function buildOriginContext(
   if (home.status === 0) return { reached: false, home };
 
   const finalOrigin = originOf(home.url) ?? origin;
+  if (landedElsewhere(origin, home.url)) {
+    warnings.push(
+      `the homepage redirected to ${home.url}: a redirect to another path or domain can depend on ` +
+        'the location of the scanner, so a scan from another location can read another page',
+    );
+  }
   const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
@@ -294,15 +300,15 @@ export async function buildOriginContext(
   // go out alongside the well-known documents rather than in a second wave
   // after them; two waves cost a whole round of latency on every scan.
   const [resources, fixedPages, uaProbes, sampled] = await Promise.all([
-    fetchWellKnownResources(http, origin, caps),
-    fetchFixedPages(http, origin, finalOrigin, caps),
+    fetchWellKnownResources(http, finalOrigin, caps),
+    fetchFixedPages(http, { origin, finalOrigin, finalUrl: home.url }, caps),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
       : Promise.resolve(null),
     sampleInteriorPages(http, {
       document: homeDocument,
       origin,
-      finalOrigin,
+      finalUrl: home.url,
       limit: options.interiorPageLimit,
       maxBytes: caps.html,
     }),
@@ -451,15 +457,21 @@ interface FixedPages {
   readonly privacy: HttpResponse;
 }
 
+/** The typed origin, and the origin and URL where the homepage landed. */
+interface Landing {
+  readonly origin: string;
+  readonly finalOrigin: string;
+  readonly finalUrl: string;
+}
+
 async function fetchFixedPages(
   http: HttpClient,
-  origin: string,
-  finalOrigin: string,
+  { origin, finalOrigin, finalUrl }: Landing,
   caps: Readonly<Record<DocumentKind, number>>,
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
   // A crawler that follows the homepage redirect reads the files on that host,
-  // so robots.txt, the sitemap and the soft-404 probe come from `finalOrigin`.
+  // so every request here goes to `finalOrigin`.
   const robotsRequest = http.get(`${finalOrigin}/robots.txt`, { maxBytes: caps.text });
   // The sitemap waits for robots.txt only, because the URLs it declares come first.
   const sitemapRequest = robotsRequest.then(async (robots) =>
@@ -473,11 +485,11 @@ async function fetchFixedPages(
   const [robots, notFound, markdown, sitemap, about, contact, privacy] = await Promise.all([
     robotsRequest,
     http.get(`${finalOrigin}${probePath}`, { maxBytes: caps.html }),
-    http.get(origin, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
+    http.get(finalUrl, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
     sitemapRequest,
-    firstAnswering(http, [`${origin}/about`, `${origin}/about-us`], caps.html),
-    firstAnswering(http, [`${origin}/contact`, `${origin}/contact-us`], caps.html),
-    firstAnswering(http, [`${origin}/privacy`, `${origin}/privacy-policy`], caps.html),
+    firstAnswering(http, [`${finalOrigin}/about`, `${finalOrigin}/about-us`], caps.html),
+    firstAnswering(http, [`${finalOrigin}/contact`, `${finalOrigin}/contact-us`], caps.html),
+    firstAnswering(http, [`${finalOrigin}/privacy`, `${finalOrigin}/privacy-policy`], caps.html),
   ]);
 
   return { robots, notFound, markdown, sitemap, about, contact, privacy };
@@ -521,7 +533,7 @@ async function fetchUaProbes(
 interface InteriorSample {
   readonly document: HtmlDocument;
   readonly origin: string;
-  readonly finalOrigin: string;
+  readonly finalUrl: string;
   readonly limit: number;
   readonly maxBytes: number;
 }
@@ -530,12 +542,7 @@ async function sampleInteriorPages(
   http: HttpClient,
   sample: InteriorSample,
 ): Promise<InteriorPage[]> {
-  const urls = sampleInternalLinks(
-    sample.document,
-    sample.origin,
-    sample.finalOrigin,
-    sample.limit,
-  );
+  const urls = sampleInternalLinks(sample.document, sample.origin, sample.finalUrl, sample.limit);
   return Promise.all(
     urls.map(async (url) => {
       const response = await http.get(url, { maxBytes: sample.maxBytes });
@@ -549,19 +556,20 @@ async function sampleInteriorPages(
  * spread of first path segments so the sample is not four blog posts.
  *
  * Links are matched against the FINAL origin too: an apex that redirects to www
- * has links pointing at where it landed.
+ * has links pointing at where it landed. A relative link resolves against the
+ * final URL, because a homepage on `/en-us/` links to `guide` under that path.
  */
 export function sampleInternalLinks(
   document: HtmlDocument,
   origin: string,
-  finalOrigin: string,
+  finalUrl: string,
   limit: number,
 ): string[] {
   const seenPaths = new Set<string>();
   const bySegment = new Map<string, string[]>();
 
   for (const link of document.links()) {
-    const candidate = internalPath(link.href, origin, finalOrigin);
+    const candidate = internalPath(link.href, origin, finalUrl);
     if (candidate === null || seenPaths.has(candidate.path)) continue;
     seenPaths.add(candidate.path);
     const segment = candidate.path.split('/')[1] ?? '';
@@ -586,17 +594,17 @@ export function sampleInternalLinks(
 function internalPath(
   href: string,
   origin: string,
-  finalOrigin: string,
+  finalUrl: string,
 ): { url: string; path: string } | null {
   if (href.startsWith('#') || NON_HTTP_SCHEME.test(href)) return null;
   if (NON_CONTENT_EXTENSION.test(href)) return null;
   let url: URL;
   try {
-    url = new URL(href, `${finalOrigin}/`);
+    url = new URL(href, finalUrl);
   } catch {
     return null;
   }
-  if (url.origin !== origin && url.origin !== finalOrigin) return null;
+  if (url.origin !== origin && url.origin !== originOf(finalUrl)) return null;
   const path = url.pathname.replace(/\/+$/, '');
   if (path === '') return null;
   // De-duplicate on the path so the sample is not four variants of one page,
@@ -605,6 +613,15 @@ function internalPath(
   // the site never published: the resulting 404 was then reported as the
   // site's failure to render interior pages.
   return { url: url.origin + path + url.search, path };
+}
+
+/**
+ * True when the redirect changed more than the scheme or a `www.` prefix: the
+ * homepage landed on another path or another domain.
+ */
+function landedElsewhere(origin: string, finalUrl: string): boolean {
+  const bare = (url: string): string => new URL(url).hostname.replace(/^www\./, '');
+  return bare(finalUrl) !== bare(origin) || new URL(finalUrl).pathname !== '/';
 }
 
 function originOf(url: string): string | null {

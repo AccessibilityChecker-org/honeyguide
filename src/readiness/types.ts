@@ -214,6 +214,11 @@ export interface ScanCoverage {
 export interface ReadinessReport {
   readonly version: 1;
   readonly site: string;
+  /**
+   * The URL that answered, after redirects. A site can redirect by the location
+   * of the scanner, so two scans of one `site` can have different values here.
+   */
+  readonly finalUrl: string;
   /** The page audited, when it is not the site's homepage (`scanPage`). */
   readonly page?: string;
   readonly checkedAt: string;

@@ -105,6 +105,13 @@ MCP, OAuth, UCP, and friends). A failed response is read to 256 KB at most, sinc
 nothing is graded on a 404 page's content. Everything goes out in one wave, so a scan
 of a responsive site takes a few seconds.
 
+**When the homepage redirects** (to `www`, to HTTPS, to a locale path or to a country
+domain), the scan reads the site where the homepage landed. Every request after the
+homepage goes to that host, except the AI user-agent probes, which start at the URL you
+gave. The report names the landing place as `finalUrl`, and the CLI prints it under the
+site. A redirect can depend on the location of the scanner: when two scans of one site
+differ, compare `finalUrl` first.
+
 **Scanning many pages of one site?** Almost all of that is about the _origin_, not the
 page. Fetch it once and reuse it:
 

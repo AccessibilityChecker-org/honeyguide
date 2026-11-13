@@ -156,6 +156,38 @@ describe('CLI: end to end', () => {
     assert.equal(report.checks.length, 37);
   });
 
+  it('prints the final URL under the site when the homepage redirects', async () => {
+    const redirected = routedFetch({
+      ...ROUTES,
+      '/': { status: 302, headers: { location: '/en-us/' } },
+      '/en-us/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
+    });
+    currentFetch = redirected.fetch;
+    const flags = ['--allow-private-addresses', '--no-ua-probes'];
+
+    const text = collector();
+    await main([TARGET, '--dom', ...flags], dependenciesFor(text));
+    const lines = text.out.map((line) => line.trim());
+    assert.equal(lines[lines.indexOf(TARGET) + 1], `redirected to ${TARGET}/en-us/`);
+    // The DOM scan reads the final URL and does not go through the redirect again.
+    const domRequests = redirected.requests
+      .filter((request) => request.headers['user-agent']?.startsWith('Honeyguide-DOM'))
+      .map((request) => request.url);
+    assert.deepEqual(domRequests, [`${TARGET}/en-us/`]);
+
+    const json = collector();
+    await main([TARGET, '--json', ...flags], dependenciesFor(json));
+    const report = JSON.parse(json.out.join('\n')) as { finalUrl: string };
+    assert.equal(report.finalUrl, `${TARGET}/en-us/`);
+  });
+
+  it('prints no redirect line when the homepage answers itself', async () => {
+    const sink = collector();
+    await main([TARGET, '--allow-private-addresses', '--no-ua-probes'], dependenciesFor(sink));
+    assert.ok(sink.out.some((line) => line.trim() === TARGET));
+    assert.ok(!sink.out.some((line) => line.includes('redirected to')), sink.out.join('\n'));
+  });
+
   it('exits 1 when the score gate fails, and says which gate', async () => {
     const sink = collector();
     const code = await main(

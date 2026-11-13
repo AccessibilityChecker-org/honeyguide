@@ -161,7 +161,7 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
   // One probe per origin, however many pages are scanned against it.
   const probes = context.originProbes;
   probes.apiError ??= context.http.get(
-    `${context.origin}/api/honeyguide-missing-${Date.now().toString(36)}`,
+    `${context.finalOrigin}/api/honeyguide-missing-${Date.now().toString(36)}`,
     {
       headers: { accept: 'application/json' },
       maxBytes: Math.min(PROBE_CAP, context.options.maxResponseBytes),
@@ -230,7 +230,7 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
 
 /**
  * Active probe, `--probe` only. Same-origin by construction: the endpoint is
- * built from the scanned origin rather than taken from a document the target
+ * built from the origin where the homepage landed rather than taken from a document the target
  * controls.
  */
 async function answersJsonRpc(context: ScanContext): Promise<boolean> {
@@ -241,7 +241,7 @@ async function answersJsonRpc(context: ScanContext): Promise<boolean> {
 
 async function postsJsonRpc(context: ScanContext): Promise<boolean> {
   const response = await context.http.postJson(
-    `${context.origin}/api/mcp`,
+    `${context.finalOrigin}/api/mcp`,
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     { maxBytes: 256 * 1024, noRetry: true },
   );

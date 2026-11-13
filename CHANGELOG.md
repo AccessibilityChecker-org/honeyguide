@@ -20,6 +20,11 @@ carries its own format version, and any calibration change is listed here.
   the declared tools, `mcp-discovery` credits the declared endpoint as partial evidence,
   and `--probe` tries it. Every Shopify store previously read as having neither.
 
+- `finalUrl` in the report: the URL that answered after the homepage redirects. The CLI
+  prints it under the site when it is not the URL that the user gave. A redirect to
+  another path or domain can depend on the location of the scanner, so the report then
+  carries a warning that says so. Compare `finalUrl` when two scans of one site differ.
+
 ### Changed
 
 - The `sitemap` check reads the sitemap. It requests the `Sitemap:` URLs in robots.txt,
@@ -33,6 +38,13 @@ carries its own format version, and any calibration change is listed here.
   homepage lands, because a crawler reads the files of that host. A site whose apex
   redirects to `www` is now graded on the `www` files. When that host is not the host in
   the URL, the evidence of `ai-crawler-access`, `sitemap` and `agent-friendly-404` names it.
+- The scan sends every other request to that host too: the well-known documents
+  (`llms.txt`, `/.well-known/*`, OpenAPI), `/about`, `/contact`, `/privacy`, `/pricing`,
+  `/cart`, the API error probe and, with `--probe`, the MCP endpoints. The Markdown
+  variant and `--dom` request the final URL. A relative link on the homepage resolves
+  against the final URL. `llms-quality` follows the links of `llms.txt` on that host. A
+  site that redirects costs fewer requests, because these requests skip the redirect.
+  The three AI user-agent probes still start at the URL that the user gave.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

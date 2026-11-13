@@ -12,9 +12,10 @@
  * party the operator never agreed to contact. So candidates are split by
  * provenance:
  *
- *   - origin-derived (`/api/mcp`, `/mcp` on the scanned origin, and the
- *     `mcp.<domain>` convention) are built from the operator's own input and
- *     are probed by default
+ *   - origin-derived (`/api/mcp`, `/mcp` on the origin where the homepage
+ *     landed, and the `mcp.<domain>` convention) are built from the site that
+ *     the scan reads and are probed by default. A homepage redirect moves
+ *     them with every other request of the scan.
  *   - target-supplied endpoints are probed ONLY when same-origin, unless the
  *     operator names the extra hosts explicitly
  *
@@ -139,7 +140,7 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
     if (typeof raw !== 'string' || raw === '') return;
     let absolute: string;
     try {
-      absolute = new URL(raw, `${context.origin}/`).toString().replace(/\/$/, '');
+      absolute = new URL(raw, `${context.finalOrigin}/`).toString().replace(/\/$/, '');
     } catch {
       return;
     }
@@ -167,12 +168,12 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
   // anything else the target's documents name.
   add(storefrontMcp(context)?.endpoint ?? undefined, 'target-supplied');
 
-  add(`${context.origin}/api/mcp`, 'origin-derived');
-  add(`${context.origin}/mcp`, 'origin-derived');
-  // The `mcp.<domain>` convention. Derived from the operator's own target, not
-  // from anything the target's documents say.
+  add(`${context.finalOrigin}/api/mcp`, 'origin-derived');
+  add(`${context.finalOrigin}/mcp`, 'origin-derived');
+  // The `mcp.<domain>` convention. Derived from the origin where the homepage
+  // landed, not from anything the target's documents say.
   try {
-    const host = new URL(context.origin).hostname.replace(/^www\./, '');
+    const host = new URL(context.finalOrigin).hostname.replace(/^www\./, '');
     if (!host.startsWith('mcp.')) add(`https://mcp.${host}`, 'origin-derived');
   } catch {
     // A malformed origin never reaches here; the scan validated it already.
@@ -258,7 +259,7 @@ interface Session {
 
 /** Run the suite against the first endpoint that answers. */
 export async function probeMcpQuality(context: ScanContext): Promise<McpReport> {
-  const candidates = allowedEndpoints(discoverMcpEndpoints(context), context.origin, {
+  const candidates = allowedEndpoints(discoverMcpEndpoints(context), context.finalOrigin, {
     allowCrossOrigin: context.options.probeAllowCrossOrigin,
     allowedHosts: context.options.probeEndpointHosts,
   });

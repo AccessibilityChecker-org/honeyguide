@@ -182,6 +182,9 @@ function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer:
     report.tier === 'agent-ready' ? GREEN : report.tier === 'operable' ? YELLOW : RED;
   output.log('');
   output.log(`  ${paint(BOLD, report.site)}`);
+  if (report.finalUrl !== new URL(report.site).href) {
+    output.log(`  ${paint(DIM, `redirected to ${report.finalUrl}`)}`);
+  }
   output.log(`  ${paint(tierColour + BOLD, `${report.score} / 100 · ${report.label}`)}`);
   if (report.tierNote !== undefined) output.log(`  ${paint(DIM, report.tierNote)}`);
 
@@ -376,7 +379,7 @@ async function domPhase(
   const chosen = await transportFor(transport, policy);
   try {
     return await runDomScan({
-      site: report.site,
+      site: report.finalUrl,
       policy,
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
@@ -444,7 +447,7 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
     }
 
     const { scan } = await import('../index.js');
-    const dom = new JSDOM(response.body, { url: `${site}/` });
+    const dom = new JSDOM(response.body, { url: response.url });
     try {
       const results = scan(dom.window.document);
       return {

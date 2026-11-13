@@ -12,6 +12,7 @@ npx honeyguide store.example --json     # machine-readable
 import { checkReadiness } from 'honeyguide/readiness';
 const r = await checkReadiness('https://store.example');
 // r.score, r.tier, r.label, r.buckets, r.checks[], r.profiles
+// r.site is the origin you gave; r.finalUrl is the URL that answered after redirects
 ```
 
 It is a separate export because, unlike the pure-DOM core, it makes **network
