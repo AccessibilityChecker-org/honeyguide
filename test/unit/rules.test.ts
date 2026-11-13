@@ -274,34 +274,51 @@ describe('elements outside the accessibility tree are not barriers', () => {
   });
 });
 
-describe('an older jsdom', () => {
-  it('finds a hidden container without the computed style', () => {
-    // Before version 31, jsdom has no CSS cascade and each computed style
-    // read walks all ancestors. The scan then reads the declared styles.
-    const dom = new JSDOM(
-      '<!doctype html><style>.menu { display: none }</style>' +
-        '<div class="menu"><div onclick="go()">Closed</div></div>' +
-        '<div style="visibility: hidden"><div onclick="go()">Invisible</div></div>' +
-        '<div onclick="go()">Buy now</div>',
-    );
+describe('the jsdom version decides how the scan reads the hidden state', () => {
+  // A later rule shows the second menu again. Only the cascade knows that.
+  const MENUS =
+    '<!doctype html><style>.menu { display: none } .menu.open { display: block }</style>' +
+    '<div class="menu"><div onclick="go()">Closed</div></div>' +
+    '<div class="menu open"><div onclick="go()">Open</div></div>' +
+    '<div onclick="go()">Buy now</div>';
+
+  function reportedBy(major: number, onComputedStyle?: () => void): (string | undefined)[] {
+    const dom = new JSDOM(MENUS);
     Object.defineProperty(dom.window.navigator, 'userAgent', {
-      value: 'Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/25.0.1',
+      value: `Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/${major}.0.1`,
     });
-    let computedStyleReads = 0;
-    dom.window.getComputedStyle = () => {
-      computedStyleReads += 1;
-      throw new Error('no computed style');
-    };
+    if (onComputedStyle !== undefined) {
+      const computedStyle = dom.window.getComputedStyle.bind(dom.window);
+      dom.window.getComputedStyle = (...args) => {
+        onComputedStyle();
+        return computedStyle(...args);
+      };
+    }
     try {
       const results = scan(dom.window.document as unknown as Document, {
         rules: ['nonsemantic-control'],
       });
-      const reported = violatingNodes(results, 'nonsemantic-control').map((node) => node.target[0]);
-      assert.deepEqual(reported, ['body > div:nth-of-type(3)']);
-      assert.equal(computedStyleReads, 0);
+      return violatingNodes(results, 'nonsemantic-control').map((node) => node.target[0]);
     } finally {
       dom.window.close();
     }
+  }
+
+  it('reads the declared styles of a jsdom before 31, and no computed style', () => {
+    // Before version 31, jsdom has no CSS cascade and each computed style
+    // read walks all ancestors.
+    let computedStyleReads = 0;
+    const reported = reportedBy(30, () => {
+      computedStyleReads += 1;
+    });
+    assert.deepEqual(reported, ['body > div:nth-of-type(3)']);
+    assert.equal(computedStyleReads, 0);
+  });
+
+  it('reads the cascade of jsdom 31 and of a later jsdom', () => {
+    const shown = ['body > div.menu:nth-of-type(2) > div', 'body > div:nth-of-type(3)'];
+    assert.deepEqual(reportedBy(31), shown);
+    assert.deepEqual(reportedBy(32), shown);
   });
 });
 

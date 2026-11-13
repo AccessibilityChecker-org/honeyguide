@@ -92,7 +92,18 @@ async function domSummaryFor(
   return (JSON.parse(sink.out.join('\n')) as { dom: Record<string, unknown> }).dom;
 }
 
-const OLD_JSDOM_AGENT = 'Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/25.0.1';
+/** A jsdom that reports this major version, as a package of that version does. */
+function jsdomVersion(major: number): NonNullable<Parameters<typeof main>[1]>['jsdom'] {
+  class Versioned extends JSDOM {
+    constructor(html: string, options: ConstructorParameters<typeof JSDOM>[1]) {
+      super(html, options);
+      Object.defineProperty(this.window.navigator, 'userAgent', {
+        value: `Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/${major}.0.1`,
+      });
+    }
+  }
+  return () => Promise.resolve({ JSDOM: Versioned });
+}
 
 const THREE_STYLE_SHEETS =
   '<link rel="stylesheet" href="/a.css"><link rel="preload stylesheet" href="/b.css">' +
@@ -122,8 +133,10 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
       assert.equal(await main(DOM_ARGS, dependenciesFor(sink)), 0);
       return sink.out.join('\n');
     };
-    const gap = /Not measured without a browser: the effect of (\d+ external style sheets?)\./;
-    assert.equal(gap.exec(await report(THREE_STYLE_SHEETS))?.[1], '3 external style sheets');
+    const gap = /! Not measured without a browser: the effect of (\d+ external style sheets?)\./;
+    const three = await report(THREE_STYLE_SHEETS);
+    assert.equal(gap.exec(three)?.[1], '3 external style sheets');
+    assert.match(three, /They can hide an element that has a finding here, and they can give/);
     assert.equal(
       gap.exec(await report('<link rel="stylesheet" href="/a.css">'))?.[1],
       '1 external style sheet',
@@ -133,15 +146,23 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
 
   it('gives no findings from a jsdom that has no CSS cascade', async () => {
     // jsdom 25 reported 2,048 links of one real page that a browser hides.
-    class OldJsdom extends JSDOM {
-      constructor(html: string, options: ConstructorParameters<typeof JSDOM>[1]) {
-        super(html, options);
-        Object.defineProperty(this.window.navigator, 'userAgent', { value: OLD_JSDOM_AGENT });
-      }
-    }
-    const dom = await domSummaryFor('', () => Promise.resolve({ JSDOM: OldJsdom }));
+    const dom = await domSummaryFor('', jsdomVersion(30));
     assert.deepEqual(Object.keys(dom), ['error']);
-    assert.match(String(dom['error']), /jsdom 25 .*31 or later/);
+    assert.match(String(dom['error']), /jsdom 30 .*31 or later/);
+  });
+
+  it('gives findings from a jsdom after the first one with a cascade', async () => {
+    const dom = await domSummaryFor('', jsdomVersion(32));
+    assert.deepEqual(Object.keys(dom), ['violations', 'incomplete', 'unreadStyleSheets']);
+  });
+
+  it('runs the DOM rules only when the command has --dom', async () => {
+    const sink = collector();
+    await main(
+      [TARGET, '--json', '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
+    assert.equal((JSON.parse(sink.out.join('\n')) as { dom: unknown }).dom, null);
   });
 
   it('says that jsdom is missing when the package is not installed', async () => {

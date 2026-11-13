@@ -150,9 +150,9 @@ export type HiddenCache = WeakMap<Element, boolean>;
  * memoised, so a page of N elements costs N style reads rather than N × depth:
  * the library's own `isInaccessible` re-walks and re-reads for every element,
  * and 800 nested clickable divs took three minutes in jsdom 25, whose
- * `getComputedStyle` is not
- * cheap. A control nobody can see or reach is not a barrier, and reporting one
- * as a blocker sent people to fix menus that were closed.
+ * `getComputedStyle` is not cheap. A control nobody can see or reach is not a
+ * barrier, and reporting one as a blocker sent people to fix menus that were
+ * closed.
  */
 export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): boolean {
   // Iterative: find the nearest ancestor with a memoised answer, then fill in
