@@ -279,10 +279,8 @@ export async function buildOriginContext(
   const finalOrigin = originOf(home.url) ?? origin;
   const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
 
-  // Stop here when the front door gave no answer, stayed rate limited, or
-  // answered with a block. Everything below is a fan-out of some forty requests
-  // whose results a caller will never see, because the scan is about to be
-  // rejected.
+  // The scan rejects such an origin, so the caller never sees the results of
+  // the fan-out of some forty requests below.
   const homeAccess = classifyAccess(home, homeDocument.text.length);
   if (homeAccess.access !== 'ok') return unreachableOrigin(origin, home, homeAccess, warnings);
   if (home.ok && home.truncated) {
