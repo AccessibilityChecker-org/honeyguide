@@ -49,6 +49,11 @@ carries its own format version, and any calibration change is listed here.
   `TargetUnreachableError` or `BudgetExceededError`, or gave a report with unmeasured
   checks. The CLI stops a scan on Ctrl-C (SIGINT), prints `[ABORTED]` and exits with
   code 130.
+- **Breaking:** a host name that does not resolve, or that resolves to no address, makes
+  the scan throw `TargetUnreachableError` (`TARGET_UNREACHABLE`) with `details.kind`
+  `dns`. The text tells the user to check the domain. Before, the scan threw
+  `UrlRefusedError` (`URL_REFUSED`) with `reason` `dns-failure` or `dns-empty`, and the
+  text said "will not scan". The CLI exit code stays 20.
 - **Breaking:** the error class `UrlBlockedError` is now `UrlRefusedError`. Its `code`
   is `URL_REFUSED`, not `URL_BLOCKED`. The `failure.kind` of a request that the URL
   policy refused is `refused`, not `blocked`. The word "blocked" stays free for a site

@@ -10,7 +10,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { UrlRefusedError, UnsupportedEnvironmentError } from '../../src/errors.js';
+import {
+  TargetUnreachableError,
+  UrlRefusedError,
+  UnsupportedEnvironmentError,
+} from '../../src/errors.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import { classifyAddressText, parseIpv6 } from '../../src/net/ip.js';
 import { stubResolver } from '../support/net.js';
@@ -179,6 +183,89 @@ describe('URL policy: a refusal keeps its own error code', () => {
         error.message.startsWith('will not scan'),
     );
   });
+});
+
+describe('URL policy: a name without a public address gets no connection', () => {
+  /** A transport that answers each request, so a scan that connects does not fail. */
+  function countingFetch(): { fetch: typeof fetch; calls: () => number } {
+    let calls = 0;
+    const answer = async (): Promise<Response> => {
+      calls += 1;
+      return new Response('<html><title>ok</title></html>', {
+        headers: { 'content-type': 'text/html' },
+      });
+    };
+    return { fetch: answer as unknown as typeof fetch, calls: () => calls };
+  }
+
+  const NO_ADDRESS: readonly [string, () => Promise<readonly string[]>, RegExp][] = [
+    [
+      'a name that does not resolve',
+      async () => {
+        throw new Error('getaddrinfo ENOTFOUND typo.example');
+      },
+      /^could not reach https:\/\/typo\.example \(could not resolve typo\.example: getaddrinfo ENOTFOUND typo\.example\): check the domain/,
+    ],
+    [
+      'a name that resolves to no address',
+      async () => [],
+      /^could not reach https:\/\/typo\.example \(typo\.example resolved to no addresses\): check the domain/,
+    ],
+  ];
+
+  for (const [name, resolveDns, message] of NO_ADDRESS) {
+    it(`reports ${name} as TARGET_UNREACHABLE and sends no request`, async () => {
+      const { checkReadiness } = await import('../../src/readiness/index.js');
+      const transport = countingFetch();
+
+      await assert.rejects(
+        () => checkReadiness('https://typo.example', { fetch: transport.fetch, resolveDns }),
+        (error: unknown) => {
+          assert.ok(error instanceof TargetUnreachableError, String(error));
+          assert.equal(error.code, 'TARGET_UNREACHABLE');
+          assert.deepEqual(error.details, {
+            origin: 'https://typo.example',
+            kind: 'dns',
+            access: 'unreachable',
+          });
+          assert.match(error.message, message);
+          return true;
+        },
+      );
+      assert.equal(transport.calls(), 0);
+    });
+  }
+
+  const INTERNAL: readonly [string, string][] = [
+    ['a private address', '10.0.0.7'],
+    ['a loopback address', '127.0.0.1'],
+    ['a link-local address', '169.254.10.10'],
+    ['the metadata address', '169.254.169.254'],
+    ['an IPv6 loopback address', '::1'],
+  ];
+
+  for (const [name, address] of INTERNAL) {
+    it(`refuses a name that resolves to ${name} with URL_REFUSED and sends no request`, async () => {
+      const { checkReadiness } = await import('../../src/readiness/index.js');
+      const transport = countingFetch();
+
+      await assert.rejects(
+        () =>
+          checkReadiness('https://inside.example', {
+            fetch: transport.fetch,
+            resolveDns: async () => [address],
+          }),
+        (error: unknown) => {
+          assert.ok(error instanceof UrlRefusedError, String(error));
+          assert.equal(error.code, 'URL_REFUSED');
+          assert.equal(error.reason, 'non-public-address');
+          assert.match(error.message, /^will not scan https:\/\/inside\.example: /);
+          return true;
+        },
+      );
+      assert.equal(transport.calls(), 0);
+    });
+  }
 });
 
 describe('URL policy: allowlist and opt-outs', () => {

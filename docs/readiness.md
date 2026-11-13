@@ -85,9 +85,19 @@ import { TargetUnreachableError, UrlRefusedError } from 'honeyguide';
 | `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.          |
 
 `UrlRefusedError` also carries `reason`, a stable slug such as `non-public-address` or
-`dns-failure`. When the homepage request reaches its timeout, `checkReadiness` throws
-`TargetUnreachableError`, `details.kind` is `timeout`, and `details.access` is
-`unreachable`.
+`local-hostname`. `TargetUnreachableError` gives the cause in `details.kind`, and
+`details.access` is `unreachable`:
+
+| `details.kind` | Cause                                                     |
+| -------------- | --------------------------------------------------------- |
+| `dns`          | The host name did not resolve, or resolved to no address. |
+| `network`      | The connection failed.                                    |
+| `timeout`      | The homepage request reached its timeout.                 |
+| `rate-limited` | The homepage answered HTTP 429 without a challenge.       |
+
+The scanner checks the addresses of a host name before it connects. A name that
+resolves to a private, loopback, link-local or metadata address is `URL_REFUSED`. A
+name with no address is `TARGET_UNREACHABLE`, and the scanner sends no request to it.
 
 When the caller aborts `signal`, the scan rejects with `AbortedError`, whatever it was
 doing: a DNS lookup, a request, a wait before a retry, or the last check. It gives no

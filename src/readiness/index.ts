@@ -33,11 +33,12 @@ import {
   UrlRefusedError,
   errorMessage,
 } from '../errors.js';
+import type { HoneyguideError } from '../errors.js';
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
-import type { HttpResponse } from '../net/http-client.js';
+import type { HttpResponse, RequestFailure } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
-import { UrlPolicy } from '../net/url-policy.js';
+import { NO_ADDRESS_REASONS, UrlPolicy } from '../net/url-policy.js';
 import type { DnsResolver } from '../net/url-policy.js';
 import type { JsonRecord } from '../validate.js';
 import {
@@ -938,16 +939,29 @@ function assertResponseReachable(home: HttpResponse, target: string): never {
     );
   }
 
-  if (failure?.kind === 'refused') {
-    // A refusal is not a broken site, so it must not read like one.
-    throw new UrlRefusedError(failure.reason ?? 'refused', `will not scan ${target}: ${reason}`, {
-      details: { origin: target },
-    });
-  }
+  if (failure?.kind === 'refused') throw refusalError(failure, target);
   const kind = failure?.kind ?? 'network';
   throw new TargetUnreachableError(unreachableMessage(kind, target, reason), {
     details: { origin: target, kind, access: 'unreachable' },
   });
+}
+
+/**
+ * The policy also refuses a name that gave no address. That is a domain to
+ * check, not a target that the policy does not allow.
+ */
+function refusalError(failure: RequestFailure, target: string): HoneyguideError {
+  if (NO_ADDRESS_REASONS.has(failure.reason ?? '')) {
+    return new TargetUnreachableError(unreachableMessage('dns', target, failure.message), {
+      details: { origin: target, kind: 'dns', access: 'unreachable' },
+    });
+  }
+  // A refusal is not a broken site, so it must not read like one.
+  return new UrlRefusedError(
+    failure.reason ?? 'refused',
+    `will not scan ${target}: ${failure.message}`,
+    { details: { origin: target } },
+  );
 }
 
 /** The advice has to match the cause: "check the domain" is right only when no answer came at all. */

@@ -14,7 +14,7 @@ import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
-import { AbortedError, UrlRefusedError, errorMessage, isHoneyguideError } from '../errors.js';
+import { AbortedError, errorMessage, isHoneyguideError } from '../errors.js';
 import type { HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
@@ -104,12 +104,9 @@ export async function main(
   } catch (error) {
     const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
     output.error(`honeyguide: ${errorMessage(error)}${code}`);
-    return exitCodeFor(error);
+    return isHoneyguideError(error) ? EXIT_BY_ERROR[error.code] : EXIT.incomplete;
   }
 }
-
-/** The URL policy reasons that mean "the name gave no address", not "this target is not allowed". */
-const DNS_REASONS: ReadonlySet<string> = new Set(['dns-failure', 'dns-empty']);
 
 /** A record over each code, so a new error code without an exit code is a compile error. */
 const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
@@ -123,12 +120,6 @@ const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
   ABORTED: EXIT.interrupted,
   UNSUPPORTED_ENVIRONMENT: EXIT.incomplete,
 };
-
-function exitCodeFor(error: unknown): number {
-  if (!isHoneyguideError(error)) return EXIT.incomplete;
-  if (error instanceof UrlRefusedError && DNS_REASONS.has(error.reason)) return EXIT.unreachable;
-  return EXIT_BY_ERROR[error.code];
-}
 
 function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): ReadinessOptions {
   const { fetch: transport, signal } = dependencies;

@@ -988,7 +988,7 @@ describe('readiness: DNS is a required control', () => {
           fetch: validFetch,
           resolveDns: stubResolver({ 'example.com': [] }),
         }),
-      /will not scan https:\/\/example\.com/,
+      /could not reach https:\/\/example\.com \(could not resolve example\.com/,
     );
   });
 });

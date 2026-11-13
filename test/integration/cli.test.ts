@@ -278,7 +278,7 @@ describe('CLI: end to end', () => {
     assert.equal(code, 20);
     assert.match(
       sink.err.join('\n'),
-      /could not resolve no-such-host\.test: getaddrinfo ENOTFOUND.*\[URL_REFUSED\]/,
+      /could not reach https:\/\/no-such-host\.test \(could not resolve no-such-host\.test: getaddrinfo ENOTFOUND.*\): check the domain and try again \[TARGET_UNREACHABLE\]/,
     );
   });
 
@@ -287,7 +287,10 @@ describe('CLI: end to end', () => {
     const sink = collector();
     const code = await main(['https://no-address.test'], dependenciesFor(sink));
     assert.equal(code, 20);
-    assert.match(sink.err.join('\n'), /no-address\.test resolved to no addresses.*\[URL_REFUSED\]/);
+    assert.match(
+      sink.err.join('\n'),
+      /could not reach https:\/\/no-address\.test \(no-address\.test resolved to no addresses\): check the domain and try again \[TARGET_UNREACHABLE\]/,
+    );
   });
 
   it('exits 22 when the deadline leaves too little to score', async () => {
