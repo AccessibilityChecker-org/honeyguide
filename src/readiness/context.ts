@@ -263,12 +263,18 @@ function freshProbes(): OriginProbes {
 /** Bytes an AI user-agent probe reads: status plus enough body to recognise a challenge page. */
 const UA_PROBE_BYTES = 64 * 1024;
 
-/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage is a status-0 `home`. */
+/** An origin whose homepage did not answer. The scan fetched nothing else. */
+export interface UnreachedOrigin {
+  readonly reached: false;
+  readonly home: HttpResponse;
+}
+
+/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage gives an `UnreachedOrigin`. */
 export async function buildOriginContext(
   http: HttpClient,
   origin: string,
   options: ResolvedReadinessOptions,
-): Promise<OriginContext> {
+): Promise<OriginContext | UnreachedOrigin> {
   const warnings: string[] = [];
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
@@ -276,7 +282,7 @@ export async function buildOriginContext(
   // Stop here when the front door did not answer at all. Everything below is a
   // fan-out of some forty requests whose results a caller will never see,
   // because the scan is about to be rejected as unreachable.
-  if (home.status === 0) return unreachableOrigin(origin, home, warnings);
+  if (home.status === 0) return { reached: false, home };
 
   const finalOrigin = originOf(home.url) ?? origin;
   const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
@@ -319,35 +325,6 @@ export async function buildOriginContext(
     sampled,
     readable,
     openapi,
-    warnings,
-    mcpReport: null,
-    probes: freshProbes(),
-  };
-}
-
-function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[]): OriginContext {
-  const resources = Object.fromEntries(
-    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, home]),
-  ) as ResourceMap;
-  return {
-    origin,
-    finalOrigin: origin,
-    home,
-    homeDocument: HtmlDocument.parse(''),
-    resources,
-    fixedPages: {
-      robots: home,
-      notFound: home,
-      markdown: home,
-      sitemap: unreadSitemap,
-      about: home,
-      contact: home,
-      privacy: home,
-    },
-    uaProbes: null,
-    sampled: [],
-    readable: [],
-    openapi: null,
     warnings,
     mcpReport: null,
     probes: freshProbes(),
@@ -436,8 +413,9 @@ export async function buildContext(
   http: HttpClient,
   origin: string,
   options: ResolvedReadinessOptions,
-): Promise<ScanContext> {
+): Promise<ScanContext | UnreachedOrigin> {
   const originContext = await buildOriginContext(http, origin, options);
+  if ('reached' in originContext) return originContext;
   return buildPageContext(
     http,
     originContext,
@@ -472,19 +450,6 @@ interface FixedPages {
   readonly contact: HttpResponse;
   readonly privacy: HttpResponse;
 }
-
-/** The sitemap of an origin that did not answer: nothing was read. */
-const unreadSitemap: SitemapReport = {
-  declared: [],
-  source: null,
-  sourceDeclared: false,
-  isIndex: false,
-  urls: [],
-  samples: [],
-  problems: [],
-  compressed: false,
-  incomplete: true,
-};
 
 async function fetchFixedPages(
   http: HttpClient,

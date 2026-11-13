@@ -539,7 +539,6 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
   const origin = normalizeSite(site);
   return withTransport(validated, async (http) => {
     const context = await originPhase(http, origin, validated.resolved);
-    assertOriginReachable(context);
     const snapshot = http.budget.snapshot();
     return {
       origin: context.origin,
@@ -668,7 +667,7 @@ async function originPhase(
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
-  if (context.home.status === 0) return context;
+  if ('reached' in context) assertResponseReachable(context.home, origin);
   const homepage = buildPageContext(
     http,
     context,
@@ -858,12 +857,7 @@ function assertReachable(context: ScanContext, pageUrl = context.origin): void {
   assertResponseReachable(context.home, pageUrl);
 }
 
-function assertOriginReachable(context: OriginContext): void {
-  if (context.home.status !== 0) return;
-  assertResponseReachable(context.home, context.origin);
-}
-
-function assertResponseReachable(home: HttpResponse, target: string): void {
+function assertResponseReachable(home: HttpResponse, target: string): never {
   const failure = home.failure;
   const reason = failure?.message ?? 'network error';
 
