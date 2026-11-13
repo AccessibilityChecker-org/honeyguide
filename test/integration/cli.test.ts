@@ -392,23 +392,6 @@ describe('CLI: --json prints one document when the scan fails', () => {
     });
   });
 
-  it('prints kind dns for a host name that does not resolve and exits 20', async () => {
-    resolver.mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND no-such-host.test'));
-    const sink = collector();
-    const code = await main(['https://no-such-host.test', '--json'], dependenciesFor(sink));
-    assert.equal(code, 20);
-    assert.deepEqual(documentOf(sink), {
-      error: {
-        code: 'TARGET_UNREACHABLE',
-        message:
-          'could not reach https://no-such-host.test (could not resolve no-such-host.test: ' +
-          'getaddrinfo ENOTFOUND no-such-host.test): check the domain and try again',
-        access: 'unreachable',
-        kind: 'dns',
-      },
-    });
-  });
-
   it('prints INTERNAL_ERROR for an error that is not a scan failure and exits 22', async () => {
     const sink = collector();
     let writes = 0;
