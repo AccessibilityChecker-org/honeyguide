@@ -6,7 +6,7 @@
  * than allowed to stop the links after it.
  */
 
-export interface LinkValue {
+interface LinkValue {
   /** The URI-Reference between the angle brackets, not yet resolved. */
   readonly target: string;
   /** Relation types from the first `rel` parameter, lowercased. */
@@ -157,17 +157,15 @@ export function parseLinkHeader(header: string): LinkValue[] {
  * header order, without duplicates and at most `limit` of them. A URL in
  * `skip` is left out and does not count toward the limit.
  *
- * Targets resolve against the URL of the response that carried the header. A
- * target on another origin is kept: the site declared it, and every request
- * still passes through the URL policy.
+ * A target on another origin is kept, because the site declared it.
  */
 export function apiDescriptionLinks(
   header: string | undefined,
   base: string,
   limit: number,
-  skip: ReadonlySet<string> = new Set(),
+  skip: ReadonlySet<string>,
 ): string[] {
-  if (header === undefined || header === '') return [];
+  if (header === undefined) return [];
   const urls: string[] = [];
   for (const link of parseLinkHeader(header)) {
     if (urls.length >= limit) break;
