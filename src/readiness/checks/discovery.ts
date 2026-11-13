@@ -272,10 +272,6 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   };
 }
 
-/**
- * A block of training crawlers is a policy choice that does not stop a person
- * who asks an assistant, so the check reports it and gives it no score.
- */
 function trainingNote(groups: RobotsPolicy): string {
   const blocked = TRAINING_BOTS.filter((bot) => isRootDisallowed(groups, bot));
   if (blocked.length === 0) return '';

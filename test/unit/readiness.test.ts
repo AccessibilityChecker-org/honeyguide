@@ -531,8 +531,7 @@ describe('readiness: robots directives', () => {
     assert.equal(await status('claude-user: noindex'), 'fail');
     assert.equal(await status('oai-searchbot: noindex'), 'fail');
     assert.equal(await status('*: noindex'), 'fail');
-    // Scoped to a training crawler, it is the same policy choice that the
-    // robots.txt check does not score.
+    // Scoped to a training crawler, it does not count.
     assert.equal(await status('gptbot: noindex'), 'pass');
     // A directive argument is still not a directive.
     assert.equal(await status('max-snippet:-1, max-image-preview:none'), 'pass');
@@ -1057,16 +1056,12 @@ describe('readiness: robots.txt bot groups', () => {
     assert.match(check?.evidence ?? '', /GPTBot/);
   });
 
-  it('still scores a block of an assistant agent', async () => {
-    const check = await accessWith(blockAll(['Claude-User']));
-    assert.equal(check?.status, 'partial', check?.evidence);
-    assert.match(check?.evidence ?? '', /Claude-User/);
-  });
-
-  it('still scores a block of a search crawler', async () => {
-    const check = await accessWith(blockAll(['OAI-SearchBot']));
-    assert.equal(check?.status, 'partial', check?.evidence);
-    assert.match(check?.evidence ?? '', /OAI-SearchBot/);
+  it('scores a block of an assistant agent or a search crawler', async () => {
+    for (const bot of ['Claude-User', 'OAI-SearchBot']) {
+      const check = await accessWith(blockAll([bot]));
+      assert.equal(check?.status, 'partial', check?.evidence);
+      assert.match(check?.evidence ?? '', new RegExp(bot));
+    }
   });
 
   it('marks the list of blocked bots as cut only when it leaves bots out', async () => {

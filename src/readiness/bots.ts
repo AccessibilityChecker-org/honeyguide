@@ -14,9 +14,8 @@ interface KnownBot {
   readonly token: string;
   readonly group: BotGroup;
   /**
-   * The full user-agent string the scanner sends when it probes as this bot.
-   * Only assistant agents carry one: they fetch a page for a person, so a
-   * block of them is the block that a customer meets.
+   * The user-agent string of the probe. Only assistant agents carry one,
+   * because they fetch a page for a person.
    */
   readonly userAgent?: string;
 }
