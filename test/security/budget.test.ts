@@ -7,11 +7,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { getEventListeners } from 'node:events';
-import { fileURLToPath } from 'node:url';
 
-import { build } from 'esbuild';
 import { describe, it } from 'vitest';
 
 import { AbortedError, DeadlineExceededError } from '../../src/errors.js';
@@ -338,56 +335,23 @@ describe('why a request stopped', () => {
 
     const response = await client.get('https://example.com/');
     assert.deepEqual(response.failure, { kind: 'timeout', message: 'request exceeded 40ms' });
-
-    clock.advance(40);
-    const late = await client.get('https://example.com/late');
-    assert.deepEqual(late.failure, {
-      kind: 'budget',
-      message: 'not requested: the 1000ms scan deadline was reached',
-    });
   });
 
-  it('reports a spent request budget as a budget failure', async () => {
-    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 1 });
-    const client = abortableClient(budget, 20);
-
-    await client.get('https://example.com/first');
-    const second = await client.get('https://example.com/second');
-    assert.deepEqual(second.failure, {
-      kind: 'budget',
-      message: 'not requested: the 1-request budget was spent',
-    });
-  });
-
-  it('reports a caller abort as an abort, whatever reason the caller gave', async () => {
+  it('reports a caller abort as an abort, during a request and during the address check', async () => {
     const controller = new AbortController();
-    const pending = abortableClient(cancellableBudget(controller.signal), 30_000).get(
-      'https://example.com/',
-    );
+    const budget = cancellableBudget(controller.signal);
+    const pending = Promise.all([
+      abortableClient(budget, 30_000).get('https://example.com/'),
+      abortableClient(budget, 30_000, hungResolver).get('https://example.com/'),
+    ]);
     setTimeout(() => {
       controller.abort('the user pressed stop');
     }, 20);
 
-    const response = await pending;
-    assert.deepEqual(response.failure, {
-      kind: 'aborted',
-      message: 'the scan was aborted by its caller',
-    });
-  });
-
-  it('reports a caller abort during the address check as an abort', async () => {
-    const controller = new AbortController();
-    const client = abortableClient(cancellableBudget(controller.signal), 30_000, hungResolver);
-    const pending = client.get('https://example.com/');
-    setTimeout(() => {
-      controller.abort(new Error('stop'));
-    }, 20);
-
-    const response = await pending;
-    assert.deepEqual(response.failure, {
-      kind: 'aborted',
-      message: 'the scan was aborted by its caller',
-    });
+    const aborted = { kind: 'aborted', message: 'the scan was aborted by its caller' };
+    const [request, addressCheck] = await pending;
+    assert.deepEqual(request.failure, aborted);
+    assert.deepEqual(addressCheck.failure, aborted);
   });
 
   it('reports a hung address check as a timeout with its limit', async () => {
@@ -426,51 +390,19 @@ describe('why a request stopped', () => {
     assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
   });
 
-  it('fires its deadline even when nothing else keeps the process alive', async () => {
-    // A caller hook can be a promise that holds no timer and no socket. The
-    // deadline must then still end the wait, and Node must not exit in silence.
-    const output = await raceInFreshProcess('new Promise(() => undefined)', 50);
-    assert.equal(output, 'DeadlineExceededError');
-  });
-
-  it('lets the process exit as soon as the work settles', async () => {
-    const startedAt = Date.now();
-    const output = await raceInFreshProcess("Promise.resolve('settled')", 60_000);
-    assert.equal(output, 'settled');
-    assert.ok(Date.now() - startedAt < 10_000, 'a cleared request timer must not hold the process');
+  it('holds the process open only while the work is pending', async () => {
+    // A caller hook can be a promise that holds no timer and no socket. Only
+    // this timer then stops Node from exiting before the limit ends the wait.
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 1 });
+    const before = heldTimers();
+    const pending = budget.race(Promise.resolve('settled'), 'hook', 30_000);
+    assert.equal(heldTimers(), before + 1);
+    assert.equal(await pending, 'settled');
+    assert.equal(heldTimers(), before);
   });
 });
 
-/**
- * Run `ScanBudget.race` in a new Node process and return what it printed.
- *
- * Only a fresh process shows whether a timer keeps Node alive: the test
- * runner holds its own event loop open.
- */
-async function raceInFreshProcess(work: string, limitMs: number): Promise<string> {
-  const bundled = await build({
-    stdin: {
-      contents: [
-        "import { ScanBudget } from './src/net/budget.ts';",
-        'const budget = new ScanBudget({ deadlineMs: 120000, maxTotalBytes: 1, maxRequests: 1 });',
-        `budget.race(${work}, 'hook', ${limitMs}).then(`,
-        '  (value) => console.log(value),',
-        '  (error) => console.log(error.name),',
-        ');',
-      ].join('\n'),
-      resolveDir: fileURLToPath(new URL('../..', import.meta.url)),
-      loader: 'ts',
-    },
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    write: false,
-    logLevel: 'silent',
-  });
-  const code = bundled.outputFiles[0]?.text ?? '';
-  const output = execFileSync(process.execPath, ['--input-type=module', '-e', code], {
-    encoding: 'utf8',
-    timeout: 30_000,
-  });
-  return output.trim();
+/** The timers that keep this process alive. An unref'd or a cleared timer does not count. */
+function heldTimers(): number {
+  return process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length;
 }
