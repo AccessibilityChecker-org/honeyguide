@@ -28,7 +28,7 @@ import {
   type ScanContext,
   type UaProbe,
 } from './types.js';
-import { parseOpenApi, summarizeJsonLd } from './support.js';
+import { isCutOpenApi, parseOpenApi, summarizeJsonLd } from './support.js';
 
 /**
  * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
@@ -650,6 +650,12 @@ async function boundedOpenApi(
   warnings: string[],
 ): Promise<OpenApiSummary | null> {
   for (const response of [resources.openapi, resources.openapiWellKnown]) {
+    if (isCutOpenApi(response)) {
+      warnings.push(
+        `${response.url} was larger than the response cap, so the OpenAPI checks did not read it`,
+      );
+      continue;
+    }
     try {
       const parsed = await http.budget.race(parseOpenApi(response), 'OpenAPI parse', timeoutMs);
       if (parsed !== null) return parsed;

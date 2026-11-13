@@ -13,7 +13,7 @@ import { describe, it } from 'vitest';
 
 import { parseOpenApi } from '../../src/readiness/support.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
-import type { ReadinessCheck } from '../../src/readiness/types.js';
+import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { checksById, scanRoutes } from '../support/readiness.js';
 
@@ -126,10 +126,21 @@ describe('an invalid document keeps its summary and names the first problem', ()
     );
   });
 
-  it('names a version that the library does not know', async () => {
-    const summary = await summarize({ ...OPENAPI_30, openapi: '4.0.0' });
-    assert.equal(summary?.operationCount, 1);
-    assert.match(summary?.validationProblem ?? '', /^Unsupported OpenAPI version: 4\.0\.0\./);
+  it('names a version that is not a 3.x version, and does not read a $ref of it', async () => {
+    for (const version of ['4.0.0', '13.2.0', '3.2.0-rc1']) {
+      const spec = withNotFound(
+        { $ref: '#/components/responses/NotFound' },
+        { responses: { NotFound: TYPED_ERROR } },
+      );
+      const summary = await summarize({ ...(spec as object), openapi: version });
+      assert.equal(summary?.operationCount, 1);
+      assert.equal(summary.typedErrorPercent, 0);
+      assert.equal(summary.unvalidatedVersion, null);
+      assert.ok(
+        summary.validationProblem?.startsWith(`Unsupported OpenAPI version: ${version}.`),
+        version,
+      );
+    }
   });
 
   it('names a duplicate operationId in Swagger 2.0', async () => {
@@ -175,6 +186,19 @@ describe('a document that the specification permits and the library refuses', ()
     );
   });
 
+  it('validates the `webhooks` of a document that has no `paths`', async () => {
+    const summary = await summarize({
+      openapi: '3.1.0',
+      info: OPENAPI_30.info,
+      components: COMPONENTS,
+      webhooks: { itemAdded: { post: { responses: { '200': {} } } } },
+    });
+    assert.equal(
+      summary?.validationProblem,
+      "/webhooks/itemAdded/post/responses/200 must have required property 'description'",
+    );
+  });
+
   it('reads OpenAPI 3.2 with `components` and no `paths` as not validated', async () => {
     const summary = await summarize({
       openapi: '3.2.0',
@@ -214,8 +238,11 @@ describe('a document that the specification permits and the library refuses', ()
     const sloppy = { openapi: '3.2.0', info: OPENAPI_30.info, paths: { '/a': { get: {} } } };
     const failed = await scanDocument(JSON.stringify(sloppy));
     assert.equal(failed['openapi-quality']?.status, 'fail');
-    assert.match(failed['openapi-quality']?.evidence ?? '', /; OpenAPI 3\.2\.0 is not validated$/);
-    assert.doesNotMatch(failed['openapi-quality']?.evidence ?? '', /not valid OpenAPI/);
+    assert.equal(
+      failed['openapi-quality']?.evidence,
+      'operationId on only 0% of operations; descriptions on only 0% of operations; ' +
+        '4xx/5xx responses with a body schema on only 0% of operations; OpenAPI 3.2.0 is not validated',
+    );
   });
 });
 
@@ -336,12 +363,21 @@ describe('a $ref out of the document', () => {
   });
 });
 
-/** A valid document of at least `bytes` bytes. `tail` puts the `openapi` key at the end. */
+/**
+ * A valid document of at least `bytes` bytes, with HTML in each description.
+ * `tail` puts the `openapi` key at the end.
+ */
 function documentOf(bytes: number, tail = false): string {
   const paths: Record<string, unknown> = {};
   const operationBytes = JSON.stringify(OPERATION).length;
   for (let index = 0; index * operationBytes < bytes; index += 1) {
-    paths[`/items/${index}`] = { get: { ...OPERATION, operationId: `listItems${index}` } };
+    paths[`/items/${index}`] = {
+      get: {
+        ...OPERATION,
+        operationId: `listItems${index}`,
+        description: 'List the <b>items</b>.',
+      },
+    };
   }
   const info = { title: 'Items', version: '1.0.0' };
   return JSON.stringify(
@@ -355,12 +391,15 @@ async function scanDocument(
   body: string,
   maxResponseBytes?: number,
 ): Promise<Record<string, ReadinessCheck>> {
-  const report = await scanRoutes(
+  return checksById(await reportFor(body, maxResponseBytes));
+}
+
+function reportFor(body: string, maxResponseBytes?: number): Promise<ReadinessReport> {
+  return scanRoutes(
     'https://api.example',
     { '/': HOME, '/openapi.json': { chunks: [body] } },
     maxResponseBytes === undefined ? {} : { maxResponseBytes },
   );
-  return checksById(report);
 }
 
 describe('a large document', () => {
@@ -375,8 +414,8 @@ describe('a large document', () => {
     assert.equal(checks['openapi-quality']?.status, 'pass');
   });
 
-  it('reads a document of 1 MiB', async () => {
-    const checks = await scanDocument(documentOf(1024 * 1024));
+  it('reads a document of 1 MiB that starts with white space', async () => {
+    const checks = await scanDocument(`\n  ${documentOf(1024 * 1024)}`);
     assert.equal(checks['openapi-spec']?.status, 'pass');
     assert.equal(checks['openapi-quality']?.status, 'pass');
   });
@@ -386,7 +425,11 @@ describe('a large document', () => {
     ['the read part does not have the `openapi` key', true],
   ] as const) {
     it(`does not measure a document that the byte cap cuts, when ${what}`, async () => {
-      const checks = await scanDocument(documentOf(200 * 1024, tail), 64 * 1024);
+      const report = await reportFor(documentOf(200 * 1024, tail), 64 * 1024);
+      assert.deepEqual(report.warnings, [
+        'https://api.example/openapi.json was larger than the response cap, so the OpenAPI checks did not read it',
+      ]);
+      const checks = checksById(report);
       for (const id of ['openapi-spec', 'openapi-quality']) {
         assert.equal(checks[id]?.status, 'na', id);
         assert.equal(checks[id]?.unmeasured, true, id);
@@ -415,9 +458,11 @@ describe('a large document', () => {
   });
 
   it('does not take an HTML page for a document, cut or not', async () => {
-    const page = `<!doctype html><html><body><script>{"openapi":"3.0.3"}</script>${'<p>Not found</p>'.repeat(8000)}</body></html>`;
+    const page = `\n <!doctype html><html><body><script>{"openapi":"3.0.3"}</script>${'<p>Not found</p>'.repeat(8000)}</body></html>`;
     for (const cap of [undefined, 64 * 1024]) {
-      const checks = await scanDocument(page, cap);
+      const report = await reportFor(page, cap);
+      assert.deepEqual(report.warnings, []);
+      const checks = checksById(report);
       assert.equal(
         checks['openapi-spec']?.evidence,
         'no API surface detected: check not applicable',

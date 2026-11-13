@@ -425,12 +425,11 @@ interface ValidatedDocument {
  * OpenAPI 3.1 and later permit `components` with no `paths`. The library
  * accepts a document with no `paths` only when it has `webhooks`.
  */
-function needsWebhooks(spec: Readonly<Record<string, unknown>>, version: string): boolean {
+function needsWebhooks(spec: Readonly<Record<string, unknown>>): boolean {
   return (
     spec['paths'] === undefined &&
     spec['webhooks'] === undefined &&
-    asRecord(spec['components']) !== undefined &&
-    !version.startsWith('3.0.')
+    asRecord(spec['components']) !== undefined
   );
 }
 
@@ -438,7 +437,7 @@ async function validateDocument(
   spec: Readonly<Record<string, unknown>>,
 ): Promise<ValidatedDocument> {
   const version = asString(spec['openapi']) ?? '';
-  const source = needsWebhooks(spec, version) ? { ...spec, webhooks: {} } : spec;
+  const source = needsWebhooks(spec) ? { ...spec, webhooks: {} } : spec;
   // The library types its result as an OpenAPI document; the checks read it
   // as the untrusted record it still is, so the value is re-checked, not cast.
   try {
