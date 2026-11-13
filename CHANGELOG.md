@@ -33,6 +33,10 @@ carries its own format version, and any calibration change is listed here.
   content-security-policy-parser, undici and swagger-parser replace the hand-written
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
+- One table holds the required fields of each well-known JSON document. Every check that
+  reads a document uses this table. OAuth protected resource metadata counts only with
+  `resource`, as RFC 9728 requires. `authorization_servers` or `scopes_supported` alone
+  no longer count. `resource` alone no longer counts as authorization server metadata.
 
 ### Fixed
 

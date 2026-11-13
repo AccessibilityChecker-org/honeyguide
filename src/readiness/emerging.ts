@@ -9,6 +9,7 @@
 
 import { CODE_CONTAINERS } from '../html/document.js';
 import type { ScanContext, EmergingSignal } from './types.js';
+import { REQUIRED_FIELDS } from './required-fields.js';
 import {
   AI_BOTS,
   elementsWithAttribute,
@@ -18,20 +19,6 @@ import {
   looksLikeText,
   storefrontMcp,
 } from './support.js';
-
-/**
- * A signal is adoption of a standard, not the presence of a JSON response. A
- * catch-all route answering `{}` everywhere must not collect emerging points,
- * so each signal names the fields that make its document real.
- */
-const JWKS_FIELDS = ['keys'];
-const PRM_FIELDS = ['resource', 'authorization_servers', 'scopes_supported'];
-const CATALOG_FIELDS = ['linkset', 'apis', 'links'];
-const SKILLS_FIELDS = ['skills', 'items', 'entries'];
-const WEBMCP_FIELDS = ['tools', 'name', 'version', 'endpoint'];
-const X402_FIELDS = ['accepts', 'version', 'price', 'payTo', 'network'];
-const UCP_FIELDS = ['ucp', 'services', 'version', 'capabilities'];
-const A2A_FIELDS = ['name', 'url', 'endpoint', 'capabilities', 'skills'];
 
 export const EMERGING_CAP = 5;
 
@@ -51,14 +38,17 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
   {
     id: 'web-bot-auth',
     detect: (context: ScanContext): string | null =>
-      isUsefulJsonDocument(context.resources.botAuth, JWKS_FIELDS)
+      isUsefulJsonDocument(context.resources.botAuth, REQUIRED_FIELDS.botAuth)
         ? 'Web Bot Auth key directory (RFC 9421)'
         : null,
   },
   {
     id: 'oauth-protected-resource',
     detect: (context: ScanContext): string | null =>
-      isUsefulJsonDocument(context.resources.oauthProtectedResource, PRM_FIELDS)
+      isUsefulJsonDocument(
+        context.resources.oauthProtectedResource,
+        REQUIRED_FIELDS.oauthProtectedResource,
+      )
         ? 'RFC 9728 protected-resource metadata'
         : null,
   },
@@ -72,20 +62,23 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
   {
     id: 'api-catalog',
     detect: (context: ScanContext): string | null =>
-      isUsefulJsonDocument(context.resources.apiCatalog, CATALOG_FIELDS)
+      isUsefulJsonDocument(context.resources.apiCatalog, REQUIRED_FIELDS.apiCatalog)
         ? 'RFC 9727 api-catalog'
         : null,
   },
   {
     id: 'agent-skills',
     detect: (context: ScanContext): string | null =>
-      isUsefulJsonDocument(context.resources.skills, SKILLS_FIELDS) ? 'Agent Skills index' : null,
+      isUsefulJsonDocument(context.resources.skills, REQUIRED_FIELDS.skills)
+        ? 'Agent Skills index'
+        : null,
   },
   { id: 'webmcp', detect: detectWebMcp },
   {
     id: 'ucp',
     detect: (context: ScanContext): string | null =>
-      isUsefulJsonDocument(context.resources.ucp, UCP_FIELDS) && !looksLikeCommerce(context)
+      isUsefulJsonDocument(context.resources.ucp, REQUIRED_FIELDS.ucp) &&
+      !looksLikeCommerce(context)
         ? 'UCP profile (beyond detected surfaces)'
         : null,
   },
@@ -102,7 +95,7 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
   {
     id: 'x402-payments',
     detect: (context: ScanContext): string | null => {
-      if (isUsefulJsonDocument(context.resources.x402, X402_FIELDS)) {
+      if (isUsefulJsonDocument(context.resources.x402, REQUIRED_FIELDS.x402)) {
         return 'x402 payment descriptor at /.well-known/x402';
       }
       if (context.home.headers.has('x-payment-info')) {
@@ -115,7 +108,9 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
     id: 'ap2-payments',
     detect: (context: ScanContext): string | null => {
       const card = context.resources.a2aCard;
-      if (!isUsefulJsonDocument(card, A2A_FIELDS) || !/payment/i.test(card.body)) return null;
+      const advertisesPayments =
+        isUsefulJsonDocument(card, REQUIRED_FIELDS.a2aCard) && /payment/i.test(card.body);
+      if (!advertisesPayments) return null;
       return 'A2A agent card advertises a payments capability (AP2)';
     },
   },
@@ -180,7 +175,7 @@ function detectWebMcp(context: ScanContext): string | null {
   if (hasImperativeRegistration(context)) routes.push('in-page script registration');
   const platformRoute = storefrontRoute(context);
   if (platformRoute !== null) routes.push(platformRoute);
-  if (isUsefulJsonDocument(context.resources.webmcp, WEBMCP_FIELDS)) {
+  if (isUsefulJsonDocument(context.resources.webmcp, REQUIRED_FIELDS.webmcp)) {
     routes.push('manifest at /.well-known/webmcp.json');
   }
 

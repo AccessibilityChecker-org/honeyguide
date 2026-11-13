@@ -23,19 +23,7 @@ import {
   storefrontMcp,
 } from '../support.js';
 import { wasNeverSent } from '../../net/http-client.js';
-
-/**
- * The fields that make each well-known document usable.
- *
- * A generic route answering `200 {}` everywhere would otherwise earn every
- * discovery finding at once, so each document must carry at least one of the
- * fields a client would actually read.
- */
-const OAUTH_FIELDS = ['issuer', 'authorization_endpoint', 'token_endpoint', 'resource'];
-const OIDC_FIELDS = ['issuer', 'authorization_endpoint', 'jwks_uri'];
-const MCP_FIELDS = ['servers', 'remotes', 'url', 'endpoint', 'name'];
-const A2A_FIELDS = ['name', 'url', 'endpoint', 'capabilities', 'skills'];
-const AGENTS_JSON_FIELDS = ['flows', 'actions', 'openapi', 'sources', 'name'];
+import { REQUIRED_FIELDS } from '../required-fields.js';
 
 const OPERATION_ID_TARGET = 90;
 const DESCRIPTION_TARGET = 80;
@@ -116,11 +104,15 @@ function oauthDiscovery(context: ScanContext): CheckResult {
   const { oauthAuthorizationServer, openidConfiguration, oauthProtectedResource } =
     context.resources;
   const found = [
-    isUsefulJsonDocument(oauthAuthorizationServer, OAUTH_FIELDS)
+    isUsefulJsonDocument(oauthAuthorizationServer, REQUIRED_FIELDS.oauthAuthorizationServer)
       ? 'oauth-authorization-server'
       : null,
-    isUsefulJsonDocument(openidConfiguration, OIDC_FIELDS) ? 'openid-configuration' : null,
-    isUsefulJsonDocument(oauthProtectedResource, OAUTH_FIELDS) ? 'oauth-protected-resource' : null,
+    isUsefulJsonDocument(openidConfiguration, REQUIRED_FIELDS.openidConfiguration)
+      ? 'openid-configuration'
+      : null,
+    isUsefulJsonDocument(oauthProtectedResource, REQUIRED_FIELDS.oauthProtectedResource)
+      ? 'oauth-protected-resource'
+      : null,
   ].filter((name): name is string => name !== null);
 
   if (found.length > 0) {
@@ -195,10 +187,10 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
 
 async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   const { mcpJson, mcpCard, llms } = context.resources;
-  if (isUsefulJsonDocument(mcpJson, MCP_FIELDS)) {
+  if (isUsefulJsonDocument(mcpJson, REQUIRED_FIELDS.mcpJson)) {
     return { status: 'pass', evidence: '/.well-known/mcp.json present' };
   }
-  if (isUsefulJsonDocument(mcpCard, MCP_FIELDS)) {
+  if (isUsefulJsonDocument(mcpCard, REQUIRED_FIELDS.mcpCard)) {
     return { status: 'pass', evidence: 'MCP server card present' };
   }
   if (llms.ok && /mcp/i.test(llms.body)) {
@@ -250,7 +242,7 @@ async function postsJsonRpc(context: ScanContext): Promise<boolean> {
 
 function a2aAgentCard(context: ScanContext): CheckResult {
   const { a2aCard } = context.resources;
-  if (isUsefulJsonDocument(a2aCard, A2A_FIELDS)) {
+  if (isUsefulJsonDocument(a2aCard, REQUIRED_FIELDS.a2aCard)) {
     return { status: 'pass', evidence: 'agent-card.json present' };
   }
   if (a2aCard.ok) {
@@ -261,7 +253,7 @@ function a2aAgentCard(context: ScanContext): CheckResult {
 
 function agentsJson(context: ScanContext): CheckResult {
   const { agentsJson: response } = context.resources;
-  if (isUsefulJsonDocument(response, AGENTS_JSON_FIELDS)) {
+  if (isUsefulJsonDocument(response, REQUIRED_FIELDS.agentsJson)) {
     return { status: 'pass', evidence: 'agents.json present' };
   }
   if (response.ok) {
