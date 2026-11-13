@@ -198,9 +198,10 @@ describe('scan deadline', () => {
     const elapsed = Date.now() - startedAt;
 
     assert.equal(response.status, 0, 'a hung resolver must not produce a response');
-    assert.ok(
-      response.failure?.kind === 'timeout' || response.failure?.kind === 'aborted',
-      `expected a timeout, got ${JSON.stringify(response.failure)}`,
+    assert.equal(
+      response.failure?.kind,
+      'timeout',
+      `a hung resolver must end as a timeout, got ${JSON.stringify(response.failure)}`,
     );
     assert.ok(elapsed < 1_000, `waited ${elapsed}ms on a 120ms request timeout`);
   });
@@ -232,17 +233,24 @@ describe('scan deadline', () => {
     });
 
     // Abort only after the request is genuinely under way.
+    const startedAt = Date.now();
     const pending = client.get('https://example.com/');
     setTimeout(() => {
       controller.abort();
     }, 20);
 
     const response = await pending;
+    const elapsed = Date.now() - startedAt;
     assert.equal(response.status, 0);
-    assert.ok(
-      response.failure?.kind === 'aborted' || response.failure?.kind === 'timeout',
-      `expected cancellation, got ${JSON.stringify(response.failure)}`,
+    // This transport rejects with a plain AbortError that does not carry the
+    // abort reason, so the client cannot tell the caller abort from a timeout.
+    // Only the elapsed time shows that the abort, not the 30s timer, stopped it.
+    assert.equal(
+      response.failure?.kind,
+      'timeout',
+      `an AbortError without a reason must end as a timeout, got ${JSON.stringify(response.failure)}`,
     );
+    assert.ok(elapsed < 1_000, `the caller abort took ${elapsed}ms to stop the request`);
   });
 
   it('cancels a response whose body stalls after the headers arrive', async () => {
