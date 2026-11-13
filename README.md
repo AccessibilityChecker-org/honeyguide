@@ -117,6 +117,13 @@ that the page names, and applies the address policy to each request. The output 
 each host that got a request (`dom.hosts`) and the request count (`dom.requests`). Use
 `--no-style-sheets` to fetch the home page only.
 
+jsdom reads the page in a worker thread with a heap of 1,536 MB. The largest of the 56
+measured pages needs 448 MB. When a page needs more, or when the `--deadline` ends first,
+the command stops the worker and prints the audit result. The `dom` result then has an
+`error` and `dom.stopped` is `memory` or `deadline`; the exit code stays that of the
+`--fail-on` gate. If you set `node --max-old-space-size`, Node uses that value as the
+limit of the worker.
+
 **Scanning many pages of one site?** Almost all of that is about the _origin_, not the
 page. Fetch it once and reuse it:
 

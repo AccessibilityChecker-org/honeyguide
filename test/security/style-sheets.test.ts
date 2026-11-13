@@ -19,6 +19,7 @@ import {
   MAX_STYLE_SHEET_TOTAL_BYTES,
 } from '../../src/cli/style-sheets.js';
 import type { FetchLike } from '../../src/net/http-client.js';
+import { BUILT_DOM_WORKER } from '../support/dom-worker.js';
 import { routedFetch } from '../support/readiness.js';
 import { HIDE_LINK, css, loadPage } from '../support/style-sheets.js';
 
@@ -317,7 +318,11 @@ describe('style sheets: jsdom itself sends no request', () => {
           '--allow-private-addresses',
           '--no-ua-probes',
         ],
-        { output: { log: (line) => out.push(line), error: () => undefined }, fetch: stub.fetch },
+        {
+          output: { log: (line) => out.push(line), error: () => undefined },
+          fetch: stub.fetch,
+          domWorker: { url: BUILT_DOM_WORKER },
+        },
       );
       assert.equal(code, 0);
       const dom = (JSON.parse(out.join('\n')) as { dom: { unreadStyleSheets: number } }).dom;

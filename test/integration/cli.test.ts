@@ -10,9 +10,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { JSDOM } from 'jsdom';
-
 import { main } from '../../src/cli/main.js';
+import { BUILT_DOM_WORKER } from '../support/dom-worker.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
@@ -60,13 +59,24 @@ afterEach(() => {
   currentFetch = routedFetch(ROUTES).fetch;
 });
 
+type DomWorker = NonNullable<NonNullable<Parameters<typeof main>[1]>['domWorker']>;
+
 /** `main`'s dependencies for a test: captured output, no colour, the stub transport. */
-function dependenciesFor(sink: ReturnType<typeof collector>): {
+function dependenciesFor(
+  sink: ReturnType<typeof collector>,
+  domWorker: Omit<DomWorker, 'url'> = {},
+): {
   output: ReturnType<typeof collector>['output'];
   colour: boolean;
   fetch: typeof fetch;
+  domWorker: DomWorker;
 } {
-  return { output: sink.output, colour: false, fetch: currentFetch };
+  return {
+    output: sink.output,
+    colour: false,
+    fetch: currentFetch,
+    domWorker: { url: BUILT_DOM_WORKER, ...domWorker },
+  };
 }
 
 const DOM_ARGS = [TARGET, '--dom', '--allow-private-addresses', '--no-ua-probes'];
@@ -82,32 +92,29 @@ function routesWith(head: string, main = '', sheets: Routes = {}): Routes {
 }
 
 /** The `dom` part of the `--json` output for a home page with this `<head>` content. */
-async function domSummaryFor(
-  head: string,
-  jsdom?: NonNullable<Parameters<typeof main>[1]>['jsdom'],
-): Promise<Record<string, unknown>> {
+async function domSummaryFor(head: string, jsdom?: string): Promise<Record<string, unknown>> {
   currentFetch = routedFetch(routesWith(head)).fetch;
   const sink = collector();
-  const code = await main([...DOM_ARGS, '--json'], {
-    ...dependenciesFor(sink),
-    ...(jsdom === undefined ? {} : { jsdom }),
-  });
+  const code = await main(
+    [...DOM_ARGS, '--json'],
+    dependenciesFor(sink, jsdom === undefined ? {} : { jsdom }),
+  );
   assert.equal(code, 0, sink.err.join('\n'));
   return (JSON.parse(sink.out.join('\n')) as { dom: Record<string, unknown> }).dom;
 }
 
-/** A jsdom that reports this major version, as a package of that version does. */
-function jsdomVersion(major: number): NonNullable<Parameters<typeof main>[1]>['jsdom'] {
-  class Versioned extends JSDOM {
-    constructor(html: string, options: ConstructorParameters<typeof JSDOM>[1]) {
-      super(html, options);
-      Object.defineProperty(this.window.navigator, 'userAgent', {
-        value: `Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/${major}.0.1`,
-      });
-    }
-  }
-  return () => Promise.resolve({ JSDOM: Versioned });
+/** The stand-in for jsdom with this query. `jsdom-stand-in.mjs` lists each query. */
+function jsdomStandIn(query: string): string {
+  const module = new URL('../support/jsdom-stand-in.mjs', import.meta.url);
+  module.search = query;
+  return module.href;
 }
+
+/** A jsdom that reports this major version, as a package of that version does. */
+const jsdomVersion = (major: number): string => jsdomStandIn(`major=${major}`);
+
+/** A jsdom that never returns from the parse of a page. */
+const ENDLESS_JSDOM = jsdomStandIn('endless');
 
 const THREE_STYLE_SHEETS =
   '<link rel="stylesheet" href="/a.css"><link rel="preload stylesheet" href="/b.css">' +
@@ -170,9 +177,20 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
     assert.equal((JSON.parse(sink.out.join('\n')) as { dom: unknown }).dom, null);
   });
 
-  it('says that jsdom is missing when the package is not installed', async () => {
-    const dom = await domSummaryFor('', () => Promise.reject(new Error('Cannot find package')));
-    assert.match(String(dom['error']), /^jsdom not installed/);
+  it('says that jsdom is missing when the package is not installed, and sends no request for it', async () => {
+    const stub = routedFetch(ROUTES);
+    currentFetch = stub.fetch;
+    const sink = collector();
+    await main(
+      [...DOM_ARGS, '--json'],
+      dependenciesFor(sink, { jsdom: 'honeyguide-test-package-that-is-not-installed' }),
+    );
+    const { dom } = JSON.parse(sink.out.join('\n')) as { dom: unknown };
+    assert.deepEqual(dom, { error: 'jsdom not installed: run `npm i -D jsdom` to enable --dom' });
+    assert.deepEqual(
+      stub.requests.filter((request) => request.headers['user-agent'] === 'Honeyguide-DOM/1.0'),
+      [],
+    );
   });
 });
 
@@ -287,6 +305,17 @@ describe('CLI: --dom reads the external style sheets of the page', () => {
     assert.deepEqual([dom['readStyleSheets'], dom['unreadStyleSheets']], [1, 0]);
   });
 
+  it('follows a redirect of a sheet to an origin that a later sheet of the page names', async () => {
+    const { dom } = await scanWithSheets(
+      '<link rel="stylesheet" href="/moved.css"><link rel="stylesheet" href="http://127.0.0.2:8080/cursor.css">',
+      {
+        ...SHEETS,
+        '/moved.css': { status: 302, headers: { location: 'http://127.0.0.2:8080/hide.css' } },
+      },
+    );
+    assert.deepEqual([dom['readStyleSheets'], dom['unreadStyleSheets']], [2, 0]);
+  });
+
   it('sends at most 124 requests in the DOM phase', async () => {
     // Each of 100 sheets needs two requests here, and the home page needs one.
     const names = Array.from({ length: 150 }, (_unused, index) => `/s${index}.css`);
@@ -377,6 +406,142 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
     // what is left, and the whole command stays inside roughly one deadline.
     assert.ok(elapsed < 4_000, `the DOM phase got its own deadline: took ${elapsed}ms`);
     assert.match(sink.err.join('\n'), /at most 3s/);
+  });
+});
+
+describe('CLI: a page cannot make --dom run without end or use all memory', () => {
+  interface Outcome {
+    readonly code: number;
+    readonly score: unknown;
+    readonly dom: Record<string, unknown>;
+  }
+
+  async function outcomeOf(
+    routes: Routes,
+    domWorker: Omit<DomWorker, 'url'>,
+    flags: readonly string[] = [],
+    signal?: AbortSignal,
+  ): Promise<Outcome> {
+    currentFetch = routedFetch(routes).fetch;
+    const sink = collector();
+    const code = await main([...DOM_ARGS, '--json', ...flags], {
+      ...dependenciesFor(sink, domWorker),
+      ...(signal === undefined ? {} : { signal }),
+    });
+    const report = JSON.parse(sink.out.join('\n')) as Omit<Outcome, 'code'>;
+    return { code, score: report.score, dom: report.dom };
+  }
+
+  /** The heap that the worker gets in these tests, so that no test needs gigabytes. */
+  const SMALL_HEAP_MB = 64;
+
+  // jsdom keeps the declarations of each rule for each element that the rule
+  // matches. 4,000 rules for 1,000 elements need about 300 MB.
+  const RULES_FOR_EACH_ELEMENT = `<style>${Array.from({ length: 4_000 }, (_unused, index) => `*{--v${index}:1}`).join('')}</style>`;
+  const MANY_ELEMENTS = '<p><a href="/trail">Trail boots</a></p>'.repeat(500);
+
+  // jsdom 31 parses `@import` rules in quadratic time: 40,000 take 4.5 seconds.
+  const MANY_IMPORTS = `<style>${Array.from({ length: 80_000 }, (_unused, index) => `@import "/${index}.css";`).join('')}</style>`;
+
+  it('stops the scan of a page that needs more memory than the limit, and keeps the audit result', async () => {
+    const outcome = await outcomeOf(routesWith(RULES_FOR_EACH_ELEMENT, MANY_ELEMENTS), {
+      maxHeapMb: SMALL_HEAP_MB,
+    });
+    assert.equal(outcome.code, 0);
+    assert.equal(typeof outcome.score, 'number');
+    assert.deepEqual(outcome.dom, {
+      error: 'DOM scan stopped: the page was too large for the DOM scan',
+      stopped: 'memory',
+    });
+  });
+
+  it('scans an ordinary page with the same small limit', async () => {
+    const { dom } = await outcomeOf(routesWith('', MANY_ELEMENTS), { maxHeapMb: SMALL_HEAP_MB });
+    assert.equal(dom['error'], undefined);
+    assert.deepEqual(dom['violations'], []);
+  });
+
+  it('stops the parse of 80,000 @import rules at the deadline, and keeps the audit result', async () => {
+    const outcome = await outcomeOf(routesWith(MANY_IMPORTS), {}, ['--deadline=3000']);
+    assert.equal(outcome.code, 0);
+    assert.equal(typeof outcome.score, 'number');
+    assert.equal(outcome.dom['stopped'], 'deadline');
+  });
+
+  it('stops a DOM phase that does not end at the deadline, and says so in both reports', async () => {
+    const outcome = await outcomeOf(ROUTES, { jsdom: ENDLESS_JSDOM }, ['--deadline=2000']);
+    assert.equal(outcome.code, 0);
+    assert.equal(typeof outcome.score, 'number');
+    assert.deepEqual(outcome.dom, {
+      error: 'DOM scan stopped: the 2000ms deadline ended before the DOM scan',
+      stopped: 'deadline',
+    });
+
+    currentFetch = routedFetch(ROUTES).fetch;
+    const sink = collector();
+    const code = await main(
+      [...DOM_ARGS, '--deadline=2000'],
+      dependenciesFor(sink, { jsdom: ENDLESS_JSDOM }),
+    );
+    assert.equal(code, 0);
+    const text = sink.out.join('\n');
+    assert.match(text, /\d+ \/ 100/);
+    assert.match(text, /DOM scan stopped: the 2000ms deadline ended before the DOM scan/);
+  });
+
+  it('gives the deadline as the cause when the audit leaves no time for the DOM phase', async () => {
+    // The audit ends after 700 of the 1,000 ms, and the DOM phase needs 500.
+    const slow: Routes = {
+      ...ROUTES,
+      '/robots.txt': () => {
+        const end = Date.now() + 700;
+        while (Date.now() < end);
+        return { chunks: ['User-agent: *\nAllow: /\n'] };
+      },
+    };
+    const { dom } = await outcomeOf(slow, {}, ['--deadline=1000']);
+    assert.deepEqual(dom, {
+      error: 'DOM scan skipped: the audit used the whole 1000ms deadline',
+      stopped: 'deadline',
+    });
+  });
+
+  it('stops the DOM phase when the caller cancels the command, and keeps the audit result', async () => {
+    const cancel = new AbortController();
+    const routes: Routes = {
+      ...ROUTES,
+      '/': (request) => {
+        // The request for the page of the DOM phase starts the wait. The
+        // worker is in the endless parse, or goes there, when the wait ends.
+        if (request.headers['user-agent'] === 'Honeyguide-DOM/1.0') {
+          setTimeout(() => {
+            cancel.abort();
+          }, 300);
+        }
+        return { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] };
+      },
+    };
+    const outcome = await outcomeOf(routes, { jsdom: ENDLESS_JSDOM }, [], cancel.signal);
+    assert.equal(outcome.code, 0);
+    assert.equal(typeof outcome.score, 'number');
+    assert.deepEqual(outcome.dom, {
+      error: 'DOM scan stopped: the scan was cancelled',
+      stopped: 'cancelled',
+    });
+  });
+
+  it('exits 2 with no report when the caller cancels the command during the audit', async () => {
+    const cancel = new AbortController();
+    cancel.abort();
+    currentFetch = routedFetch(ROUTES).fetch;
+    const sink = collector();
+    const code = await main([...DOM_ARGS, '--json'], {
+      ...dependenciesFor(sink),
+      signal: cancel.signal,
+    });
+    assert.equal(code, 2);
+    assert.deepEqual(sink.out, []);
+    assert.match(sink.err.join('\n'), /the scan was cancelled/);
   });
 });
 

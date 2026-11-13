@@ -6,15 +6,12 @@
  * interesting happens here.
  */
 
-import type { JSDOM as JsdomConstructor } from 'jsdom';
-
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
 import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
-import { JSDOM_WITH_CASCADE, jsdomMajor } from '../dom-utils.js';
 import { errorMessage, isHoneyguideError } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
@@ -27,12 +24,13 @@ import type {
 } from '../readiness/types.js';
 import { USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
+import { scanInWorker } from './dom-scan.js';
+import type { DomStop, DomWorkerOverrides } from './dom-scan.js';
 import {
   MAX_STYLE_SHEETS,
   MAX_STYLE_SHEET_REQUESTS,
   MAX_STYLE_SHEET_TOTAL_BYTES,
-  countStyleSheets,
-  loadStyleSheets,
+  requestSheet,
 } from './style-sheets.js';
 
 const EXIT_OK = 0;
@@ -87,11 +85,10 @@ export interface MainDependencies {
    * so a test or an embedder that wants a stub has to hand it in here.
    */
   readonly fetch?: FetchLike;
-  /** A jsdom to use for `--dom` instead of the installed one. */
-  readonly jsdom?: () => Promise<{ readonly JSDOM: typeof JsdomConstructor }>;
+  /** Cancels the command. The audit result stays when the DOM phase is the part that stops. */
+  readonly signal?: AbortSignal;
+  readonly domWorker?: DomWorkerOverrides;
 }
-
-type JsdomLoader = NonNullable<MainDependencies['jsdom']>;
 
 export async function main(
   argv: readonly string[],
@@ -123,9 +120,11 @@ export async function main(
   }
 }
 
-function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): ReadinessOptions {
+function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): ReadinessOptions {
+  const { fetch: transport, signal } = dependencies;
   return {
     ...(transport === undefined ? {} : { fetch: transport as typeof fetch }),
+    ...(signal === undefined ? {} : { signal }),
     probe: args.probe,
     probeAllowCrossOrigin: args.probeAllowCrossOrigin,
     probeCallUnknownTool: args.probeCallUnknownTool,
@@ -149,14 +148,11 @@ async function runScan(
   renderer: Renderer,
   dependencies: MainDependencies,
 ): Promise<number> {
-  const transport = dependencies.fetch;
   const { output, paint } = renderer;
   if (!args.json) output.error(paint(DIM, banner(args)));
 
-  const report = await checkReadiness(args.target, scanOptionsFrom(args, transport));
-  const dom = args.dom
-    ? await domPhase(args, report, transport, dependencies.jsdom ?? (() => import('jsdom')))
-    : null;
+  const report = await checkReadiness(args.target, scanOptionsFrom(args, dependencies));
+  const dom = args.dom ? await domPhase(args, report, dependencies) : null;
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
@@ -179,6 +175,8 @@ interface Renderer {
 
 export interface DomSummary {
   readonly error?: string;
+  /** With `error`, when a limit or the caller stopped the DOM phase. */
+  readonly stopped?: DomStop;
   readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
   readonly incomplete?: readonly { id: string; nodes: number }[];
   /** The external style sheets that jsdom applied for the findings. */
@@ -405,29 +403,41 @@ function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): v
 async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
-  transport: FetchLike | undefined,
-  loadJsdom: JsdomLoader,
+  dependencies: MainDependencies,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;
   if (remaining < MIN_DOM_DEADLINE_MS) {
-    return { error: `DOM scan skipped: the audit used the whole ${total}ms deadline` };
+    return {
+      error: `DOM scan skipped: the audit used the whole ${total}ms deadline`,
+      stopped: 'deadline',
+    };
   }
   // The same pinned transport the audit used, unless one was injected: `--dom`
   // is not a side door around address pinning any more than around the budget.
   const policy = new UrlPolicy({ allowPrivateAddresses: args.allowPrivateAddresses });
-  const chosen = await transportFor(transport, policy);
+  const chosen = await transportFor(dependencies.fetch, policy);
+  // When the phase ends, the requests that are still open end with it.
+  const ended = new AbortController();
+  const stop = AbortSignal.any([
+    AbortSignal.timeout(remaining),
+    ended.signal,
+    ...(dependencies.signal === undefined ? [] : [dependencies.signal]),
+  ]);
   try {
     return await runDomScan({
       site: report.site,
       policy,
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
+      totalDeadlineMs: total,
       timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       styleSheets: args.styleSheets,
-      loadJsdom,
+      stop,
+      worker: dependencies.domWorker ?? {},
     });
   } finally {
+    ended.abort();
     await chosen.close();
   }
 }
@@ -456,26 +466,23 @@ interface DomScanOptions {
   readonly fetchImpl: FetchLike;
   /** The same wall-clock limit the banner promised, not a second hidden one. */
   readonly deadlineMs: number;
+  /** The `--deadline` value of the whole command. */
+  readonly totalDeadlineMs: number;
   readonly timeoutMs: number;
   /** False for `--no-style-sheets`: the scan then sends one request, for the home page. */
   readonly styleSheets: boolean;
-  readonly loadJsdom: JsdomLoader;
+  /** Stops the requests and the worker: the deadline, or the signal of the caller. */
+  readonly stop: AbortSignal;
+  readonly worker: DomWorkerOverrides;
 }
 
 async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
-  const { site } = options;
-  let JSDOM: typeof JsdomConstructor;
-  try {
-    ({ JSDOM } = await options.loadJsdom());
-  } catch {
-    return { error: 'jsdom not installed: run `npm i -D jsdom` to enable --dom' };
-  }
-
   try {
     const budget = new ScanBudget({
       deadlineMs: options.deadlineMs,
       maxTotalBytes: DOM_HTML_CAP + MAX_STYLE_SHEET_TOTAL_BYTES,
       maxRequests: DOM_PAGE_REQUESTS + MAX_STYLE_SHEET_REQUESTS,
+      signal: options.stop,
     });
     // A sheet can be on a host that the user did not name, so the report
     // lists each host that a request of this phase reached.
@@ -491,47 +498,22 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
       defaultMaxBytes: DOM_HTML_CAP,
       requestTimeoutMs: options.timeoutMs,
     });
-    const response = await client.get(site, { headers: { accept: 'text/html' } });
-    if (!response.ok) {
-      const reason = response.failure?.message ?? `HTTP ${response.status}`;
-      return { error: `DOM scan skipped: ${reason}` };
-    }
-
-    const { scan } = await import('../index.js');
-    // The URL that answered, so a relative sheet URL resolves as in a browser.
-    const dom = new JSDOM(response.body, { url: response.url });
-    try {
-      const major = jsdomMajor(dom.window as unknown as Window);
-      if (major !== undefined && major < JSDOM_WITH_CASCADE) {
-        return {
-          error:
-            `DOM scan skipped: jsdom ${major} gives findings that a browser does not give. ` +
-            `Run \`npm i -D jsdom@latest\` (${JSDOM_WITH_CASCADE} or later).`,
-        };
-      }
-      const doc = dom.window.document;
-      const sheets = options.styleSheets
-        ? await loadStyleSheets(doc, client)
-        : { read: 0, unread: countStyleSheets(doc) };
-      const results = scan(doc);
-      return {
-        violations: results.violations.map((finding) => ({
-          id: finding.id,
-          agentImpact: finding.honeyguide.agentImpact,
-          nodes: finding.nodes.length,
-        })),
-        incomplete: results.incomplete.map((finding) => ({
-          id: finding.id,
-          nodes: finding.nodes.length,
-        })),
-        readStyleSheets: sheets.read,
-        unreadStyleSheets: sheets.unread,
-        requests: budget.snapshot().requestsMade,
-        hosts: [...hosts],
-      };
-    } finally {
-      dom.window.close();
-    }
+    const result = await scanInWorker({
+      overrides: options.worker,
+      stop: options.stop,
+      deadlineMs: options.totalDeadlineMs,
+      page: async () => {
+        const response = await client.get(options.site, { headers: { accept: 'text/html' } });
+        if (!response.ok) {
+          const reason = response.failure?.message ?? `HTTP ${response.status}`;
+          return { error: `DOM scan skipped: ${reason}` };
+        }
+        return { html: response.body, url: response.url, styleSheets: options.styleSheets };
+      },
+      sheet: async (url, origins) => requestSheet(client, url, origins),
+    });
+    if ('error' in result) return result;
+    return { ...result, requests: budget.snapshot().requestsMade, hosts: [...hosts] };
   } catch (error) {
     return { error: `DOM scan failed: ${errorMessage(error)}` };
   }

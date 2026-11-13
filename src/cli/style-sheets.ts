@@ -2,9 +2,10 @@
  * The external style sheets of a page, for `honeyguide --dom`.
  *
  * jsdom fetches nothing here. The scan fetches each sheet through its own HTTP
- * client, so the URL policy, the DNS check, the pinned connection and the
- * budget apply to a sheet as they apply to the page. Then it gives the text to
- * jsdom in a `<style>` element at the position of the `<link>` element.
+ * client (`requestSheet`), so the URL policy, the DNS check, the pinned
+ * connection and the budget apply to a sheet as they apply to the page. Then
+ * it gives the text to jsdom in a `<style>` element at the position of the
+ * `<link>` element.
  *
  * Every limit comes from 56 real pages with 465 sheets, measured in November
  * 2026. A sheet that the scan does not apply stays in the unread count.
@@ -57,12 +58,18 @@ export interface StyleSheetLoad {
   readonly unread: number;
 }
 
-interface Sheet {
+export interface Sheet {
   readonly text: string;
   readonly bytes: number;
   /** The URL that gave the text, after redirects. An `@import` resolves against it. */
   readonly url: string;
 }
+
+/**
+ * Gives the sheet of a URL, or `null` for a sheet that the scan does not read.
+ * A redirect goes only to one of the origins.
+ */
+export type SheetSource = (url: string, origins: readonly string[]) => Promise<Sheet | null>;
 
 interface ImportRule {
   readonly owner: HTMLStyleElement;
@@ -83,8 +90,8 @@ export function countStyleSheets(doc: Document): number {
  * false findings on docs.python.org come from such a sheet. It does not follow
  * an `@import` rule in an imported sheet.
  */
-export async function loadStyleSheets(doc: Document, client: HttpClient): Promise<StyleSheetLoad> {
-  const fetcher = new SheetFetcher(client, new URL(doc.URL).origin);
+export async function loadStyleSheets(doc: Document, source: SheetSource): Promise<StyleSheetLoad> {
+  const fetcher = new SheetFetcher(source, new URL(doc.URL).origin);
   const styles = [...doc.querySelectorAll('style')];
   const imports: ImportRule[] = styles.flatMap((style) =>
     importsOf(style).map((rule) => ({ owner: style, rule, base: doc.baseURI })),
@@ -201,24 +208,48 @@ function resolve(reference: string, base: string): URL | null {
   }
 }
 
+/** Fetch one sheet with the limits of a sheet request. */
+export async function requestSheet(
+  client: HttpClient,
+  url: string,
+  origins: readonly string[],
+): Promise<Sheet | null> {
+  const response = await client.get(url, {
+    headers: { accept: 'text/css,*/*;q=0.1' },
+    maxBytes: MAX_STYLE_SHEET_BYTES,
+    // A sheet that fails once stays unread; a second request adds load for little.
+    noRetry: true,
+    // A redirect goes only to an origin that the page itself names.
+    allowedOrigins: origins,
+  });
+  if (!response.ok || response.truncated) return null;
+  // A browser in standards mode applies only a response of this type. The
+  // check also keeps an HTML error page out of the cascade.
+  if (!/^text\/css\b/i.test(response.headers.text('content-type'))) return null;
+  if ((response.body.match(IMPORT_KEYWORD)?.length ?? 0) > MAX_IMPORT_KEYWORDS) return null;
+  return { text: response.body, bytes: response.byteLength, url: response.url };
+}
+
 class SheetFetcher {
-  private readonly client: HttpClient;
+  private readonly source: SheetSource;
   /** The origin of the page first, then the other origins in document order. */
   private readonly origins: string[];
   private readonly sheets = new Map<string, Promise<Sheet | null>>();
   private admitted = 0;
   private appliedBytes = 0;
 
-  constructor(client: HttpClient, pageOrigin: string) {
-    this.client = client;
+  constructor(source: SheetSource, pageOrigin: string) {
+    this.source = source;
     this.origins = [pageOrigin];
   }
 
   /** One result for each URL, in the same order. `null` is a sheet that the scan did not read. */
   async fetchAll(urls: readonly (URL | null)[]): Promise<(Sheet | null)[]> {
     // Every URL passes the limits before the first request starts, so the
-    // result does not depend on which response arrives first.
-    const pending = urls.map(async (url) => (url === null ? null : this.sheetFor(url)));
+    // result does not depend on which response arrives first, and each request
+    // can follow a redirect to an origin that a later URL names.
+    const admitted = urls.map((url) => (url !== null && this.admit(url) ? url.href : null));
+    const pending = admitted.map(async (href) => (href === null ? null : this.sheetFor(href)));
     return (await Promise.all(pending)).map((sheet) => {
       if (sheet === null || this.appliedBytes + sheet.bytes > MAX_STYLE_SHEET_TOTAL_BYTES) {
         return null;
@@ -228,36 +259,23 @@ class SheetFetcher {
     });
   }
 
-  private sheetFor(url: URL): Promise<Sheet | null> | null {
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    if (this.admitted >= MAX_STYLE_SHEETS) return null;
+  private admit(url: URL): boolean {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    if (this.admitted >= MAX_STYLE_SHEETS) return false;
     if (!this.origins.includes(url.origin)) {
-      if (this.origins.length > MAX_OTHER_ORIGINS) return null;
+      if (this.origins.length > MAX_OTHER_ORIGINS) return false;
       this.origins.push(url.origin);
     }
     this.admitted += 1;
-    let sheet = this.sheets.get(url.href);
-    if (sheet === undefined) {
-      sheet = this.request(url.href);
-      this.sheets.set(url.href, sheet);
-    }
-    return sheet;
+    return true;
   }
 
-  private async request(url: string): Promise<Sheet | null> {
-    const response = await this.client.get(url, {
-      headers: { accept: 'text/css,*/*;q=0.1' },
-      maxBytes: MAX_STYLE_SHEET_BYTES,
-      // A sheet that fails once stays unread; a second request adds load for little.
-      noRetry: true,
-      // A redirect goes only to an origin that the page itself names.
-      allowedOrigins: this.origins,
-    });
-    if (!response.ok || response.truncated) return null;
-    // A browser in standards mode applies only a response of this type. The
-    // check also keeps an HTML error page out of the cascade.
-    if (!/^text\/css\b/i.test(response.headers.text('content-type'))) return null;
-    if ((response.body.match(IMPORT_KEYWORD)?.length ?? 0) > MAX_IMPORT_KEYWORDS) return null;
-    return { text: response.body, bytes: response.byteLength, url: response.url };
+  private sheetFor(href: string): Promise<Sheet | null> {
+    let sheet = this.sheets.get(href);
+    if (sheet === undefined) {
+      sheet = this.source(href, [...this.origins]);
+      this.sheets.set(href, sheet);
+    }
+    return sheet;
   }
 }

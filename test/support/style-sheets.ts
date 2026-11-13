@@ -8,7 +8,7 @@
 
 import { JSDOM } from 'jsdom';
 
-import { loadStyleSheets } from '../../src/cli/style-sheets.js';
+import { loadStyleSheets, requestSheet } from '../../src/cli/style-sheets.js';
 import type { StyleSheetLoad } from '../../src/cli/style-sheets.js';
 import { scan } from '../../src/index.js';
 import { ScanBudget } from '../../src/net/budget.js';
@@ -79,7 +79,9 @@ export async function loadPage(
     { url: PAGE_URL },
   );
   const doc = dom.window.document as unknown as Document;
-  const load = await loadStyleSheets(doc, client);
+  const load = await loadStyleSheets(doc, async (url, origins) =>
+    requestSheet(client, url, origins),
+  );
   const results = scan(doc);
   const reported = [...results.violations, ...results.incomplete].flatMap((finding) =>
     finding.nodes.map((node) => node.html),

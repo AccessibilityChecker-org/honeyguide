@@ -14,7 +14,7 @@ import { describe, it } from 'vitest';
 
 import { JSDOM } from 'jsdom';
 
-import { loadStyleSheets } from '../../src/cli/style-sheets.js';
+import { loadStyleSheets, requestSheet } from '../../src/cli/style-sheets.js';
 import { scan } from '../../src/index.js';
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
@@ -49,7 +49,9 @@ async function cost(sheet: string): Promise<number> {
     try {
       const doc = dom.window.document as unknown as Document;
       const started = performance.now();
-      const load = await loadStyleSheets(doc, client);
+      const load = await loadStyleSheets(doc, async (url, origins) =>
+        requestSheet(client, url, origins),
+      );
       scan(doc);
       best = Math.min(best, performance.now() - started);
       assert.deepEqual(load, { read: 1, unread: 0 }, 'jsdom got the sheet');

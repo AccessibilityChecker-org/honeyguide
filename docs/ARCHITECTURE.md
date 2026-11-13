@@ -37,6 +37,8 @@ src/
   cli/
     args.ts          Argument parsing and the CI gate. No I/O, fully unit-testable.
     main.ts          The command. Returns an exit code; it never calls process.exit.
+    dom-scan.ts      Starts the worker thread of --dom and stops it at a limit.
+    dom-worker.ts    The worker thread: jsdom and the DOM rules. Sends no request.
 
   browser.ts         The browser entry point, bundled to dist/browser/honeyguide.js.
   net/pinned-fetch.ts  Default Node transport: undici, connecting only to the validated address.

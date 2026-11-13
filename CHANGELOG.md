@@ -54,6 +54,12 @@ carries its own format version, and any calibration change is listed here.
   `dom.requests` and `dom.hosts`: the sheets that it applied, the sheets that it could
   not read, the requests of the DOM phase, and each host that got one. The text report
   keeps the note "Not measured without a browser" for the unread sheets.
+- `honeyguide --dom` runs jsdom in a worker thread with a heap of 1,536 MB, and stops it
+  at the `--deadline`. Before, an inline `<style>` of 272 kB made the command use 3 GB or
+  stop with an out-of-memory error, and no deadline applied while jsdom ran. The audit
+  result now prints in each case. The `dom` result has an `error` and a new field
+  `dom.stopped`: `memory` (the page was too large), `deadline` or `cancelled`. The exit
+  code stays that of the `--fail-on` gate.
 - The pinned transport uses undici 8. Over HTTPS, a scan now also accepts zstd
   compression. The scan stays on HTTP/1.1.
 - The OpenAPI checks use swagger-parser 13. A `$ref` to `__proto__` is now a missing
