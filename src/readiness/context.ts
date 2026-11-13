@@ -26,6 +26,7 @@ import {
   type ResourceMap,
   type ResolvedReadinessOptions,
   type ScanContext,
+  type TrustPageKind,
   type UaProbe,
 } from './types.js';
 import { TRUST_PAGE_MIN_CHARS, normalisedText, parseOpenApi, summarizeJsonLd } from './support.js';
@@ -244,6 +245,7 @@ export interface OriginContext {
   readonly homeDocument: HtmlDocument;
   readonly resources: ResourceMap;
   readonly fixedPages: FixedPages;
+  readonly trustPagesVerified: ScanContext['trustPagesVerified'];
   readonly uaProbes: readonly UaProbe[] | null;
   readonly sampled: readonly InteriorPage[];
   readonly readable: readonly InteriorPage[];
@@ -292,7 +294,7 @@ export async function buildOriginContext(
     homeUrl: home.url,
     homeText: normalisedText(home),
   };
-  const [resources, fixedPages, uaProbes, sampled] = await Promise.all([
+  const [resources, { fixedPages, trustPagesVerified }, uaProbes, sampled] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
     fetchFixedPages(http, origin, caps, { getPage, homeLinks }),
     options.uaProbes
@@ -319,6 +321,7 @@ export async function buildOriginContext(
     homeDocument,
     resources,
     fixedPages,
+    trustPagesVerified,
     uaProbes,
     sampled,
     readable,
@@ -348,6 +351,7 @@ function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[
       contact: home,
       privacy: home,
     },
+    trustPagesVerified: { about: false, contact: false, privacy: false },
     uaProbes: null,
     sampled: [],
     readable: [],
@@ -405,6 +409,7 @@ export function buildPageContext(
     about: fixedPages.about,
     contact: fixedPages.contact,
     privacy: fixedPages.privacy,
+    trustPagesVerified: originContext.trustPagesVerified,
     resources,
     uaProbes,
     interiorPages: readable,
@@ -521,7 +526,7 @@ function sharedPageGetter(http: HttpClient, maxBytes: number): PageGetter {
   };
 }
 
-type TrustKind = 'about' | 'contact' | 'privacy';
+type TrustVerdicts = ScanContext['trustPagesVerified'];
 
 interface TrustPattern {
   /** The root paths to try, primary first. */
@@ -532,7 +537,7 @@ interface TrustPattern {
   readonly text: RegExp;
 }
 
-const TRUST_PATTERNS: Readonly<Record<TrustKind, TrustPattern>> = {
+const TRUST_PATTERNS: Readonly<Record<TrustPageKind, TrustPattern>> = {
   about: {
     paths: ['/about', '/about-us'],
     slug: /^about(?:[-_]us)?$/i,
@@ -570,9 +575,9 @@ async function fetchFixedPages(
   origin: string,
   caps: Readonly<Record<DocumentKind, number>>,
   { getPage, homeLinks }: { readonly getPage: PageGetter; readonly homeLinks: HomeLinks },
-): Promise<FixedPages> {
+): Promise<{ readonly fixedPages: FixedPages; readonly trustPagesVerified: TrustVerdicts }> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
-  const trustPage = (kind: TrustKind): Promise<HttpResponse> =>
+  const trustPage = (kind: TrustPageKind): Promise<TrustLookup> =>
     firstRealPage(getPage, trustPageUrls(kind, origin, homeLinks), homeLinks.homeText);
   const [robots, notFound, markdown, sitemapHead, about, contact, privacy] = await Promise.all([
     http.get(`${origin}/robots.txt`, { maxBytes: caps.text }),
@@ -584,7 +589,26 @@ async function fetchFixedPages(
     trustPage('privacy'),
   ]);
 
-  return { robots, notFound, markdown, sitemapHead, about, contact, privacy };
+  // A page that matches the soft-404 page is the site's fallback for any path.
+  const notFoundText = notFound.ok ? normalisedText(notFound) : null;
+  const verified = (lookup: TrustLookup): boolean =>
+    lookup.real && normalisedText(lookup.response) !== notFoundText;
+  return {
+    fixedPages: {
+      robots,
+      notFound,
+      markdown,
+      sitemapHead,
+      about: about.response,
+      contact: contact.response,
+      privacy: privacy.response,
+    },
+    trustPagesVerified: {
+      about: verified(about),
+      contact: verified(contact),
+      privacy: verified(privacy),
+    },
+  };
 }
 
 /**
@@ -595,7 +619,7 @@ async function fetchFixedPages(
  * fixed root path reaches an about page at `/en-US/about`.
  */
 function trustPageUrls(
-  kind: TrustKind,
+  kind: TrustPageKind,
   origin: string,
   homeLinks: HomeLinks,
 ): readonly [string, ...string[]] {
@@ -612,7 +636,7 @@ function trustPageUrls(
 
 /** The first same-origin homepage link that names this trust page, if any. */
 function linkedTrustPage(
-  kind: TrustKind,
+  kind: TrustPageKind,
   origin: string,
   homeLinks: HomeLinks,
   locale: string | null,
@@ -662,6 +686,12 @@ function localePrefix(homeLinks: HomeLinks): string | null {
   return language !== undefined && language === pageLanguage ? first : null;
 }
 
+/** One trust page lookup: the response, and whether it is a real page. */
+interface TrustLookup {
+  readonly response: HttpResponse;
+  readonly real: boolean;
+}
+
 /**
  * The first of these URLs that gives a real page, tried in sequence because
  * most sites answer the first URL. A stub or a copy of the homepage does not
@@ -671,14 +701,14 @@ async function firstRealPage(
   getPage: PageGetter,
   urls: readonly [string, ...string[]],
   homeText: string,
-): Promise<HttpResponse> {
+): Promise<TrustLookup> {
   const primary = await getPage(urls[0]);
-  if (isRealPage(primary, homeText)) return primary;
+  if (isRealPage(primary, homeText)) return { response: primary, real: true };
   for (const url of urls.slice(1)) {
     const variant = await getPage(url);
-    if (isRealPage(variant, homeText)) return variant;
+    if (isRealPage(variant, homeText)) return { response: variant, real: true };
   }
-  return primary;
+  return { response: primary, real: false };
 }
 
 function isRealPage(response: HttpResponse, homeText: string): boolean {

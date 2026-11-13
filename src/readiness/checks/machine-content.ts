@@ -5,14 +5,8 @@
 
 import { HtmlDocument } from '../../html/document.js';
 import type { HttpResponse } from '../../net/http-client.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import {
-  TRUST_PAGE_MIN_CHARS,
-  describeStatus,
-  hasMeaningfulValue,
-  isCatchAllPage,
-  looksLikeText,
-} from '../support.js';
+import type { CheckDefinition, CheckResult, ScanContext, TrustPageKind } from '../types.js';
+import { describeStatus, hasMeaningfulValue, looksLikeText } from '../support.js';
 import { wasNeverSent } from '../../net/http-client.js';
 
 /** UTF-8 size, since evidence describes these numbers as bytes. */
@@ -387,18 +381,17 @@ function organizationSchema(context: ScanContext): CheckResult {
 }
 
 function trustPages(context: ScanContext): CheckResult {
-  const pages: readonly (readonly [string, HttpResponse])[] = [
+  // A read of a response that the scan never sent marks the check unmeasured.
+  // The verdicts come from these responses and the soft-404 page, so the check
+  // reads all of them.
+  const { notFound } = context;
+  const pages: readonly (readonly [TrustPageKind, HttpResponse])[] = [
     ['about', context.about],
     ['contact', context.contact],
     ['privacy', context.privacy],
   ];
 
-  const good = pages
-    .filter(([, response]) => {
-      if (!response.ok || textLengthOf(response) < TRUST_PAGE_MIN_CHARS) return false;
-      return !isCatchAllPage(context, response);
-    })
-    .map(([name]) => name);
+  const good = pages.filter(([name]) => context.trustPagesVerified[name]).map(([name]) => name);
   const missing = pages.map(([name]) => name).filter((name) => !good.includes(name));
 
   if (good.length === 3) {
@@ -410,9 +403,7 @@ function trustPages(context: ScanContext): CheckResult {
       evidence: `${good.join(', ')} verified: missing: ${missing.join(', ')}`,
     };
   }
-  const fallbackNote = context.notFound.ok
-    ? ' (the site answers unknown paths with a generic page)'
-    : '';
+  const fallbackNote = notFound.ok ? ' (the site answers unknown paths with a generic page)' : '';
   return {
     status: 'fail',
     evidence: `no about/contact/privacy pages with distinct content found${fallbackNote}`,
@@ -474,11 +465,6 @@ function contextBudget(context: ScanContext): CheckResult {
     status: 'partial',
     evidence: `largest measured page ≈ ${size} tokens, past what fits in one model pass`,
   };
-}
-
-/** Rendered text length of an HTML response. */
-function textLengthOf(response: HttpResponse): number {
-  return HtmlDocument.parse(response.body).mainText.length;
 }
 
 export const machineContentChecks: readonly CheckDefinition[] = [

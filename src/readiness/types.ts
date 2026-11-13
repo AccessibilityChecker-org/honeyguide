@@ -311,6 +311,9 @@ export interface OriginProbes {
   jsonRpc: Promise<boolean> | null;
 }
 
+/** The trust pages that the `trust-pages` check looks for. */
+export type TrustPageKind = 'about' | 'contact' | 'privacy';
+
 export interface ScanContext {
   readonly origin: string;
   /** Where the homepage actually landed, which may differ (apex to www). */
@@ -327,6 +330,12 @@ export interface ScanContext {
   readonly about: HttpResponse;
   readonly contact: HttpResponse;
   readonly privacy: HttpResponse;
+  /**
+   * Which trust pages are real pages of the site. The origin scan decides this
+   * against the homepage and the soft-404 page, because `home` is the scanned
+   * page on a page scan.
+   */
+  readonly trustPagesVerified: Readonly<Record<TrustPageKind, boolean>>;
   readonly resources: ResourceMap;
 
   readonly uaProbes: readonly UaProbe[] | null;

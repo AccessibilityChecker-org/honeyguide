@@ -41,7 +41,8 @@ carries its own format version, and any calibration change is listed here.
   then the primary path under the locale prefix of the homepage URL. MDN keeps its about
   page at `/en-US/about`, and the scan reported it as missing. A stub or a copy of the
   homepage does not stop the search, so a thin linked page cannot hide a real `/about`.
-  The scan requests a linked page once when the interior sample also picks it.
+  The scan requests a linked page once when the interior sample also picks it. A page
+  scan no longer credits a copy of the homepage as a trust page.
 
 ## 1.0.0
 

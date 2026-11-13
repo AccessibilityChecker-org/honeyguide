@@ -1280,12 +1280,24 @@ describe('readiness: trust pages that the homepage links to', () => {
   });
 
   it('does not take a copy of the homepage for a trust page on a scan of another page', async () => {
-    // The page scan compares the trust pages with the scanned page, not with
-    // the homepage, so only the lookup can reject this copy.
     const homepage = home('');
     const { fetch } = routedFetch({
       '/': { headers: html, chunks: [homepage] },
       '/about-us': { headers: html, chunks: [homepage] },
+      '/pricing': trustPage('Pricing'),
+    });
+    const options = { fetch, resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://plain.example', options);
+    const report = await scanPage('https://plain.example/pricing', origin, options);
+    const trust = requireCheck(report, 'trust-pages');
+    assert.equal(trust.status, 'fail', trust.evidence);
+  });
+
+  it('does not credit a copy of the homepage at the first trust URL on a scan of another page', async () => {
+    const homepage = home('');
+    const { fetch } = routedFetch({
+      '/': { headers: html, chunks: [homepage] },
+      '/about': { headers: html, chunks: [homepage] },
       '/pricing': trustPage('Pricing'),
     });
     const options = { fetch, resolveDns: stubResolver({}), uaProbes: false };
