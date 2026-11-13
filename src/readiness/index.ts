@@ -27,8 +27,9 @@
 import {
   BudgetExceededError,
   InvalidArgumentError,
+  TargetBlockedError,
   TargetUnreachableError,
-  UrlBlockedError,
+  UrlRefusedError,
   errorMessage,
 } from '../errors.js';
 import { ScanBudget } from '../net/budget.js';
@@ -61,6 +62,7 @@ import { discoveryChecks } from './checks/discovery.js';
 import { machineContentChecks } from './checks/machine-content.js';
 import { protocolChecks } from './checks/protocols.js';
 import { securityChecks } from './checks/security.js';
+import { describeBlock } from './bot-protection.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
 import { probeMcpQuality } from './mcp-probe.js';
@@ -76,6 +78,7 @@ import type {
   EmergingSignal,
   GuidanceEntry,
   Impact,
+  PageAccess,
   ProfileScore,
   PageProbeResult,
   ReadinessCheck,
@@ -504,7 +507,8 @@ export function normaliseSite(site: unknown): string {
  *
  * @throws {InvalidArgumentError}   an option is the wrong type or out of range
  * @throws {TargetUnreachableError} the homepage could not be fetched at all
- * @throws {UrlBlockedError}        the target itself is not a permitted destination
+ * @throws {TargetBlockedError}     the site answered the scanner with a block or a bot challenge
+ * @throws {UrlRefusedError}        the target itself is not a permitted destination
  */
 export async function checkReadiness(
   site: string,
@@ -540,7 +544,7 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
   const origin = normaliseSite(site);
   return withTransport(validated, async (http) => {
     const context = await originPhase(http, origin, validated.resolved);
-    assertReachable(context);
+    assertOriginReachable(context);
     const snapshot = http.budget.snapshot();
     return {
       origin: context.origin,
@@ -552,7 +556,7 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
         bytesRead: snapshot.bytesRead,
         elapsedMs: http.budget.elapsedMs,
       },
-      warnings: [...context.warnings],
+      warnings: [...context.warnings, ...rateLimitWarnings(context.rateLimited)],
       context,
       resolved: validated.resolved,
     };
@@ -671,11 +675,23 @@ async function originPhase(
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
-  if (context.home.status === 0) return context;
+  if (context.home.failure !== null || context.homeAccess.access !== 'ok') return context;
+  const rateLimitedBefore = http.rateLimited;
+  await probeOrigin(http, context, resolved);
+  context.rateLimited += http.rateLimited - rateLimitedBefore;
+  return context;
+}
+
+/** The origin-level requests that checks and the MCP probe make after the fan-out. */
+async function probeOrigin(
+  http: HttpClient,
+  context: OriginContext,
+  resolved: ResolvedReadinessOptions,
+): Promise<void> {
   const homepage = buildPageContext(
     http,
     context,
-    { url: origin, response: context.home },
+    { url: context.origin, response: context.home },
     resolved,
   );
 
@@ -696,7 +712,7 @@ async function originPhase(
     }),
   );
 
-  if (!resolved.probe) return context;
+  if (!resolved.probe) return;
   // The MCP suite is score-neutral except for the single mcp-quality emerging
   // signal, so a scan scores the same with and without --probe.
   try {
@@ -704,7 +720,6 @@ async function originPhase(
   } catch (error) {
     context.warnings.push(`the MCP probe did not complete: ${errorMessage(error)}`);
   }
-  return context;
 }
 
 /** Checks whose check-time requests are origin facts. See `originPhase`. */
@@ -722,10 +737,15 @@ interface PageScan {
 async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessReport> {
   const { originContext, pageUrl, resolved, originRequests } = scan;
   const isHomepage = pageUrl === originContext.origin;
+  // `checkReadiness` runs both phases on this client, so its counter already
+  // holds the origin's 429s. Count only what this page scan adds.
+  const rateLimitedBefore = http.rateLimited;
   const response = isHomepage
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
+  // Before the checks: some of them send requests of their own.
+  assertOriginReachable(originContext);
   assertReachable(context, pageUrl);
 
   const checks = await runChecks(context);
@@ -733,6 +753,9 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
 
   noteExhaustedBudget(context);
   noteRefusedRequests(context);
+  context.warnings.push(
+    ...rateLimitWarnings(originContext.rateLimited + http.rateLimited - rateLimitedBefore),
+  );
   noteDisabledProbes(context);
   assertSomethingMeasured(context, checks);
   assertEnoughMeasured(context, checks);
@@ -751,6 +774,8 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     site: originContext.origin,
     ...(isHomepage ? {} : { page: pageUrl }),
     checkedAt: nowIso(),
+    access: context.pageAccess.access,
+    ...(context.pageAccess.vendor === null ? {} : { blockedBy: context.pageAccess.vendor }),
     score,
     tier,
     label,
@@ -830,6 +855,10 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
     ': a score from what is left would not describe the site.';
   const details = { origin: context.origin, measuredWeight: measured, applicableWeight: total };
 
+  if (context.pageAccess.access !== 'ok') {
+    throw blockedError(context.home.requestedUrl, context.pageAccess, details);
+  }
+
   // The class and the advice have to match what actually went wrong.
   // Throwing `BudgetExceededError` with "raise maxRequests" for an origin that
   // stopped answering sends a caller to enlarge a budget that was never spent,
@@ -860,8 +889,30 @@ function assertReachable(
   context: Pick<OriginContext, 'origin' | 'home'>,
   pageUrl = context.origin,
 ): void {
-  if (context.home.status !== 0) return;
+  if (context.home.failure === null) return;
   assertResponseReachable(context.home, pageUrl);
+}
+
+function assertOriginReachable(context: OriginContext): void {
+  if (context.homeAccess.access !== 'ok') {
+    throw blockedError(context.origin, context.homeAccess, { origin: context.origin });
+  }
+  assertReachable(context);
+}
+
+/** The error for a page that answered the scanner with a block: there is no score to give. */
+function blockedError(
+  target: string,
+  verdict: PageAccess,
+  details: Readonly<Record<string, unknown>>,
+): TargetBlockedError {
+  const access = verdict.access === 'challenged' ? 'challenged' : 'forbidden';
+  return new TargetBlockedError(
+    { access, status: verdict.status, vendor: verdict.vendor },
+    `could not scan ${target}: the site answered the scanner with ${describeBlock(verdict)}. ` +
+      'A score needs a page that the scanner can read.',
+    { details },
+  );
 }
 
 function assertResponseReachable(home: HttpResponse, target: string): void {
@@ -881,16 +932,28 @@ function assertResponseReachable(home: HttpResponse, target: string): void {
     );
   }
 
-  if (failure?.kind === 'blocked') {
+  if (failure?.kind === 'refused') {
     // A refusal is not a broken site, so it must not read like one.
-    throw new UrlBlockedError(failure.reason ?? 'refused', `will not scan ${target}: ${reason}`, {
+    throw new UrlRefusedError(failure.reason ?? 'refused', `will not scan ${target}: ${reason}`, {
       details: { origin: target },
     });
   }
-  const message = `could not reach ${target} (${reason}): check the domain and try again`;
-  throw new TargetUnreachableError(message, {
-    details: { origin: target, kind: failure?.kind ?? 'network' },
+  const kind = failure?.kind ?? 'network';
+  throw new TargetUnreachableError(unreachableMessage(kind, target, reason), {
+    details: { origin: target, kind, access: 'unreachable' },
   });
+}
+
+/** The advice has to match the cause: "check the domain" is right only when no answer came at all. */
+function unreachableMessage(kind: string, target: string, reason: string): string {
+  // The site answered.
+  if (kind === 'rate-limited') return `could not scan ${target}: ${reason}. Scan again later.`;
+  // The name resolved and the request went out. A site that drops automated
+  // requests looks exactly like this.
+  if (kind === 'timeout') {
+    return `could not scan ${target}: the site does not answer automated requests (${reason})`;
+  }
+  return `could not reach ${target} (${reason}): check the domain and try again`;
 }
 
 const VALID_STATUSES: ReadonlySet<string> = new Set(['pass', 'partial', 'fail', 'na']);
@@ -955,7 +1018,10 @@ async function runOneCheck(
   }
 
   if (context.access.touched() || context.budget.refusals > refusalsBefore) {
-    const reason = context.budget.exhaustionReason ?? 'a request this check needed was not sent';
+    const reason =
+      context.budget.exhaustionReason ??
+      context.access.reason() ??
+      'a request this check needed was not sent';
     return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
   }
   return buildCheck(definition, result, false);
@@ -1113,6 +1179,18 @@ function noteRefusedRequests(context: ScanContext): void {
     `${context.budget.refusals} request(s) were not sent (an unreachable origin, ` +
       'or a destination the URL policy refused): the checks that needed them are unmeasured',
   );
+}
+
+/**
+ * A site that answered HTTP 429 left checks unmeasured, and the report has to
+ * say why. Without this the reader sees `na` and no cause.
+ */
+function rateLimitWarnings(count: number): string[] {
+  if (count === 0) return [];
+  return [
+    `${count} request(s) were rate limited (HTTP 429) and got no answer within the retry ` +
+      'policy: the checks that needed them are unmeasured',
+  ];
 }
 
 function creditFor(check: ReadinessCheck): number {

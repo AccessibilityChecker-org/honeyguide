@@ -16,6 +16,8 @@
  *     total requests) and on the caller's abort signal
  *   - retries happen only for genuinely transient failures, with capped
  *     jittered backoff and a retry budget
+ *   - an HTTP 429 is retried once, after the server's `Retry-After` time when
+ *     that time is short and inside the scan deadline
  *   - a per-origin circuit breaker stops the scan from hammering a host that is
  *     already failing
  *
@@ -26,7 +28,7 @@
 import { errorMessage, isHoneyguideError } from '../errors.js';
 import type { ScanBudget } from './budget.js';
 import type { UrlPolicy } from './url-policy.js';
-import { UrlBlockedError } from '../errors.js';
+import { UrlRefusedError } from '../errors.js';
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -36,7 +38,13 @@ class ResponseHeaders {
 
   constructor(source: Iterable<readonly [string, string]> = []) {
     const map = new Map<string, string>();
-    for (const [name, value] of source) map.set(name.toLowerCase(), value);
+    for (const [name, value] of source) {
+      const key = name.toLowerCase();
+      // `Headers` gives each `Set-Cookie` as its own entry. One per line, so
+      // that a later cookie does not replace the cookies before it.
+      const earlier = key === 'set-cookie' ? map.get(key) : undefined;
+      map.set(key, earlier === undefined ? value : `${earlier}\n${value}`);
+    }
     this.entries = map;
   }
 
@@ -69,37 +77,49 @@ class ResponseHeaders {
   }
 }
 
-export type FailureKind = 'blocked' | 'network' | 'timeout' | 'budget' | 'aborted' | 'circuit-open';
+export type FailureKind =
+  | 'refused'
+  | 'network'
+  | 'timeout'
+  | 'budget'
+  | 'aborted'
+  | 'circuit-open'
+  | 'rate-limited';
 
 /**
- * The failure kinds that mean NOTHING WAS SENT, so the response says nothing
- * about the site.
+ * The failure kinds whose response says nothing about the site: nothing was
+ * sent, or the site declined to answer this scan.
  *
- * Every consumer reads it through `wasNeverSent`. A kind added to the union
- * above and not to this record is a compile error. A missing kind would grade
- * each refused resource as a measured absence instead of as unmeasured.
+ * A record over every kind, so a kind added to the union and not decided here
+ * is a compile error. A missed `circuit-open` once graded every resource after
+ * the breaker opened as a measured absence.
  *
- * `network` and `timeout` are deliberately NOT here: the request was made and
- * the target really did fail to answer, which is a fact about the target.
+ * `network` and `timeout` count as evidence: the request was made and the
+ * target really did fail to answer, which is a fact about the target.
+ *
+ * `rate-limited` IS here although the request was sent. A 429 says the site
+ * refused this client at this moment. It says nothing about the resource, so
+ * a 429 on `/llms.txt` is not evidence that the site has no llms.txt.
  */
-const UNSENT_FAILURE_KINDS = {
+const NO_EVIDENCE_FAILURE_KINDS = {
   budget: true,
   aborted: true,
   'circuit-open': true,
-  blocked: true,
+  refused: true,
+  'rate-limited': true,
   network: false,
   timeout: false,
 } as const satisfies Record<FailureKind, boolean>;
 
-/** Did this response come back without anything being sent to the target? */
-export function wasNeverSent(failure: RequestFailure | null): boolean {
-  return failure !== null && UNSENT_FAILURE_KINDS[failure.kind];
+/** Does this response carry no evidence about the site, so a check must not grade it? */
+export function carriesNoEvidence(failure: RequestFailure | null): boolean {
+  return failure !== null && NO_EVIDENCE_FAILURE_KINDS[failure.kind];
 }
 
 export interface RequestFailure {
   readonly kind: FailureKind;
   readonly message: string;
-  /** Present for `blocked`: the URL policy's stable reason slug. */
+  /** Present for `refused`: the URL policy's stable reason slug. */
   readonly reason?: string;
 }
 
@@ -108,7 +128,7 @@ export interface HttpResponse {
   readonly requestedUrl: string;
   /** The URL that actually answered, after redirects. */
   readonly url: string;
-  /** HTTP status, or 0 when no HTTP response was received. */
+  /** HTTP status, or 0 when no HTTP response was received. A `rate-limited` failure keeps its 429. */
   readonly status: number;
   readonly ok: boolean;
   readonly headers: ResponseHeaders;
@@ -156,14 +176,25 @@ export interface HttpClientOptions {
   readonly circuitBreakerThreshold?: number;
   /** Injectable for deterministic backoff in tests. */
   readonly random?: () => number;
-  /** Injectable sleep, so retry timing can be tested without waiting. */
-  readonly sleep?: (ms: number) => Promise<void>;
+  /**
+   * Injectable sleep, so retry timing can be tested without waiting. It must
+   * resolve early when `signal` aborts, so a cancelled scan stops waiting.
+   */
+  readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Injectable clock for `Retry-After` dates. Pass the budget's clock in tests. */
+  readonly now?: () => number;
 }
 
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 const RETRY_BASE_DELAY_MS = 200;
 const RETRY_MAX_DELAY_MS = 2_000;
+const TOO_MANY_REQUESTS = 429;
+/**
+ * The longest `Retry-After` wait a scan accepts. A longer wait gets no retry:
+ * one rate-limited resource must not hold a scan of some forty requests.
+ */
+const RETRY_AFTER_MAX_MS = 5_000;
 
 export class HttpClient {
   private readonly options: Required<Omit<HttpClientOptions, 'fetchImpl' | 'policy' | 'budget'>> &
@@ -171,6 +202,7 @@ export class HttpClient {
   private readonly gate: ConcurrencyGate;
   private readonly breaker = new Map<string, number>();
   private readonly abandonedOrigins = new Set<string>();
+  private rateLimitedCount = 0;
 
   constructor(options: HttpClientOptions) {
     this.options = {
@@ -183,12 +215,18 @@ export class HttpClient {
       circuitBreakerThreshold: options.circuitBreakerThreshold ?? 5,
       random: options.random ?? Math.random,
       sleep: options.sleep ?? defaultSleep,
+      now: options.now ?? Date.now,
     };
     this.gate = new ConcurrencyGate(this.options.maxConcurrent);
   }
 
   get budget(): ScanBudget {
     return this.options.budget;
+  }
+
+  /** How many requests ended as HTTP 429 after the retry policy gave up. */
+  get rateLimited(): number {
+    return this.rateLimitedCount;
   }
 
   async get(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
@@ -212,7 +250,7 @@ export class HttpClient {
     });
   }
 
-  /** Run a request through the gate, the budget, the breaker and the retry policy. */
+  /** Run a request through the budget and the retry policy; each attempt passes the gate. */
   async request(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
     if (this.options.budget.aborted) {
       this.options.budget.noteRefusal();
@@ -223,30 +261,127 @@ export class HttpClient {
       const reason = this.options.budget.exhaustionReason ?? 'the scan budget was spent';
       return failed(url, { kind: 'budget', message: `not requested: ${reason}` });
     }
-    return this.gate.run(async () => this.attemptWithRetries(url, options));
+    return this.attemptWithRetries(url, options);
   }
 
   private async attemptWithRetries(url: string, options: RequestOptions): Promise<HttpResponse> {
-    const maxAttempts = options.noRetry === true ? 1 : this.options.maxRetries + 1;
-    let last: HttpResponse | null = null;
-    let attempts = 0;
+    const retries = options.noRetry === true ? 0 : this.options.maxRetries;
+    // Each attempt takes a concurrency slot and gives it back before the wait.
+    // A retry that sleeps for `Retry-After` must not hold a slot the rest of
+    // the fan-out needs.
+    const send = async (): Promise<HttpResponse> =>
+      this.gate.run(async () => this.attemptOnce(url, options));
+    let last = await send();
+    let rateLimitRetried = false;
 
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      if (attempt > 0) {
-        if (this.options.budget.exhausted) break;
-        await this.options.sleep(this.backoffDelay(attempt));
+    for (let attempt = 1; ; attempt += 1) {
+      const plan = this.retryPlan(last, { attempt, retries, rateLimitRetried });
+      if (!plan.retry) {
+        return this.settleRateLimit(this.withAttemptCount(last, attempt), plan.reason);
       }
-      last = await this.attemptOnce(url, options);
-      attempts += 1;
-      if (!this.isRetryable(last)) return last;
+      rateLimitRetried ||= last.status === TOO_MANY_REQUESTS;
+      const stopped = await this.waitBeforeRetry(
+        url,
+        this.withAttemptCount(last, attempt),
+        plan.delayMs,
+      );
+      if (stopped !== null) return stopped;
+      last = await send();
     }
-    if (last !== null && last.failure !== null && attempts > 1) {
-      // "request exceeded 3000ms" after two attempts reads as a 3-second wait
-      // to a person who waited more than 6 seconds.
-      const message = `${last.failure.message}; ${attempts} attempts`;
-      return { ...last, failure: { ...last.failure, message } };
+  }
+
+  /**
+   * Whether to send this request again, and after how long.
+   *
+   * A 429 gets one retry at most. The wait is the server's `Retry-After` when
+   * it sends one, else the normal backoff. A wait longer than
+   * `RETRY_AFTER_MAX_MS`, or longer than the scan has left, gets no retry: the
+   * scan deadline stays in control of the total time.
+   */
+  private retryPlan(
+    response: HttpResponse,
+    progress: { attempt: number; retries: number; rateLimitRetried: boolean },
+  ): { retry: true; delayMs: number } | { retry: false; reason: string } {
+    const { attempt, retries, rateLimitRetried } = progress;
+    if (response.status !== TOO_MANY_REQUESTS) {
+      return attempt <= retries && this.isRetryable(response)
+        ? { retry: true, delayMs: this.backoffDelay(attempt) }
+        : { retry: false, reason: '' };
     }
-    return last ?? failed(url, { kind: 'budget', message: 'no attempt was made' });
+    if (rateLimitRetried) {
+      return { retry: false, reason: 'it answered HTTP 429 again after one retry' };
+    }
+    if (attempt > retries) {
+      const reason =
+        retries === 0 ? 'retries are off for this request' : 'this request used all its retries';
+      return { retry: false, reason };
+    }
+    const asked = retryAfterMs(response.headers.get('retry-after'), this.options.now());
+    const delayMs = asked ?? this.backoffDelay(attempt);
+    if (delayMs > RETRY_AFTER_MAX_MS) {
+      return {
+        retry: false,
+        reason: `its Retry-After of ${delayMs}ms is longer than the ${RETRY_AFTER_MAX_MS}ms the scan waits`,
+      };
+    }
+    if (delayMs >= this.options.budget.remainingMs) {
+      return {
+        retry: false,
+        reason: `a retry wait of ${delayMs}ms is longer than the scan has left`,
+      };
+    }
+    return { retry: true, delayMs };
+  }
+
+  /**
+   * Wait before a retry. The caller's abort and the scan deadline both cut the
+   * wait short.
+   *
+   * @returns null when the retry can go ahead, else the response to give back.
+   */
+  private async waitBeforeRetry(
+    url: string,
+    last: HttpResponse,
+    delayMs: number,
+  ): Promise<HttpResponse | null> {
+    const budget = this.options.budget;
+    if (budget.exhausted) {
+      const spent = budget.exhaustionReason ?? 'the scan budget was spent';
+      return this.settleRateLimit(last, `no retry: ${spent}`);
+    }
+    if (delayMs > 0) {
+      using request = budget.signalForRequest(delayMs);
+      await this.options.sleep(delayMs, request.signal);
+    }
+    if (!budget.aborted) return null;
+    budget.noteRefusal();
+    return failed(url, { kind: 'aborted', message: 'the scan was cancelled' });
+  }
+
+  /**
+   * Turn a final 429 into a `rate-limited` failure, so no check grades it.
+   *
+   * The status and headers stay, because they are what the site answered.
+   */
+  private settleRateLimit(response: HttpResponse, reason: string): HttpResponse {
+    if (response.status !== TOO_MANY_REQUESTS) return response;
+    this.rateLimitedCount += 1;
+    return {
+      ...response,
+      ok: false,
+      failure: { kind: 'rate-limited', message: `rate limited (HTTP 429): ${reason}` },
+    };
+  }
+
+  /**
+   * "request exceeded 3000ms" after two attempts reads as a 3-second wait to a
+   * person who waited more than 6 seconds, so a failure that used a retry
+   * says how many attempts it took.
+   */
+  private withAttemptCount(response: HttpResponse, attempts: number): HttpResponse {
+    if (response.failure === null || attempts < 2 || !this.isRetryable(response)) return response;
+    const message = `${response.failure.message}; ${attempts} attempts`;
+    return { ...response, failure: { ...response.failure, message } };
   }
 
   private isRetryable(response: HttpResponse): boolean {
@@ -299,7 +434,7 @@ export class HttpClient {
       this.options.budget.noteRefusal();
       return done(
         failed(hop.url, {
-          kind: 'blocked',
+          kind: 'refused',
           reason: 'outside-request-origin',
           message:
             `refusing to follow this request to ${originOf(hop.url) ?? hop.url}: ` +
@@ -320,13 +455,13 @@ export class HttpClient {
     } catch (error) {
       return done(failed(hop.url, classifyThrow(error)));
     }
-    if (allowed instanceof UrlBlockedError) {
+    if (allowed instanceof UrlRefusedError) {
       // The scanner declined the destination. Nothing was sent, so a check
       // reading this must report `na` rather than the target's absence.
       this.options.budget.noteRefusal();
       return done(
         failed(hop.url, {
-          kind: 'blocked',
+          kind: 'refused',
           message: allowed.message,
           reason: allowed.reason,
         }),
@@ -656,6 +791,8 @@ async function readBodyCapped(
   } catch (error) {
     // Stop the transfer rather than leaving it open behind us.
     await reader.cancel().catch(() => undefined);
+    // A body that stops before its end is not the resource: the caller gets the
+    // error, never the part that arrived.
     throw error;
   } finally {
     reader.releaseLock();
@@ -724,8 +861,38 @@ function byteLengthOf(text: string): number {
  * timer lets Node drain the loop while a retry is still waiting, and the scan
  * never finishes.
  */
-async function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** `Retry-After` is either whole seconds or an HTTP date (RFC 9110 section 10.2.3). */
+const RETRY_AFTER_SECONDS = /^\d+$/;
+
+/**
+ * The wait a `Retry-After` header asks for, in milliseconds, or null when the
+ * header is absent or unreadable. A date in the past asks for no wait.
+ */
+function retryAfterMs(header: string | undefined, nowMs: number): number | null {
+  const value = header?.trim();
+  if (value === undefined || value === '') return null;
+  if (RETRY_AFTER_SECONDS.test(value)) return Number(value) * 1_000;
+  const date = Date.parse(value);
+  if (Number.isNaN(date)) return null;
+  return Math.max(0, date - nowMs);
 }
 
 /**

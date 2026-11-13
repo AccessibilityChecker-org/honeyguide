@@ -22,7 +22,7 @@ import {
   scopesFromDiscovery,
   storefrontMcp,
 } from '../support.js';
-import { wasNeverSent } from '../../net/http-client.js';
+import { carriesNoEvidence } from '../../net/http-client.js';
 import { REQUIRED_FIELDS } from '../required-fields.js';
 
 const OPERATION_ID_TARGET = 90;
@@ -159,7 +159,7 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
     },
   );
   const response = await probes.apiError;
-  if (wasNeverSent(response.failure)) context.access.note();
+  if (carriesNoEvidence(response.failure)) context.access.note(response.failure?.message);
 
   if (response.status === 0) {
     const reason = response.failure?.message ?? 'network error';
@@ -226,16 +226,15 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
  */
 async function answersJsonRpc(context: ScanContext): Promise<boolean> {
   const probes = context.originProbes;
-  probes.jsonRpc ??= postsJsonRpc(context);
-  return probes.jsonRpc;
-}
-
-async function postsJsonRpc(context: ScanContext): Promise<boolean> {
-  const response = await context.http.postJson(
+  probes.jsonRpc ??= context.http.postJson(
     `${context.origin}/api/mcp`,
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     { maxBytes: 256 * 1024, noRetry: true },
   );
+  // The memo keeps the response, not the verdict, so each page scan records a
+  // rate-limited or refused probe on its own recorder.
+  const response = await probes.jsonRpc;
+  if (carriesNoEvidence(response.failure)) context.access.note(response.failure?.message);
   return response.ok && response.headers.text('content-type').includes('json');
 }
 

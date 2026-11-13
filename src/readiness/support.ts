@@ -162,34 +162,6 @@ export function looksLikeText(response: HttpResponse): boolean {
   return !(isMarkup && (declared.includes('html') || declared.includes('xml')));
 }
 
-const CHALLENGE_SIGNATURES = [
-  /cf-browser-verification/i,
-  /_cf_chl_opt/i,
-  /Just a moment\.\.\./i,
-  /Checking your browser/i,
-  /px-captcha/i,
-  // The gap holds a hostname. `.*` here was catastrophic: behind a prefix as
-  // cheap to repeat as "Access denied | ", the engine rescanned the rest of the
-  // line from every match position, so a crafted 1 MiB body took 37 seconds of
-  // blocked event loop — long enough that no deadline or abort signal could fire.
-  /Access denied \| [^|<>\n]{0,255} used Cloudflare/i,
-];
-
-/**
- * How much of a body is worth searching for a challenge signature.
- *
- * An interstitial is a few kilobytes and says so at the top; a body is capped
- * at `maxResponseBytes`, two megabytes by default. Scanning the rest buys
- * nothing and hands an attacker the difference.
- */
-const CHALLENGE_SCAN_CHARS = 64 * 1024;
-
-/** A bot-challenge interstitial served instead of the real page. */
-export function isChallengePage(html: string): boolean {
-  const head = html.length > CHALLENGE_SCAN_CHARS ? html.slice(0, CHALLENGE_SCAN_CHARS) : html;
-  return CHALLENGE_SIGNATURES.some((signature) => signature.test(head));
-}
-
 /**
  * How a response's outcome should be written in evidence.
  *

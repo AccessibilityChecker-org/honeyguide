@@ -11,13 +11,18 @@ import {
   CORE_POINTS,
   PROBE_USER_AGENTS,
   checkReadiness,
+  scanOrigin,
+  scanPage,
 } from '../../src/readiness/index.js';
-import { hasApiSurface, isChallengePage, parseRobots } from '../../src/readiness/support.js';
+import { isChallengePage } from '../../src/readiness/bot-protection.js';
+import { hasApiSurface, parseRobots } from '../../src/readiness/support.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
+import type { StubResponseSpec } from '../support/net.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
+import type { Routes } from '../support/readiness.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
 
 const PROBE_NAMES = new RegExp(PROBE_USER_AGENTS.map(([name]) => name).join('|'), 'i');
@@ -796,6 +801,12 @@ describe('readiness: challenge-page detection', () => {
       'the real interstitial must still be detected',
     );
   });
+
+  it('searches only the start of a body for a challenge signature', () => {
+    const late = `${'<p>real page text</p>'.repeat(4_000)}<script>_cf_chl_opt = {}</script>`;
+    assert.equal(isChallengePage(late), false);
+    assert.equal(isChallengePage('<script>_cf_chl_opt = {}</script>'), true);
+  });
 });
 
 describe('readiness: interior page sampling', () => {
@@ -1158,5 +1169,140 @@ describe('readiness: trust pages that are nothing but navigation', () => {
     const report = await scanRoutes('https://chrome.example', routes, { uaProbes: false });
     const trust = report.checks.find((check) => check.id === 'trust-pages');
     assert.notEqual(trust?.status, 'pass', trust?.evidence);
+  });
+});
+
+describe('readiness: a site that answers HTTP 429', () => {
+  const llms = GOOD_ROUTES['/llms.txt'] as StubResponseSpec;
+
+  it('marks llms.txt unmeasured, with a rate-limit warning, when the retry also gets 429', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/llms.txt': { status: 429, headers: { 'retry-after': '0' } } },
+      { uaProbes: false },
+    );
+    const checks = checksById(report);
+    assert.equal(checks['llms-txt']?.status, 'na', checks['llms-txt']?.evidence);
+    assert.equal(checks['llms-txt']?.unmeasured, true);
+    assert.match(checks['llms-txt']?.evidence ?? '', /rate limited/);
+    assert.ok(
+      report.warnings.some((warning) => warning.includes('rate limited')),
+      report.warnings.join('\n'),
+    );
+  });
+
+  it('gives the real llms.txt result after a short Retry-After', async () => {
+    let calls = 0;
+    const report = await scanRoutes(
+      'https://busy.example',
+      {
+        ...GOOD_ROUTES,
+        '/llms.txt': () => {
+          calls += 1;
+          return calls === 1 ? { status: 429, headers: { 'retry-after': '1' } } : llms;
+        },
+      },
+      { uaProbes: false },
+    );
+    const checks = checksById(report);
+    assert.equal(calls, 2);
+    assert.equal(checks['llms-txt']?.status, 'pass', checks['llms-txt']?.evidence);
+    assert.equal(checks['llms-txt']?.unmeasured, undefined);
+    assert.ok(!report.warnings.some((warning) => warning.includes('rate limited')));
+  });
+
+  it('refuses a scan whose homepage stays rate limited', async () => {
+    await assert.rejects(
+      scanRoutes(
+        'https://busy.example',
+        { ...GOOD_ROUTES, '/': { status: 429, headers: { 'retry-after': '0' } } },
+        { uaProbes: false },
+      ),
+      (error: Error) =>
+        error.name === 'TargetUnreachableError' && error.message.includes('rate limited'),
+    );
+  });
+});
+
+describe('readiness: HTTP 429 across the split API and the probes', () => {
+  const busy = { status: 429, headers: { 'retry-after': '0' } } as const;
+
+  /** A fetch that answers HTTP 429 to the AI user agents and serves the routes to all else. */
+  function throttleAiAgents(routes: Routes): typeof fetch {
+    const { fetch: routed } = routedFetch(routes);
+    return (async (url: string, init: RequestInit) => {
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      if (PROBE_NAMES.test(headers['user-agent'] ?? '')) {
+        return new Response('Too many', { status: 429, headers: { 'retry-after': '0' } });
+      }
+      return routed(url, init);
+    }) as unknown as typeof fetch;
+  }
+
+  const isRateLimitWarning = (warning: string): boolean => warning.includes('rate limited');
+
+  it('keeps the rate-limit warning when scanOrigin and scanPage use separate clients', async () => {
+    const routes = { ...GOOD_ROUTES, '/llms.txt': busy };
+    const options = { resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://busy.example', {
+      ...options,
+      fetch: routedFetch(routes).fetch,
+    });
+    const report = await scanPage('https://busy.example/', origin, {
+      ...options,
+      fetch: routedFetch(routes).fetch,
+    });
+    assert.equal(origin.warnings.filter(isRateLimitWarning).length, 1, origin.warnings.join('\n'));
+    assert.equal(report.warnings.filter(isRateLimitWarning).length, 1, report.warnings.join('\n'));
+    assert.equal(checksById(report)['llms-txt']?.unmeasured, true);
+  });
+
+  it('gives one rate-limit warning when checkReadiness runs both phases on one client', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/llms.txt': busy },
+      { uaProbes: false },
+    );
+    const warnings = report.warnings.filter(isRateLimitWarning);
+    assert.equal(warnings.length, 1, report.warnings.join('\n'));
+    assert.match(warnings[0] ?? '', /^1 request/);
+  });
+
+  it('grades a 429 that only the AI user agents get as a block', async () => {
+    const report = await scanWithFetch(
+      'https://waf.example',
+      throttleAiAgents({
+        '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
+        '/robots.txt': { chunks: ['User-agent: *\nAllow: /\n'] },
+      }),
+    );
+    const check = checksById(report)['agent-ua-reachability'];
+    assert.equal(check?.status, 'fail', check?.evidence);
+    assert.equal(check?.unmeasured, undefined);
+    assert.match(check?.evidence ?? '', /Claude-User \(HTTP 429\)/);
+    assert.ok(!report.warnings.some(isRateLimitWarning), report.warnings.join('\n'));
+  });
+
+  it('keeps agent-ua-reachability unmeasured when other requests are rate limited too', async () => {
+    const report = await scanWithFetch(
+      'https://busy.example',
+      throttleAiAgents({ ...GOOD_ROUTES, '/llms.txt': busy }),
+    );
+    const check = checksById(report)['agent-ua-reachability'];
+    assert.equal(check?.status, 'na', check?.evidence);
+    assert.equal(check?.unmeasured, true);
+  });
+
+  it('marks mcp-discovery unmeasured when the JSON-RPC probe gets 429', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/.well-known/mcp.json': { status: 404 }, '/api/mcp': busy },
+      { uaProbes: false, probe: true },
+    );
+    const check = checksById(report)['mcp-discovery'];
+    assert.equal(check?.status, 'na', check?.evidence);
+    assert.equal(check?.unmeasured, true);
+    assert.match(check?.evidence ?? '', /rate limited/);
+    assert.match(report.mcp?.evidence ?? '', /not measured: .*rate limited/, report.mcp?.evidence);
   });
 });

@@ -17,11 +17,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
+import { isChallengePage } from '../../src/readiness/bot-protection.js';
 import { checkReadiness } from '../../src/readiness/index.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import {
   hasApiSurface,
-  isChallengePage,
   looksLikeText,
   parseRobots,
 } from '../../src/readiness/support.js';

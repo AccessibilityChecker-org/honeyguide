@@ -32,6 +32,8 @@ function harness(
     circuitBreakerThreshold?: number;
     now?: () => number;
     signal?: AbortSignal;
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+    maxConcurrent?: number;
   } = {},
 ): Harness {
   const budget = new ScanBudget({
@@ -51,10 +53,29 @@ function harness(
     maxRetries: overrides.maxRetries ?? 1,
     circuitBreakerThreshold: overrides.circuitBreakerThreshold ?? 5,
     random: () => 0,
-    sleep: async () => undefined,
+    sleep: overrides.sleep ?? (async () => undefined),
+    ...(overrides.maxConcurrent === undefined ? {} : { maxConcurrent: overrides.maxConcurrent }),
+    ...(overrides.now === undefined ? {} : { now: overrides.now }),
   });
   return { client, budget, requests: stub.requests };
 }
+
+describe('HTTP client: response headers', () => {
+  it('keeps each Set-Cookie of a response', async () => {
+    const headers = new Headers({ 'x-other': 'kept' });
+    headers.append('set-cookie', 'first=1; Path=/');
+    headers.append('set-cookie', 'second=2; Path=/');
+    const client = new HttpClient({
+      fetchImpl: async () => new Response('ok', { headers }),
+      policy: new UrlPolicy({ resolve: stubResolver({}) }),
+      budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 5 }),
+      userAgent: 'honeyguide-test',
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.headers.text('set-cookie'), 'first=1; Path=/\nsecond=2; Path=/');
+    assert.equal(response.headers.text('x-other'), 'kept');
+  });
+});
 
 describe('HTTP client: redirects are revalidated', () => {
   it('refuses a redirect from a public origin into a private address', async () => {
@@ -65,7 +86,7 @@ describe('HTTP client: redirects are revalidated', () => {
     );
     const response = await client.get('https://example.com/');
     assert.equal(response.status, 0);
-    assert.equal(response.failure?.kind, 'blocked');
+    assert.equal(response.failure?.kind, 'refused');
     assert.equal(response.failure?.reason, 'non-public-address');
     assert.equal(response.body, '');
   });
@@ -83,8 +104,26 @@ describe('HTTP client: redirects are revalidated', () => {
         : { status: 302, headers: { location: next } };
     });
     const response = await client.get('https://example.com/');
-    assert.equal(response.failure?.kind, 'blocked');
+    assert.equal(response.failure?.kind, 'refused');
     assert.equal(response.redirectChain.length, 3);
+  });
+
+  it('refuses a redirect out of the origins that the request allows', async () => {
+    const { client, requests } = harness((url) =>
+      url === 'https://example.com/mcp'
+        ? { status: 307, headers: { location: 'https://elsewhere.example/mcp' } }
+        : { status: 200, chunks: ['a different server'] },
+    );
+    const response = await client.get('https://example.com/mcp', {
+      allowedOrigins: ['https://example.com'],
+    });
+    assert.equal(response.failure?.kind, 'refused');
+    assert.equal(response.failure?.reason, 'outside-request-origin');
+    assert.equal(response.body, '');
+    assert.deepEqual(
+      requests.map((request) => request.url),
+      ['https://example.com/mcp'],
+    );
   });
 
   it('never delegates redirect following to the fetch implementation', async () => {
@@ -400,5 +439,186 @@ describe('HTTP client: deadlines, retries and breakers', () => {
     const response = await client.get('https://example.com/');
     assert.equal(response.failure?.kind, 'aborted');
     assert.equal(requests.length, 0);
+  });
+});
+
+describe('HTTP client: HTTP 429 rate limiting', () => {
+  function counting(route: (call: number) => StubResponseSpec): {
+    route: () => StubResponseSpec;
+    calls: () => number;
+  } {
+    let calls = 0;
+    return {
+      route: () => {
+        calls += 1;
+        return route(calls);
+      },
+      calls: () => calls,
+    };
+  }
+
+  it('retries a 429 once after its Retry-After time and returns the real answer', async () => {
+    const waits: number[] = [];
+    const server = counting((call) =>
+      call === 1
+        ? { status: 429, headers: { 'retry-after': '2' } }
+        : { status: 200, chunks: ['# llms.txt'] },
+    );
+    const { client } = harness(server.route, {
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/llms.txt');
+    assert.equal(response.status, 200);
+    assert.equal(response.body, '# llms.txt');
+    assert.equal(response.failure, null);
+    assert.equal(server.calls(), 2);
+    assert.deepEqual(waits, [2_000]);
+  });
+
+  it('reads a Retry-After HTTP date', async () => {
+    const clock = new FakeClock();
+    const waits: number[] = [];
+    const retryAt = new Date(clock.now() + 3_000).toUTCString();
+    const server = counting((call) =>
+      call === 1
+        ? { status: 429, headers: { 'retry-after': retryAt } }
+        : { status: 200, chunks: ['ok'] },
+    );
+    const { client } = harness(server.route, {
+      now: clock.now,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 200);
+    assert.equal(waits.length, 1);
+    assert.ok(waits[0] !== undefined && waits[0] > 2_000 && waits[0] <= 3_000, String(waits[0]));
+  });
+
+  it('marks a second 429 as a rate-limited failure and keeps the status', async () => {
+    const server = counting(() => ({ status: 429, chunks: ['slow down'] }));
+    const { client } = harness(server.route);
+    const response = await client.get('https://example.com/llms.txt');
+    assert.equal(response.status, 429);
+    assert.equal(response.ok, false);
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 2, 'one attempt plus one retry');
+    assert.equal(client.rateLimited, 1);
+  });
+
+  it('retries a 429 only once, even when more retries are allowed', async () => {
+    const server = counting(() => ({ status: 429 }));
+    const { client } = harness(server.route, { maxRetries: 3 });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 2);
+  });
+
+  it('does not wait for a Retry-After longer than the cap', async () => {
+    const waits: number[] = [];
+    const server = counting(() => ({ status: 429, headers: { 'retry-after': '3600' } }));
+    const { client } = harness(server.route, {
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 1, 'no retry when the wait is too long');
+    assert.deepEqual(waits, []);
+  });
+
+  it('does not wait for a Retry-After past the scan deadline', async () => {
+    const clock = new FakeClock();
+    const waits: number[] = [];
+    const server = counting(() => {
+      clock.advance(9_000);
+      return { status: 429, headers: { 'retry-after': '2' } };
+    });
+    const { client } = harness(server.route, {
+      deadlineMs: 10_000,
+      now: clock.now,
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 1);
+    assert.deepEqual(waits, []);
+  });
+
+  it('retries a 429 without Retry-After after the normal backoff', async () => {
+    const waits: number[] = [];
+    const server = counting((call) =>
+      call === 1 ? { status: 429 } : { status: 200, chunks: ['ok'] },
+    );
+    const { client } = harness(server.route, {
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 200);
+    assert.equal(server.calls(), 2);
+    // The first backoff window is 200 ms; `random: () => 0` takes its lower half.
+    assert.deepEqual(waits, [100]);
+  });
+
+  it('does not retry a 429 for a request that asks for no retry', async () => {
+    const server = counting(() => ({ status: 429 }));
+    const { client } = harness(server.route);
+    const response = await client.get('https://example.com/', { noRetry: true });
+    assert.equal(response.failure?.kind, 'rate-limited');
+    assert.equal(server.calls(), 1);
+  });
+
+  it('stops the Retry-After wait when the caller aborts', async () => {
+    const controller = new AbortController();
+    const server = counting(() => ({ status: 429, headers: { 'retry-after': '2' } }));
+    const { client } = harness(server.route, {
+      signal: controller.signal,
+      sleep: async (_ms, signal) => {
+        controller.abort();
+        assert.equal(signal?.aborted, true, 'the wait receives the scan signal');
+      },
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(server.calls(), 1, 'nothing is sent after the abort');
+    assert.equal(response.failure?.kind, 'aborted');
+  });
+
+  it('frees its concurrency slot while it waits for Retry-After', async () => {
+    const sent: string[] = [];
+    let busyCalls = 0;
+    let sentDuringWait = false;
+    const { client } = harness(
+      (url) => {
+        const path = new URL(url).pathname;
+        sent.push(path);
+        if (path !== '/busy') return { status: 200, chunks: ['ok'] };
+        busyCalls += 1;
+        return busyCalls === 1
+          ? { status: 429, headers: { 'retry-after': '1' } }
+          : { status: 200, chunks: ['ok'] };
+      },
+      {
+        maxConcurrent: 1,
+        sleep: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          sentDuringWait = sent.includes('/other');
+        },
+      },
+    );
+    const [busy, other] = await Promise.all([
+      client.get('https://example.com/busy'),
+      client.get('https://example.com/other'),
+    ]);
+    assert.equal(busy.status, 200);
+    assert.equal(other.status, 200);
+    assert.equal(sentDuringWait, true, 'the other request waited behind a sleeping retry');
   });
 });

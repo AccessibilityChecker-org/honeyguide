@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { JSDOM, VirtualConsole } from 'jsdom';
 
-import { meta, scan } from '../src/index.js';
+import { meta, scanDom } from '../src/index.js';
 import { add } from './validate-support.js';
 import type { Counts } from './validate-support.js';
 
@@ -95,7 +95,7 @@ const fetchHtml = async (url: string): Promise<FetchResult> => {
 const honeyguideOn = (html: string): Counts => {
   const dom = new JSDOM(html, { virtualConsole: silent });
   try {
-    const results = scan(dom.window.document);
+    const results = scanDom(dom.window.document);
     const byRule: Counts = {};
     for (const finding of [...results.violations, ...results.incomplete]) {
       add(byRule, finding.id, finding.nodes.length);

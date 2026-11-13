@@ -10,16 +10,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { UrlBlockedError, UnsupportedEnvironmentError } from '../../src/errors.js';
+import { UrlRefusedError, UnsupportedEnvironmentError } from '../../src/errors.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import { classifyAddressText, parseIpv6 } from '../../src/net/ip.js';
 import { stubResolver } from '../support/net.js';
 
 const publicResolver = stubResolver({ 'example.com': ['93.184.216.34'] });
 
-async function blockedReason(policy: UrlPolicy, url: string): Promise<string> {
+async function refusalReason(policy: UrlPolicy, url: string): Promise<string> {
   const result = await policy.check(url);
-  assert.ok(result instanceof UrlBlockedError, `expected ${url} to be blocked, it was allowed`);
+  assert.ok(result instanceof UrlRefusedError, `expected ${url} to be refused, it was allowed`);
   return result.reason;
 }
 
@@ -56,7 +56,7 @@ describe('URL policy: address classification', () => {
   for (const [name, url] of cases) {
     it(`refuses ${name}`, async () => {
       const policy = new UrlPolicy({ resolve: publicResolver });
-      assert.equal(await blockedReason(policy, url), 'non-public-address');
+      assert.equal(await refusalReason(policy, url), 'non-public-address');
     });
   }
 
@@ -96,12 +96,17 @@ describe('URL policy: DNS answers', () => {
     const policy = new UrlPolicy({
       resolve: stubResolver({ 'rebind.example': ['93.184.216.34', '127.0.0.1'] }),
     });
-    assert.equal(await blockedReason(policy, 'https://rebind.example/'), 'non-public-address');
+    assert.equal(await refusalReason(policy, 'https://rebind.example/'), 'non-public-address');
   });
 
   it('refuses a hostname that does not resolve', async () => {
     const policy = new UrlPolicy({ resolve: stubResolver({ 'nx.example': [] }) });
-    assert.equal(await blockedReason(policy, 'https://nx.example/'), 'dns-failure');
+    assert.equal(await refusalReason(policy, 'https://nx.example/'), 'dns-failure');
+  });
+
+  it('refuses a hostname that resolves to no address', async () => {
+    const policy = new UrlPolicy({ resolve: async () => [] });
+    assert.equal(await refusalReason(policy, 'https://empty.example/'), 'dns-empty');
   });
 
   it('resolves each hostname once per policy instance', async () => {
@@ -126,9 +131,9 @@ describe('URL policy: DNS answers', () => {
         return ['93.184.216.34'];
       },
     });
-    assert.equal(await blockedReason(policy, 'https://flaky.example/'), 'dns-failure');
+    assert.equal(await refusalReason(policy, 'https://flaky.example/'), 'dns-failure');
     const second = await policy.check('https://flaky.example/');
-    assert.ok(!(second instanceof UrlBlockedError));
+    assert.ok(!(second instanceof UrlRefusedError));
   });
 });
 
@@ -136,30 +141,30 @@ describe('URL policy: schemes, credentials and hostnames', () => {
   const policy = new UrlPolicy({ resolve: publicResolver });
 
   it('refuses non-HTTP schemes', async () => {
-    assert.equal(await blockedReason(policy, 'file:///etc/passwd'), 'disallowed-scheme');
-    assert.equal(await blockedReason(policy, 'gopher://example.com/'), 'disallowed-scheme');
+    assert.equal(await refusalReason(policy, 'file:///etc/passwd'), 'disallowed-scheme');
+    assert.equal(await refusalReason(policy, 'gopher://example.com/'), 'disallowed-scheme');
   });
 
   it('refuses credentials in the authority', async () => {
     assert.equal(
-      await blockedReason(policy, 'https://user:pass@example.com/'),
+      await refusalReason(policy, 'https://user:pass@example.com/'),
       'credentials-in-url',
     );
   });
 
   it('refuses local namespaces even before DNS', async () => {
-    assert.equal(await blockedReason(policy, 'http://localhost:6379/'), 'local-hostname');
-    assert.equal(await blockedReason(policy, 'http://redis.internal/'), 'local-hostname');
-    assert.equal(await blockedReason(policy, 'http://printer.local/'), 'local-hostname');
+    assert.equal(await refusalReason(policy, 'http://localhost:6379/'), 'local-hostname');
+    assert.equal(await refusalReason(policy, 'http://redis.internal/'), 'local-hostname');
+    assert.equal(await refusalReason(policy, 'http://printer.local/'), 'local-hostname');
   });
 
   it('refuses a URL that is not absolute', async () => {
-    assert.equal(await blockedReason(policy, '/relative/path'), 'unparseable');
+    assert.equal(await refusalReason(policy, '/relative/path'), 'unparseable');
   });
 });
 
 describe('URL policy: a refusal keeps its own error code', () => {
-  it('reports a blocked target as URL_BLOCKED, not as an unreachable site', async () => {
+  it('reports a refused target as URL_REFUSED, not as an unreachable site', async () => {
     const { checkReadiness } = await import('../../src/readiness/index.js');
     const neverCalled = (async () => {
       throw new Error('the scanner should not have connected');
@@ -168,8 +173,8 @@ describe('URL policy: a refusal keeps its own error code', () => {
     await assert.rejects(
       () => checkReadiness('http://169.254.169.254', { fetch: neverCalled }),
       (error: unknown) =>
-        error instanceof UrlBlockedError &&
-        error.code === 'URL_BLOCKED' &&
+        error instanceof UrlRefusedError &&
+        error.code === 'URL_REFUSED' &&
         error.reason === 'non-public-address' &&
         error.message.startsWith('will not scan'),
     );
@@ -184,7 +189,7 @@ describe('URL policy: allowlist and opt-outs', () => {
     });
     await policy.assertAllowed('https://example.com/');
     await policy.assertAllowed('https://api.trusted.test/');
-    assert.equal(await blockedReason(policy, 'https://elsewhere.test/'), 'not-in-allowlist');
+    assert.equal(await refusalReason(policy, 'https://elsewhere.test/'), 'not-in-allowlist');
   });
 
   it('permits internal addresses only when explicitly told to', async () => {

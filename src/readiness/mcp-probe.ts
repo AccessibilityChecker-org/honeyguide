@@ -267,7 +267,9 @@ export async function probeMcpQuality(context: ScanContext): Promise<McpReport> 
       probed: true,
       endpoint: candidates[0]?.url ?? null,
       reachable: false,
-      evidence: `no MCP endpoint answered initialize (tried ${candidates.length})`,
+      evidence: opened.rateLimited
+        ? `not measured: an MCP endpoint was rate limited (HTTP 429) (tried ${candidates.length})`
+        : `no MCP endpoint answered initialize (tried ${candidates.length})`,
       checks: [],
       passing: 0,
       total: 0,
@@ -280,6 +282,15 @@ export async function probeMcpQuality(context: ScanContext): Promise<McpReport> 
 interface OpenOutcome {
   readonly session: Session | null;
   readonly authChallenge: { endpoint: string; challenge: string } | null;
+  /** An endpoint answered HTTP 429, so "no endpoint answered" is not a finding. */
+  readonly rateLimited: boolean;
+}
+
+const TOO_MANY_REQUESTS = 429;
+
+/** Did either opening attempt end on HTTP 429? Neither is then evidence of a missing server. */
+function wasRateLimited(initialize: RpcOutcome, legacy: HttpResponse): boolean {
+  return initialize.status === TOO_MANY_REQUESTS || legacy.failure?.kind === 'rate-limited';
 }
 
 async function openSession(
@@ -287,6 +298,7 @@ async function openSession(
   candidates: readonly EndpointCandidate[],
 ): Promise<OpenOutcome> {
   let authChallenge: { endpoint: string; challenge: string } | null = null;
+  let rateLimited = false;
 
   for (const candidate of candidates) {
     const initialize = await rpc(http, {
@@ -316,6 +328,7 @@ async function openSession(
           legacySse: false,
         },
         authChallenge,
+        rateLimited,
       };
     }
 
@@ -338,10 +351,12 @@ async function openSession(
           legacySse: true,
         },
         authChallenge,
+        rateLimited,
       };
     }
+    rateLimited ||= wasRateLimited(initialize, legacy);
   }
-  return { session: null, authChallenge };
+  return { session: null, authChallenge, rateLimited };
 }
 
 async function gradeSession(context: ScanContext, session: Session): Promise<McpReport> {

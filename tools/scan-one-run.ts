@@ -17,7 +17,7 @@ import { join } from 'node:path';
 
 import { JSDOM, VirtualConsole } from 'jsdom';
 
-import { metaById, scan } from '../src/index.js';
+import { metaById, scanDom } from '../src/index.js';
 import type { EnrichedResults } from '../src/index.js';
 import { add } from './validate-support.js';
 import type { Counts } from './validate-support.js';
@@ -67,7 +67,7 @@ const findSnapshots = (directory: string): Snapshot[] => {
 const scanSnapshot = (path: string): EnrichedResults => {
   const dom = new JSDOM(readFileSync(path, 'utf8'), { virtualConsole: new VirtualConsole() });
   try {
-    return scan(dom.window.document);
+    return scanDom(dom.window.document);
   } finally {
     dom.window.close();
   }

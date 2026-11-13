@@ -9,6 +9,20 @@ carries its own format version, and any calibration change is listed here.
 
 ### Added
 
+- A site that blocks the scanner gets no score. When the homepage answers HTTP 401 or
+  403, or with a bot challenge, the scanner makes no other request. It throws the new
+  `TargetBlockedError` (`TARGET_BLOCKED`) with `access`, `status` and `vendor`. The CLI
+  prints "could not scan". Before, the scanner graded the block page.
+- `access` on each report: `ok`, `challenged` or `forbidden`. `blockedBy` names the
+  bot-protection vendor when the response names it (Cloudflare, AWS WAF, DataDome,
+  HUMAN Security, Akamai). On a blocked page of a site that answers (`scanPage`), the
+  checks of its content are `unmeasured`.
+
+- The package entry point exports each error class: `UrlRefusedError`,
+  `TargetUnreachableError`, `BudgetExceededError`, `DeadlineExceededError`,
+  `AbortedError` and `UnsupportedEnvironmentError`, next to `HoneyguideError` and
+  `InvalidArgumentError`. A caller can use `instanceof` to tell the failures apart.
+
 - `scanOrigin(site)` and `scanPage(url, origin)` in `honeyguide/readiness`. The origin
   scan makes the requests that are about the site; a page scan makes one. A scanner that
   audits many pages of one site should fetch the origin once and reuse it.
@@ -53,6 +67,16 @@ carries its own format version, and any calibration change is listed here.
   `honeyguide/browser`) sends no `enabled` on a rule and no `options` on a check. The axe
   results are the same, because axe-core uses its defaults. The error for an empty `rules`
   list is now `scanDom(options).rules matched no rule.`
+- **Breaking:** the CLI has one exit code for each failure. Before, exit code 2 meant a
+  wrong argument and also a site that the scanner could not reach. Codes 0 and 1 keep
+  their meaning, and 2 is a wrong argument only. 20 is a site that gave no answer, 21
+  is a site that blocked the scanner, and 22 is a scan that did not finish. A CI job
+  that reads exit code 2 as "scan failed" must read 20, 21 and 22 too. `--help` and the
+  README list the codes.
+- **Breaking:** the error class `UrlBlockedError` is now `UrlRefusedError`. Its `code`
+  is `URL_REFUSED`, not `URL_BLOCKED`. The `failure.kind` of a request that the URL
+  policy refused is `refused`, not `blocked`. The word "blocked" stays free for a site
+  that blocks the scanner.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the
@@ -85,6 +109,27 @@ carries its own format version, and any calibration change is listed here.
   retry), not after a 10-second connect timeout for each of its addresses.
   `--timeout=3000` stopped after 24 seconds and now stops after about 7. The message
   gives the number of attempts, for example "request exceeded 3000ms; 2 attempts".
+
+### Fixed
+
+- A site that answers HTTP 429 no longer reads as a site without the resource. The HTTP
+  client retries a 429 once, after the `Retry-After` time when that time is at most 5 s
+  and inside the scan deadline. When the retry also gets 429, or the wait is too long,
+  the checks that need the response are `unmeasured`, and the report adds a "rate
+  limited" warning. A homepage that stays rate limited stops the scan with
+  `TARGET_UNREACHABLE`. A 429 that only the AI user-agent probes get, while the
+  scanner's own requests get answers, still counts as a block. A retry waits
+  outside the concurrency limit, so one wait does not hold back other requests.
+- A homepage request that reaches its timeout no longer tells the user to check the
+  domain. The error text is "the site does not answer automated requests".
+- `http-accessibility` reads a bot challenge from the response headers too
+  (`cf-mitigated`, `x-amzn-waf-action`). A page with real text that quotes a challenge
+  phrase is no longer a challenge page.
+- A connection that resets during a response body is a network failure. The HTTP
+  client returned the part that arrived as a complete response, or reported a spent
+  byte budget. A homepage that reset this way stopped the scan with `BUDGET_EXCEEDED`
+  and the advice to raise `maxTotalBytes`. It now stops the scan with
+  `TARGET_UNREACHABLE`.
 
 ## 1.0.0
 

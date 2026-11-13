@@ -56,6 +56,20 @@ The CI gate compares the tier the report actually shows, including the readable 
 below, so `--fail-on=struggling` never fails a report the tool itself called `operable`.
 Pass a number instead of a tier name for a score threshold.
 
+Each outcome has its own exit code, so a CI job can tell a low score from a site that the
+scanner could not read:
+
+| Code | Meaning                                                                           |
+| ---- | --------------------------------------------------------------------------------- |
+| 0    | The scan finished and the `--fail-on` gate passed.                                |
+| 1    | The `--fail-on` gate failed. Reserved also for a planned `--baseline` comparison. |
+| 2    | A wrong argument, or a target that Honeyguide does not scan (a private address).  |
+| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.   |
+| 21   | The site blocked the scanner: HTTP 401 or 403, or a bot challenge. No score.      |
+| 22   | The scan did not finish: the deadline, a budget, or an internal error.            |
+
+Codes 20 to 22 print the reason and the error code on stderr, and print no report.
+
 **Scoring.** One score, 0-100, three parts. Core (75 pts) is what every public site needs
 for agents to reach and read it. Extended (25 pts) is agent-specific surfaces: llms.txt,
 structured data, OpenAPI, commerce protocols. A check that doesn't apply to your site is

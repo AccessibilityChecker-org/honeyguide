@@ -26,7 +26,7 @@
  *   SECURITY.md rather than left for a reader to discover.
  */
 
-import { UnsupportedEnvironmentError, UrlBlockedError, errorMessage } from '../errors.js';
+import { UnsupportedEnvironmentError, UrlRefusedError, errorMessage } from '../errors.js';
 import type { AddressClass } from './ip.js';
 import { classifyAddressText, stripBrackets } from './ip.js';
 
@@ -118,7 +118,7 @@ export class UrlPolicy {
   /**
    * Throw unless this destination may be contacted.
    *
-   * @throws {UrlBlockedError} with a stable `reason` slug.
+   * @throws {UrlRefusedError} with a stable `reason` slug.
    */
   async assertAllowed(target: URL | string): Promise<AllowedDestination> {
     const url = this.parse(target);
@@ -140,11 +140,11 @@ export class UrlPolicy {
   }
 
   /** Non-throwing form, for callers that fold a refusal into a report. */
-  async check(target: URL | string): Promise<AllowedDestination | UrlBlockedError> {
+  async check(target: URL | string): Promise<AllowedDestination | UrlRefusedError> {
     try {
       return await this.assertAllowed(target);
     } catch (error) {
-      if (error instanceof UrlBlockedError) return error;
+      if (error instanceof UrlRefusedError) return error;
       throw error;
     }
   }
@@ -154,7 +154,7 @@ export class UrlPolicy {
     try {
       return new URL(target);
     } catch {
-      throw new UrlBlockedError('unparseable', `not a valid absolute URL: ${truncate(target)}`, {
+      throw new UrlRefusedError('unparseable', `not a valid absolute URL: ${truncate(target)}`, {
         details: { target: truncate(target) },
       });
     }
@@ -162,7 +162,7 @@ export class UrlPolicy {
 
   private assertProtocol(url: URL): void {
     if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
-      throw new UrlBlockedError(
+      throw new UrlRefusedError(
         'disallowed-scheme',
         `refusing to fetch ${url.protocol}// : only http and https are allowed`,
         { details: { protocol: url.protocol } },
@@ -172,7 +172,7 @@ export class UrlPolicy {
 
   private assertNoCredentials(url: URL): void {
     if (url.username !== '' || url.password !== '') {
-      throw new UrlBlockedError(
+      throw new UrlRefusedError(
         'credentials-in-url',
         'refusing to fetch a URL carrying credentials in its authority',
         { details: { host: url.host } },
@@ -183,17 +183,17 @@ export class UrlPolicy {
   private assertHostnameAllowed(url: URL): void {
     const hostname = url.hostname.toLowerCase();
     if (hostname === '') {
-      throw new UrlBlockedError('empty-host', 'refusing to fetch a URL with no hostname');
+      throw new UrlRefusedError('empty-host', 'refusing to fetch a URL with no hostname');
     }
     if (!this.allowPrivateAddresses && DENIED_HOSTNAMES.test(hostname)) {
-      throw new UrlBlockedError(
+      throw new UrlRefusedError(
         'local-hostname',
         `refusing to fetch ${hostname}: names in this namespace resolve inside the host or its network`,
         { details: { hostname } },
       );
     }
     if (this.allowedHosts !== null && !matchesAllowlist(hostname, this.allowedHosts)) {
-      throw new UrlBlockedError(
+      throw new UrlRefusedError(
         'not-in-allowlist',
         `refusing to fetch ${hostname}: not in the configured host allowlist`,
         { details: { hostname } },
@@ -203,7 +203,7 @@ export class UrlPolicy {
 
   private assertAddressClass(addressClass: AddressClass, address: string, url: URL): void {
     if (addressClass === 'public' || this.allowPrivateAddresses) return;
-    throw new UrlBlockedError(
+    throw new UrlRefusedError(
       'non-public-address',
       `refusing to fetch ${url.hostname}: it resolves to ${address}, ` +
         `which is ${article(addressClass)} ${addressClass} address`,
@@ -240,14 +240,14 @@ export class UrlPolicy {
     try {
       answers = await resolver(hostname);
     } catch (error) {
-      throw new UrlBlockedError(
+      throw new UrlRefusedError(
         'dns-failure',
         `could not resolve ${hostname}: ${errorMessage(error)}`,
         { details: { hostname }, cause: error },
       );
     }
     if (answers.length === 0) {
-      throw new UrlBlockedError('dns-empty', `${hostname} resolved to no addresses`, {
+      throw new UrlRefusedError('dns-empty', `${hostname} resolved to no addresses`, {
         details: { hostname },
       });
     }

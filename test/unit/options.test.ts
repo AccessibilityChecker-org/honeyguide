@@ -439,7 +439,7 @@ describe('options change what the scan does', () => {
           timeoutMs: 120,
           uaProbes: false,
         }),
-      /could not reach/,
+      /does not answer automated requests/,
     );
     // A 5-second allowance on a 120ms timeout accepts a fortyfold regression.
     // One retry plus scheduling slack is the honest budget here.

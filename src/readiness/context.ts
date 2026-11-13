@@ -14,7 +14,7 @@
 import { errorMessage } from '../errors.js';
 import { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
-import { originOf, wasNeverSent } from '../net/http-client.js';
+import { carriesNoEvidence, originOf } from '../net/http-client.js';
 import {
   RESOURCE_PATHS,
   type InteriorPage,
@@ -23,12 +23,14 @@ import {
   type ResourceKey,
   type ResourceAccess,
   type OpenApiSummary,
+  type PageAccess,
   type ResourceMap,
   type ResolvedReadinessOptions,
   type ScanContext,
   type UaProbe,
 } from './types.js';
 import { apiDescriptionLinks } from './link-header.js';
+import { classifyAccess, describeBlock } from './bot-protection.js';
 import { OPENAPI_KEYS, openApiResponses, parseOpenApi, summarizeJsonLd } from './support.js';
 import { PROBE_USER_AGENTS } from './bots.js';
 
@@ -110,15 +112,21 @@ export function noteDisabledProbes(context: ScanContext): void {
 /** A fresh recorder. Behaviour rather than a flag, so a reader cannot narrow it away. */
 function createResourceAccess(): ResourceAccess {
   let touchedUnfetched = false;
+  let firstReason: string | null = null;
   return {
     reset(): void {
       touchedUnfetched = false;
+      firstReason = null;
     },
-    note(): void {
+    note(reason?: string): void {
       touchedUnfetched = true;
+      firstReason ??= reason ?? null;
     },
     touched(): boolean {
       return touchedUnfetched;
+    },
+    reason(): string | null {
+      return firstReason;
     },
   };
 }
@@ -137,12 +145,12 @@ function recordReadsOn<T extends Readonly<Record<keyof T, HttpResponse>>>(
 ): void {
   for (const key of Object.keys(responses) as (keyof T)[]) {
     const response = responses[key];
-    if (!wasNeverSent(response.failure)) continue;
+    if (!carriesNoEvidence(response.failure)) continue;
     Object.defineProperty(target, key, {
       enumerable: true,
       configurable: true,
       get: (): HttpResponse => {
-        access.note();
+        access.note(response.failure?.message);
         return response;
       },
     });
@@ -173,25 +181,48 @@ function recordGroupReads(
 ): void {
   const { sampled, readable, uaProbes } = groups;
 
-  if (readable.length < sampled.length) {
+  const starvedPage = sampled.find((page) => carriesNoEvidence(page.response.failure));
+  if (starvedPage !== undefined) {
     Object.defineProperty(context, 'interiorPages', {
       enumerable: true,
       configurable: true,
       get: (): readonly InteriorPage[] => {
-        access.note();
+        access.note(starvedPage.response.failure?.message);
         return readable;
       },
     });
   }
 
-  const starvedProbe = uaProbes?.some((probe) => wasNeverSent(probe.response.failure)) ?? false;
-  if (starvedProbe) {
+  const starvedProbe = uaProbes?.find((probe) => carriesNoEvidence(probe.response.failure));
+  if (starvedProbe !== undefined) {
     Object.defineProperty(context, 'uaProbes', {
       enumerable: true,
       configurable: true,
       get: (): readonly UaProbe[] | null => {
-        access.note();
+        access.note(starvedProbe.response.failure?.message);
         return uaProbes;
+      },
+    });
+  }
+}
+
+/** The parts of the context that hold the content of the page under test. */
+const PAGE_CONTENT_KEYS = ['document', 'html', 'text', 'headings', 'jsonLd'] as const;
+
+/**
+ * Record each read of the content of a block page: a check that reads it has
+ * measured nothing. The check that grades the block reads `pageAccess` and
+ * `home`, which stay plain.
+ */
+function recordContentReads(context: ScanContext, access: ResourceAccess, reason: string): void {
+  for (const key of PAGE_CONTENT_KEYS) {
+    const value = context[key];
+    Object.defineProperty(context, key, {
+      enumerable: true,
+      configurable: true,
+      get: (): unknown => {
+        access.note(reason);
+        return value;
       },
     });
   }
@@ -213,6 +244,8 @@ export interface OriginContext {
   readonly origin: string;
   readonly finalOrigin: string;
   readonly home: HttpResponse;
+  /** Whether `home` is the homepage, or a block in front of it. */
+  readonly homeAccess: PageAccess;
   readonly homeDocument: HtmlDocument;
   readonly resources: ResourceMap;
   readonly linkedApiDescriptions: readonly HttpResponse[];
@@ -222,6 +255,12 @@ export interface OriginContext {
   readonly readable: readonly InteriorPage[];
   readonly openapi: OpenApiSummary | null;
   readonly warnings: string[];
+  /**
+   * Requests of the origin scan that stayed rate limited (HTTP 429), so the
+   * checks that read them are unmeasured. The origin scan sets it. A page scan
+   * can run on another client, so it reads the count here, not from its client.
+   */
+  rateLimited: number;
   /** Set by the origin scan when probing is on. Page contexts carry it over. */
   mcpReport: McpReport | null;
   readonly probes: OriginProbes;
@@ -234,7 +273,7 @@ function freshProbes(): OriginProbes {
 /** Bytes an AI user-agent probe reads: status plus enough body to recognise a challenge page. */
 const UA_PROBE_BYTES = 64 * 1024;
 
-/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage is a status-0 `home`. */
+/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage is a `home` with a `failure`. */
 export async function buildOriginContext(
   http: HttpClient,
   origin: string,
@@ -244,13 +283,29 @@ export async function buildOriginContext(
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
 
-  // Stop here when the front door did not answer at all. Everything below is a
-  // fan-out of some forty requests whose results a caller will never see,
-  // because the scan is about to be rejected as unreachable.
-  if (home.status === 0) return unreachableOrigin(origin, home, warnings);
+  // Stop here when the front door did not answer at all, or stayed rate
+  // limited. Everything below is a fan-out of some forty requests whose results
+  // a caller will never see, because the scan is about to be rejected.
+  if (home.failure !== null) return unreachableOrigin(origin, home, warnings);
 
+  const rateLimitedBefore = http.rateLimited;
   const finalOrigin = originOf(home.url) ?? origin;
   const homeDocument = HtmlDocument.parse(home.ok ? home.body : '');
+
+  // A block page says nothing about the other paths, and forty more requests
+  // to a site that refused the first one would only confirm the refusal.
+  const homeAccess = classifyAccess(home, homeDocument.text.length);
+  if (homeAccess.access !== 'ok') {
+    const message = `not requested: the homepage answered the scanner with ${describeBlock(homeAccess)}`;
+    const unfetched: HttpResponse = {
+      ...home,
+      status: 0,
+      ok: false,
+      body: '',
+      failure: { kind: 'circuit-open', message },
+    };
+    return unreachableOrigin(origin, home, warnings, { homeAccess, unfetched });
+  }
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
@@ -273,7 +328,8 @@ export async function buildOriginContext(
       maxBytes: caps.html,
     }),
   ]);
-  const readable = sampled.filter((page) => !wasNeverSent(page.response.failure));
+  const readable = sampled.filter((page) => !carriesNoEvidence(page.response.failure));
+  const graded = gradeUaProbeRateLimits(uaProbes, http.rateLimited - rateLimitedBefore);
 
   // Validation runs a JSON-schema validator over a stranger's document, so it
   // is bounded like a request is; a document that takes longer than one is
@@ -285,45 +341,91 @@ export async function buildOriginContext(
     origin,
     finalOrigin,
     home,
+    homeAccess,
     homeDocument,
     resources,
     linkedApiDescriptions,
     fixedPages,
-    uaProbes,
+    uaProbes: graded.uaProbes,
     sampled,
     readable,
     openapi,
     warnings,
+    rateLimited: graded.rateLimited,
     mcpReport: null,
     probes: freshProbes(),
   };
 }
 
-function unreachableOrigin(origin: string, home: HttpResponse, warnings: string[]): OriginContext {
+/**
+ * Decide what an HTTP 429 to an AI user-agent probe means.
+ *
+ * When no request with the scanner's own user agent got a 429 in the same
+ * fan-out, the site singled out the AI user agents. That is a block, and
+ * `agent-ua-reachability` must grade it. Only when the baseline requests were
+ * rate limited too does the 429 say nothing about the agents.
+ *
+ * @param fanOutRateLimited the rate-limited requests of the whole fan-out,
+ *   the probes included
+ */
+function gradeUaProbeRateLimits(
+  uaProbes: readonly UaProbe[] | null,
+  fanOutRateLimited: number,
+): { uaProbes: readonly UaProbe[] | null; rateLimited: number } {
+  if (uaProbes === null) return { uaProbes, rateLimited: fanOutRateLimited };
+  const isRateLimited = (probe: UaProbe): boolean =>
+    probe.response.failure?.kind === 'rate-limited';
+  const probeCount = uaProbes.filter(isRateLimited).length;
+  const baselineRateLimited = fanOutRateLimited > probeCount;
+  if (probeCount === 0 || baselineRateLimited) {
+    return { uaProbes, rateLimited: fanOutRateLimited };
+  }
+  return {
+    uaProbes: uaProbes.map((probe) =>
+      isRateLimited(probe) ? { ...probe, response: { ...probe.response, failure: null } } : probe,
+    ),
+    rateLimited: fanOutRateLimited - probeCount,
+  };
+}
+
+/**
+ * An origin whose homepage gave nothing to build on: no answer, or a block.
+ *
+ * `unfetched` stands in for each request that the scan did not make.
+ */
+function unreachableOrigin(
+  origin: string,
+  home: HttpResponse,
+  warnings: string[],
+  block?: { homeAccess: PageAccess; unfetched: HttpResponse },
+): OriginContext {
+  const unfetched = block?.unfetched ?? home;
   const resources = Object.fromEntries(
-    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, home]),
+    (Object.keys(RESOURCE_PATHS) as ResourceKey[]).map((key) => [key, unfetched]),
   ) as ResourceMap;
   return {
     origin,
     finalOrigin: origin,
     home,
+    homeAccess: block?.homeAccess ?? { access: 'ok', status: home.status, vendor: null },
     homeDocument: HtmlDocument.parse(''),
     resources,
     linkedApiDescriptions: [],
     fixedPages: {
-      robots: home,
-      notFound: home,
-      markdown: home,
-      sitemapHead: home,
-      about: home,
-      contact: home,
-      privacy: home,
+      robots: unfetched,
+      notFound: unfetched,
+      markdown: unfetched,
+      sitemapHead: unfetched,
+      about: unfetched,
+      contact: unfetched,
+      privacy: unfetched,
     },
     uaProbes: null,
     sampled: [],
     readable: [],
     openapi: null,
     warnings,
+    rateLimited: 0,
     mcpReport: null,
     probes: freshProbes(),
   };
@@ -361,6 +463,14 @@ export function buildPageContext(
   if (page.response !== originContext.home && page.response.ok && page.response.truncated) {
     warnings.push(`${page.url} was larger than the response cap and was read only in part`);
   }
+  const pageAccess = classifyAccess(page.response, document.text.length);
+  const pageBlock =
+    pageAccess.access === 'ok'
+      ? null
+      : `${page.url} answered the scanner with ${describeBlock(pageAccess)}`;
+  if (pageBlock !== null) {
+    warnings.push(`${pageBlock}, so the checks of its content were not measured`);
+  }
 
   const context: ScanContext = {
     origin: originContext.origin,
@@ -369,6 +479,7 @@ export function buildPageContext(
     budget: http.budget,
     options,
     home: page.response,
+    pageAccess,
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,
     markdown: fixedPages.markdown,
@@ -404,6 +515,7 @@ export function buildPageContext(
   // other check starved of a request.
   recordGroupReads(context, access, { sampled, readable, uaProbes });
   recordLinkedReads(context, access, originContext.linkedApiDescriptions);
+  if (pageBlock !== null) recordContentReads(context, access, pageBlock);
   return context;
 }
 
@@ -454,8 +566,8 @@ const SITE_DEFECT_REFUSALS: ReadonlySet<string> = new Set(['non-public-address',
 
 function wasRefusedByScanner(response: HttpResponse): boolean {
   const { failure } = response;
-  if (failure === null || !wasNeverSent(failure)) return false;
-  return !(failure.kind === 'blocked' && SITE_DEFECT_REFUSALS.has(failure.reason ?? ''));
+  if (failure === null || !carriesNoEvidence(failure)) return false;
+  return !(failure.kind === 'refused' && SITE_DEFECT_REFUSALS.has(failure.reason ?? ''));
 }
 
 /**

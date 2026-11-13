@@ -14,7 +14,8 @@ import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
-import { errorMessage, isHoneyguideError } from '../errors.js';
+import { UrlRefusedError, errorMessage, isHoneyguideError } from '../errors.js';
+import type { HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
 import type {
@@ -24,12 +25,8 @@ import type {
   ReadinessCheck,
   ReadinessReport,
 } from '../readiness/types.js';
-import { USAGE, describeGate, gateFails, parseArgs } from './args.js';
+import { EXIT, USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
-
-const EXIT_OK = 0;
-const EXIT_GATE_FAILED = 1;
-const EXIT_ERROR = 2;
 
 const BOLD = '\u001b[1m';
 const DIM = '\u001b[2m';
@@ -89,7 +86,7 @@ export async function main(
 
   if (argv.includes('--help') || argv.length === 0) {
     output.error(USAGE);
-    return argv.includes('--help') ? EXIT_OK : EXIT_ERROR;
+    return argv.includes('--help') ? EXIT.ok : EXIT.usage;
   }
 
   let args: ParsedArgs;
@@ -97,7 +94,7 @@ export async function main(
     args = parseArgs(argv);
   } catch (error) {
     output.error(`honeyguide: ${errorMessage(error)}`);
-    return EXIT_ERROR;
+    return EXIT.usage;
   }
 
   try {
@@ -105,8 +102,30 @@ export async function main(
   } catch (error) {
     const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
     output.error(`honeyguide: ${errorMessage(error)}${code}`);
-    return EXIT_ERROR;
+    return exitCodeFor(error);
   }
+}
+
+/** The URL policy reasons that mean "the name gave no address", not "this target is not allowed". */
+const DNS_REASONS: ReadonlySet<string> = new Set(['dns-failure', 'dns-empty']);
+
+/** A record over each code, so a new error code without an exit code is a compile error. */
+const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
+  INVALID_ARGUMENT: EXIT.usage,
+  URL_REFUSED: EXIT.usage,
+  TARGET_UNREACHABLE: EXIT.unreachable,
+  TARGET_BLOCKED: EXIT.blocked,
+  RESPONSE_TOO_LARGE: EXIT.incomplete,
+  BUDGET_EXCEEDED: EXIT.incomplete,
+  DEADLINE_EXCEEDED: EXIT.incomplete,
+  ABORTED: EXIT.incomplete,
+  UNSUPPORTED_ENVIRONMENT: EXIT.incomplete,
+};
+
+function exitCodeFor(error: unknown): number {
+  if (!isHoneyguideError(error)) return EXIT.incomplete;
+  if (error instanceof UrlRefusedError && DNS_REASONS.has(error.reason)) return EXIT.unreachable;
+  return EXIT_BY_ERROR[error.code];
 }
 
 function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): ReadinessOptions {
@@ -144,7 +163,7 @@ async function runScan(
 
   if (args.json) {
     output.log(JSON.stringify({ ...report, dom }, null, 2));
-    return failed ? EXIT_GATE_FAILED : EXIT_OK;
+    return failed ? EXIT.gateFailed : EXIT.ok;
   }
 
   renderReport(report, dom, renderer);
@@ -152,7 +171,7 @@ async function runScan(
     const detail = `${describeGate(args.gate)} (got ${report.score}, ${report.tier})`;
     output.error(paint(RED, `  gate failed: ${detail}`));
   }
-  return failed ? EXIT_GATE_FAILED : EXIT_OK;
+  return failed ? EXIT.gateFailed : EXIT.ok;
 }
 
 interface Renderer {

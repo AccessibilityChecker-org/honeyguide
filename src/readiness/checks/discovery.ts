@@ -6,7 +6,8 @@
 
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
-import { describeStatus, isChallengePage, parseRobots } from '../support.js';
+import { describeBlock, isChallengePage } from '../bot-protection.js';
+import { describeStatus, parseRobots } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
@@ -23,7 +24,10 @@ const PROBE_ORIGIN_NOTE =
   'a probe carries the user-agent name only and does not come from the IP addresses of its provider';
 
 function httpAccessibility(context: ScanContext): CheckResult {
-  const { home } = context;
+  const { home, pageAccess } = context;
+  if (pageAccess.access === 'challenged') {
+    return { status: 'fail', evidence: `homepage returned ${describeBlock(pageAccess)}` };
+  }
   if (!home.ok) {
     const detail = home.failure === null ? '' : ` (${home.failure.message})`;
     return { status: 'fail', evidence: `homepage returned ${describeStatus(home)}${detail}` };
@@ -35,12 +39,6 @@ function httpAccessibility(context: ScanContext): CheckResult {
     return {
       status: 'partial',
       evidence: `HTTP ${home.status} but Content-Type is "${contentType}"`,
-    };
-  }
-  if (isChallengePage(context.html)) {
-    return {
-      status: 'fail',
-      evidence: `HTTP ${home.status} but the body is a bot-challenge page`,
     };
   }
   return { status: 'pass', evidence: `HTTP ${home.status}, ${contentType}` };

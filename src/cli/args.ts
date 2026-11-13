@@ -50,6 +50,21 @@ const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline'] as const;
 /** Every tier except the best one, which would fail every scan. */
 const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(' | ');
 
+/**
+ * The exit codes are public: a change breaks the CI jobs of users.
+ *
+ * 1 and 2 follow `grep` and `diff`. The other codes start at 20, clear of
+ * Node.js (1 to 14), `sysexits.h` (64 to 78) and the shell (126 and up).
+ */
+export const EXIT = {
+  ok: 0,
+  gateFailed: 1,
+  usage: 2,
+  unreachable: 20,
+  blocked: 21,
+  incomplete: 22,
+} as const;
+
 export const USAGE = `usage: honeyguide <domain-or-url> [options]
 
   --json                    full JSON report on stdout
@@ -66,7 +81,15 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
   --fail-on=<tier|score>    exit 1 when the result lands in <tier> or worse, or
                             below a numeric score. Tiers: ${GATEABLE_TIERS}
                             (default: not-ready)
-  --help                    this message`;
+  --help                    this message
+
+exit codes:
+  ${EXIT.ok}   the scan finished and the --fail-on gate passed
+  ${EXIT.gateFailed}   the --fail-on gate failed
+  ${EXIT.usage}   a wrong argument, or a target that honeyguide does not scan
+  ${EXIT.unreachable}  the site gave no answer (DNS, connection, timeout, HTTP 429)
+  ${EXIT.blocked}  the site blocked the scanner (HTTP 401 or 403, or a bot challenge)
+  ${EXIT.incomplete}  the scan did not finish (deadline, budget, or an internal error)`;
 
 /**
  * Parse argv.

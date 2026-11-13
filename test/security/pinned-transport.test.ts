@@ -15,11 +15,15 @@ import type { Server as NetServer, Socket } from 'node:net';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
+import { ScanBudget } from '../../src/net/budget.js';
+import { HttpClient } from '../../src/net/http-client.js';
 import { createPinnedFetch } from '../../src/net/pinned-fetch.js';
 import type { PinnedFetch } from '../../src/net/pinned-fetch.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 
 const BODY = `<html><body><p>${'Real copy that was gzipped on the wire. '.repeat(40)}</p></body></html>`;
+
+const RESET_PREFIX = '<html><body><p>The first part of a page';
 
 let server: Server;
 let origin = '';
@@ -31,6 +35,14 @@ beforeAll(async () => {
       case '/gzip': {
         response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
         response.end(gzipSync(BODY));
+        return;
+      }
+      case '/reset-mid-body': {
+        // Promise more than is sent, then drop the connection.
+        response.writeHead(200, { 'content-type': 'text/html', 'content-length': '4096' });
+        response.write(RESET_PREFIX, () => {
+          response.socket?.destroy();
+        });
         return;
       }
       case '/reset-content': {
@@ -92,6 +104,50 @@ describe('pinned transport', () => {
     } finally {
       await strict.close();
     }
+  });
+});
+
+describe('pinned transport: under the HTTP client', () => {
+  const CAP = 1024;
+
+  function clientFor(
+    maxBytes = CAP,
+    budget = new ScanBudget({ deadlineMs: 10_000, maxTotalBytes: 1024 * 1024, maxRequests: 10 }),
+  ): HttpClient {
+    return new HttpClient({
+      fetchImpl: pinned.fetch,
+      policy: new UrlPolicy({ allowPrivateAddresses: true }),
+      budget,
+      userAgent: 'honeyguide-test',
+      defaultMaxBytes: maxBytes,
+      maxRetries: 0,
+      sleep: async () => undefined,
+    });
+  }
+
+  it('reports a connection reset during the body as a network failure with no body', async () => {
+    // Below and above the first byte claim of 64 KiB.
+    for (const cap of [CAP, 1024 * 1024]) {
+      const budget = new ScanBudget({
+        deadlineMs: 10_000,
+        maxTotalBytes: 2 * cap,
+        maxRequests: 10,
+      });
+      const response = await clientFor(cap, budget).get(`${origin}/reset-mid-body`);
+      assert.equal(response.failure?.kind, 'network', `cap ${cap}: ${response.failure?.message}`);
+      assert.equal(response.status, 0);
+      assert.equal(response.body, '');
+      assert.equal(budget.snapshot().bytesRead, RESET_PREFIX.length, 'the bytes that arrived are charged');
+    }
+  });
+
+  it('applies the byte cap to a gzip body after it is decoded', async () => {
+    assert.ok(gzipSync(BODY).byteLength < CAP, 'the compressed body must fit under the cap');
+    const response = await clientFor().get(`${origin}/gzip`);
+    assert.equal(response.failure, null);
+    assert.equal(response.truncated, true);
+    assert.equal(response.body, BODY.slice(0, CAP));
+    assert.equal(response.byteLength, CAP);
   });
 });
 
