@@ -470,9 +470,6 @@ async function fetchWellKnownResources(
   return Object.fromEntries(settled) as ResourceMap;
 }
 
-/** Link targets fetched per scan. The header is site-controlled, so its length is no bound. */
-const MAX_LINKED_API_DESCRIPTIONS = 3;
-
 /**
  * Fetch the API descriptions the homepage's `Link` header names.
  *
@@ -490,12 +487,7 @@ async function fetchLinkedApiDescriptions(
   const fetched = new Set(
     origins.flatMap((origin) => OPENAPI_KEYS.map((key) => `${origin}${RESOURCE_PATHS[key]}`)),
   );
-  const urls = apiDescriptionLinks(
-    home.headers.get('link'),
-    home.url,
-    MAX_LINKED_API_DESCRIPTIONS,
-    fetched,
-  );
+  const urls = apiDescriptionLinks(home.headers.get('link'), home.url, fetched);
   return Promise.all(urls.map((url) => http.get(url, { maxBytes })));
 }
 

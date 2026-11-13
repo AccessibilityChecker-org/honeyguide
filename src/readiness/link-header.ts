@@ -1,9 +1,8 @@
 /**
  * RFC 8288 `Link` header parsing, and the API descriptions a homepage links to.
  *
- * The header is site-controlled text, so the parser is a single linear pass:
- * no regular expression runs over it, and a malformed link is skipped rather
- * than allowed to stop the links after it.
+ * The header is site-controlled text, so the parser reads it in one linear
+ * pass. A malformed link is skipped, and the links after it still count.
  */
 
 export interface LinkValue {
@@ -21,10 +20,13 @@ export interface LinkValue {
  */
 const API_DESCRIPTION_RELS: ReadonlySet<string> = new Set(['service-desc', 'describedby']);
 
+/** Link targets fetched per scan. The header is site-controlled, so its length is no bound. */
+const MAX_API_DESCRIPTION_LINKS = 3;
+
 const WHITESPACE: ReadonlySet<string> = new Set([' ', '\t']);
 
 class Cursor {
-  index = 0;
+  private index = 0;
 
   constructor(private readonly text: string) {}
 
@@ -34,6 +36,13 @@ class Cursor {
 
   peek(): string {
     return this.text.charAt(this.index);
+  }
+
+  /** Move past `char` when it is the next character. */
+  consume(char: string): boolean {
+    if (this.peek() !== char) return false;
+    this.index += 1;
+    return true;
   }
 
   skipWhitespace(): void {
@@ -85,15 +94,9 @@ function readParam(cursor: Cursor): readonly [string, string] | null {
   const name = cursor.readUntil(NAME_END).toLowerCase();
   cursor.skipWhitespace();
   let value = '';
-  if (cursor.peek() === '=') {
-    cursor.index += 1;
+  if (cursor.consume('=')) {
     cursor.skipWhitespace();
-    if (cursor.peek() === '"') {
-      cursor.index += 1;
-      value = cursor.readQuoted();
-    } else {
-      value = cursor.readUntil(TOKEN_END);
-    }
+    value = cursor.consume('"') ? cursor.readQuoted() : cursor.readUntil(TOKEN_END);
   }
   return name === '' ? null : [name, value];
 }
@@ -103,14 +106,8 @@ function readParams(cursor: Cursor): Map<string, string> | null {
   const params = new Map<string, string>();
   for (;;) {
     cursor.skipWhitespace();
-    if (cursor.atEnd()) return params;
-    const char = cursor.peek();
-    if (char === ',') {
-      cursor.index += 1;
-      return params;
-    }
-    if (char !== ';') return null;
-    cursor.index += 1;
+    if (cursor.atEnd() || cursor.peek() === ',') return params;
+    if (!cursor.consume(';')) return null;
     const param = readParam(cursor);
     // RFC 8288 section 3.3: occurrences of `rel` after the first are ignored,
     // and the same rule keeps every other parameter unambiguous.
@@ -124,20 +121,13 @@ export function parseLinkHeader(header: string): LinkValue[] {
   const cursor = new Cursor(header);
   while (!cursor.atEnd()) {
     cursor.skipWhitespace();
-    if (cursor.peek() === ',') {
-      cursor.index += 1;
-      continue;
-    }
-    if (cursor.atEnd()) break;
-    if (cursor.peek() !== '<') {
+    if (!cursor.consume('<')) {
       cursor.skipToNextLink();
       continue;
     }
-    cursor.index += 1;
     const target = cursor.readUntil(TARGET_END);
     // No closing bracket: the rest of the header is one unreadable target.
-    if (cursor.atEnd()) break;
-    cursor.index += 1;
+    if (!cursor.consume('>')) break;
     const params = readParams(cursor);
     if (params === null) {
       cursor.skipToNextLink();
@@ -154,21 +144,20 @@ export function parseLinkHeader(header: string): LinkValue[] {
 
 /**
  * Absolute http(s) URLs of the API descriptions a `Link` header names, in
- * header order, without duplicates and at most `limit` of them. A URL in
- * `skip` is left out and does not count toward the limit.
+ * header order, without duplicates and at most `MAX_API_DESCRIPTION_LINKS` of
+ * them. A URL in `skip` is left out and does not count toward the limit.
  *
  * A target on another origin is kept, because the site declared it.
  */
 export function apiDescriptionLinks(
   header: string | undefined,
   base: string,
-  limit: number,
   skip: ReadonlySet<string>,
 ): string[] {
   if (header === undefined) return [];
   const urls: string[] = [];
   for (const link of parseLinkHeader(header)) {
-    if (urls.length >= limit) break;
+    if (urls.length >= MAX_API_DESCRIPTION_LINKS) break;
     if (!link.rels.some((rel) => API_DESCRIPTION_RELS.has(rel))) continue;
     const url = resolveHttpUrl(link.target, base);
     if (url !== null && !skip.has(url) && !urls.includes(url)) urls.push(url);
