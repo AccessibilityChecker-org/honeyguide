@@ -42,14 +42,12 @@ export interface SitemapTarget {
   readonly maxBytes: number;
 }
 
-/** One sitemap URL that was requested, and what its body is. */
 interface Attempt {
   readonly url: string;
   readonly response: HttpResponse;
   readonly parsed: ParsedSitemap | null;
 }
 
-/** What the reads of one report collect on the way. */
 interface Findings {
   readonly problems: string[];
   compressed: boolean;
@@ -81,7 +79,15 @@ export async function fetchSitemap(
     declaredSitemap ??
     (tried.includes(fallback) ? null : firstSitemap([await attempt(fallback)], findings));
   if (chosen?.parsed == null) {
-    return report({ declared, source: null, sourceDeclared, isIndex: false }, [], [], findings);
+    return {
+      declared,
+      source: null,
+      sourceDeclared,
+      isIndex: false,
+      urls: [],
+      samples: [],
+      ...findings,
+    };
   }
 
   const isIndex = chosen.parsed.kind === 'index';
@@ -89,29 +95,8 @@ export async function fetchSitemap(
     ? await readChildren(onSite(chosen.parsed.locs, target, MAX_CHILD_SITEMAPS), attempt, findings)
     : chosen.parsed.locs;
   const samples = await samplePages(http, onSite(urls, target, SAMPLED_URLS), findings);
-  return report({ declared, source: chosen.url, sourceDeclared, isIndex }, urls, samples, findings);
+  return { declared, source: chosen.url, sourceDeclared, isIndex, urls, samples, ...findings };
 }
-
-interface Source {
-  readonly declared: readonly string[];
-  readonly source: string | null;
-  readonly sourceDeclared: boolean;
-  readonly isIndex: boolean;
-}
-
-const report = (
-  source: Source,
-  urls: readonly string[],
-  samples: readonly SitemapSample[],
-  findings: Findings,
-): SitemapReport => ({
-  ...source,
-  urls,
-  samples,
-  problems: findings.problems,
-  compressed: findings.compressed,
-  incomplete: findings.incomplete,
-});
 
 const isSitemap = (parsed: ParsedSitemap | null): boolean =>
   parsed?.kind === 'urlset' || parsed?.kind === 'index';
@@ -127,7 +112,6 @@ function firstSitemap(attempts: readonly Attempt[], findings: Findings): Attempt
   return null;
 }
 
-/** Note why a sitemap URL could not be read. */
 function record({ url, response, parsed }: Attempt, findings: Findings): void {
   if (parsed === null) {
     findings.problems.push(`${url}: ${describeStatus(response)}`);
@@ -233,11 +217,12 @@ const GZIP_MAGIC = '\u001f';
 function parseSitemapXml(body: string): ParsedSitemap {
   const root = rootElement(body);
   if (root === null) return { kind: 'not-xml', locs: [] };
-  const local = root.name.slice(root.name.indexOf(':') + 1).toLowerCase();
+  const colon = root.name.indexOf(':');
+  const local = root.name.slice(colon + 1).toLowerCase();
   if (local === 'html') return { kind: 'html', locs: [] };
   if (local !== 'urlset' && local !== 'sitemapindex') return { kind: 'not-xml', locs: [] };
 
-  const prefix = root.name.includes(':') ? root.name.slice(0, root.name.indexOf(':') + 1) : '';
+  const prefix = root.name.slice(0, colon + 1);
   return {
     kind: local === 'urlset' ? 'urlset' : 'index',
     locs: urlsOf(body, `${prefix}loc`, root.end),
@@ -249,7 +234,11 @@ function rootElement(body: string): { name: string; end: number } | null {
   let open = body.indexOf('<');
   while (open !== -1) {
     const terminator = MARKUP_TERMINATORS.find(([start]) => body.startsWith(start, open))?.[1];
-    if (terminator === undefined) return startTag(body, open);
+    if (terminator === undefined) {
+      const name = ELEMENT_NAME.exec(body.slice(open + 1, open + 1 + MAX_NAME_LENGTH))?.[0];
+      const end = body.indexOf('>', open);
+      return name === undefined || end === -1 ? null : { name, end: end + 1 };
+    }
     const end = body.indexOf(terminator, open);
     if (end === -1) return null;
     open = body.indexOf('<', end + terminator.length);
@@ -267,13 +256,6 @@ const MARKUP_TERMINATORS: readonly (readonly [string, string])[] = [
 const ELEMENT_NAME = /^[A-Za-z_][\w.:-]*/;
 const MAX_NAME_LENGTH = 128;
 
-function startTag(body: string, open: number): { name: string; end: number } | null {
-  const match = ELEMENT_NAME.exec(body.slice(open + 1, open + 1 + MAX_NAME_LENGTH));
-  if (match === null) return null;
-  const end = body.indexOf('>', open);
-  return end === -1 ? null : { name: match[0], end: end + 1 };
-}
-
 /**
  * The URL in every `<tag>...</tag>` in the body, from `from` on. The URL parser
  * encodes or drops a control character, which a terminal can run as an escape.
@@ -283,7 +265,7 @@ function urlsOf(body: string, tag: string, from: number): string[] {
   const close = `</${tag}>`;
   const values: string[] = [];
   let index = from;
-  while (index < body.length) {
+  for (;;) {
     const start = body.indexOf(open, index);
     if (start === -1) break;
     const contentStart = start + open.length;
