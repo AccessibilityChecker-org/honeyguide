@@ -23,9 +23,16 @@ import { routedFetch, scanRoutes } from '../support/readiness.js';
 const SITE = 'https://store.example';
 
 /** Scan a site whose homepage is `home`, and return the error and the requests. */
-async function scanBlocked(home: StubResponseSpec): Promise<{ error: unknown; paths: string[] }> {
+async function scanBlocked(
+  home: StubResponseSpec,
+  probe = false,
+): Promise<{ error: unknown; paths: string[] }> {
   const { fetch: routed, requests } = routedFetch({ ...GOOD_ROUTES, '/': home });
-  const error = await checkReadiness(SITE, { fetch: routed, resolveDns: stubResolver({}) }).then(
+  const error = await checkReadiness(SITE, {
+    fetch: routed,
+    resolveDns: stubResolver({}),
+    probe,
+  }).then(
     (report) => assert.fail(`the scan gave a score of ${report.score}`),
     (thrown: unknown) => thrown,
   );
@@ -54,6 +61,12 @@ describe('blocked: a homepage that answers HTTP 403', () => {
       'could not scan https://store.example: the site answered the scanner with HTTP 403. ' +
         'A score needs a page that the scanner can read.',
     );
+    assert.deepEqual(paths, ['/']);
+  });
+
+  it('requests no other path when the MCP probe is on', async () => {
+    const { error, paths } = await scanBlocked({ status: 403, chunks: [ACCESS_DENIED] }, true);
+    assertBlocked(error);
     assert.deepEqual(paths, ['/']);
   });
 

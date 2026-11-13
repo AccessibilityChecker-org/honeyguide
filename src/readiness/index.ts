@@ -741,6 +741,8 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
+  // Before the checks: some of them send requests of their own.
+  assertOriginReachable(originContext);
   assertReachable(context, pageUrl);
 
   const checks = await runChecks(context);
