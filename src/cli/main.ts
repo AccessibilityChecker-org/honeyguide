@@ -351,18 +351,18 @@ function renderDom(dom: DomSummary, { output, paint }: Renderer): void {
       `    ${paint(YELLOW, '~')} ${finding.id}  ${paint(DIM, `${finding.nodes} node(s) need review`)}`,
     );
   }
-  const unread = dom.unreadStyleSheets ?? 0;
-  if (unread > 0) {
-    const sheets = `${unread} external style sheet${unread === 1 ? '' : 's'}`;
-    output.log(
-      `    ${paint(YELLOW, '!')} Not measured without a browser: the effect of ${sheets}.`,
-    );
-    output.log(
-      `      ${paint(DIM, 'They can hide an element that has a finding here, and they can give a pointer cursor.')}`,
-    );
-  }
+  renderUnreadStyleSheets(dom.unreadStyleSheets, { output, paint });
   output.log(
     `    ${paint(DIM, 'Static HTML only: run the browser example for the hydrated DOM.')}`,
+  );
+}
+
+function renderUnreadStyleSheets(unread = 0, { output, paint }: Renderer): void {
+  if (unread === 0) return;
+  const sheets = `${unread} external style sheet${unread === 1 ? '' : 's'}`;
+  output.log(`    ${paint(YELLOW, '!')} Not measured without a browser: the effect of ${sheets}.`);
+  output.log(
+    `      ${paint(DIM, 'They can hide an element that has a finding here, and they can give a pointer cursor.')}`,
   );
 }
 
