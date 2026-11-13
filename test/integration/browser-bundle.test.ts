@@ -10,7 +10,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, it } from 'vitest';
 
 import { JSDOM } from 'jsdom';
@@ -20,7 +19,7 @@ import { JSDOM } from 'jsdom';
  * file sits in the test tree.
  */
 function packageRoot(): string {
-  let current = dirname(fileURLToPath(import.meta.url));
+  let current = import.meta.dirname;
   for (let depth = 0; depth < 8; depth += 1) {
     if (existsSync(join(current, 'package.json'))) return current;
     current = dirname(current);
