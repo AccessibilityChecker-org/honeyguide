@@ -182,7 +182,11 @@ describe('pinned transport: under the HTTP client', () => {
       assert.equal(response.failure?.kind, 'network', `cap ${cap}: ${response.failure?.message}`);
       assert.equal(response.status, 0);
       assert.equal(response.body, '');
-      assert.equal(budget.snapshot().bytesRead, RESET_PREFIX.length, 'the bytes that arrived are charged');
+      assert.equal(
+        budget.snapshot().bytesRead,
+        RESET_PREFIX.length,
+        'the bytes that arrived are charged',
+      );
     }
   });
 

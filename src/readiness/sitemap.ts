@@ -109,7 +109,9 @@ function firstSitemap(attempts: readonly Attempt[], findings: Findings): Attempt
     record(result, findings);
   }
   // A declared sitemap that was never requested could have been the one.
-  if (attempts.some(({ response }) => carriesNoEvidence(response.failure))) findings.incomplete = true;
+  if (attempts.some(({ response }) => carriesNoEvidence(response.failure))) {
+    findings.incomplete = true;
+  }
   return null;
 }
 

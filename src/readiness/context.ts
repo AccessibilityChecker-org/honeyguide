@@ -338,29 +338,24 @@ export async function buildOriginContext(
     homeUrl: home.url,
     homeText: normalisedText(home),
   };
-  const [
-    resources,
-    linkedApiDescriptions,
-    { fixedPages, trustPagesVerified },
-    uaProbes,
-    sampled,
-  ] = await Promise.all([
-    fetchWellKnownResources(http, finalOrigin, caps),
-    fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.json),
-    fetchFixedPages(http, { origin, finalOrigin, finalUrl: home.url }, caps, {
-      getPage,
-      homeLinks,
-    }),
-    options.uaProbes
-      ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
-      : Promise.resolve(null),
-    sampleInteriorPages(getPage, {
-      document: homeDocument,
-      origin,
-      finalUrl: home.url,
-      limit: options.interiorPageLimit,
-    }),
-  ]);
+  const [resources, linkedApiDescriptions, { fixedPages, trustPagesVerified }, uaProbes, sampled] =
+    await Promise.all([
+      fetchWellKnownResources(http, finalOrigin, caps),
+      fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.json),
+      fetchFixedPages(http, { origin, finalOrigin, finalUrl: home.url }, caps, {
+        getPage,
+        homeLinks,
+      }),
+      options.uaProbes
+        ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
+        : Promise.resolve(null),
+      sampleInteriorPages(getPage, {
+        document: homeDocument,
+        origin,
+        finalUrl: home.url,
+        limit: options.interiorPageLimit,
+      }),
+    ]);
   const readable = sampled.filter((page) => !carriesNoEvidence(page.response.failure));
   const graded = gradeUaProbeRateLimits(uaProbes, http.rateLimited - rateLimitedBefore);
 
@@ -742,7 +737,8 @@ function trustPageUrls(
   // Only the primary path under the locale: each extra guess is one more
   // sequential request on a site that has no such page.
   const localized = locale === null ? [] : [`${homeLinks.finalOrigin}/${locale}${paths[0]}`];
-  const first = linkedTrustPage(kind, origin, homeLinks, locale) ?? `${homeLinks.finalOrigin}${paths[0]}`;
+  const first =
+    linkedTrustPage(kind, origin, homeLinks, locale) ?? `${homeLinks.finalOrigin}${paths[0]}`;
   const rest = [...rooted, ...localized].filter((url) => url !== first);
   return [first, ...rest];
 }
