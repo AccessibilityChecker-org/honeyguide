@@ -54,6 +54,7 @@ npx honeyguide --help                             # every flag
 
 The CI gate compares the tier the report actually shows, including the readable floor
 below, so `--fail-on=struggling` never fails a report the tool itself called `operable`.
+Pass a number instead of a tier name for a score threshold.
 
 Each outcome has its own exit code, so a CI job can tell a low score from a site that the
 scanner could not read:
@@ -68,7 +69,6 @@ scanner could not read:
 | 22   | The scan did not finish: the deadline, a budget, or an internal error.            |
 
 Codes 20 to 22 print the reason and the error code on stderr, and print no report.
-Pass a number instead of a tier name for a score threshold.
 
 **Scoring.** One score, 0-100, three parts. Core (75 pts) is what every public site needs
 for agents to reach and read it. Extended (25 pts) is agent-specific surfaces: llms.txt,

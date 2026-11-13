@@ -51,14 +51,10 @@ const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline'] as const;
 const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(' | ');
 
 /**
- * One exit code for each outcome that a CI job handles in a different way.
+ * The exit codes are public: a change breaks the CI jobs of users.
  *
- * 1 and 2 follow the convention of `grep` and `diff`: 1 is "the command ran
- * and the answer is no", 2 is "the command line is wrong". The other codes
- * start at 20, clear of the codes that Node.js uses for its own failures
- * (1 to 14), of `sysexits.h` (64 to 78) and of the shell (126 and up).
- *
- * The codes are public: a change breaks the CI jobs of users.
+ * 1 and 2 follow `grep` and `diff`. The other codes start at 20, clear of
+ * Node.js (1 to 14), `sysexits.h` (64 to 78) and the shell (126 and up).
  */
 export const EXIT = {
   ok: 0,
