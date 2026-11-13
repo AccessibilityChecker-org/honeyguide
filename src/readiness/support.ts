@@ -447,12 +447,10 @@ const YAML_DOCUMENT_URL = 'https://document.invalid/openapi.yaml';
 /**
  * Parse a YAML document with the parser that swagger-parser has.
  *
- * The library takes a URL, not text, so a resolver gives it the body and the
- * other resolvers stay off. YAML from a site is hostile input. The parser
- * stops at a depth of 100. An alias costs the parser nothing, because it names
- * a value that exists, but a validator walks that value once per alias. So a
- * document with more values than characters is refused: only aliases, or a
- * cycle of them, can make one.
+ * The library takes a URL, not text, so a resolver gives it the body. The
+ * parser stops at a depth of 100. A validator walks an aliased value once per
+ * alias, so a document with more values than characters is refused: only
+ * aliases, or a cycle of them, can make one.
  */
 async function parseYamlObject(body: string): Promise<Readonly<Record<string, unknown>> | null> {
   const parser = new SwaggerParser();
