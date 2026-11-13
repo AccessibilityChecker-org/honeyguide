@@ -387,6 +387,16 @@ export function isCutOpenApi(response: HttpResponse): boolean {
 }
 
 /**
+ * True when the part of a cut body that arrived is the start of an OpenAPI
+ * document: a JSON object that names the version key, or that the server sent
+ * as JSON. A document with sorted keys has the version key after the cap.
+ */
+export function isCutOpenApiDocument(response: HttpResponse): boolean {
+  if (!response.ok || !response.truncated || !/^\s*\{/.test(response.body)) return false;
+  return looksLikeOpenApi(response) || /json/i.test(response.headers.text('content-type'));
+}
+
+/**
  * Parse an OpenAPI document into the quality stats the checks report on.
  *
  * Every level walks through a validating accessor, because this is a document
@@ -777,6 +787,7 @@ export function hasApiSurface(context: ScanContext): boolean {
   if (looksLikeOpenApi(resources.openapi) || looksLikeOpenApi(resources.openapiWellKnown)) {
     return true;
   }
+  if ([resources.openapi, resources.openapiWellKnown].some(isCutOpenApiDocument)) return true;
   // `{}` at a well-known path is a catch-all answering JSON, not an API. Each
   // document has to carry at least one of the fields its specification names.
   if (

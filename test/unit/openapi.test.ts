@@ -15,6 +15,7 @@ import { parseOpenApi } from '../../src/readiness/support.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
 import { RICH_HOME } from '../support/fixtures.js';
+import type { StubResponseSpec } from '../support/net.js';
 import { checksById, scanRoutes } from '../support/readiness.js';
 
 const summarize = (spec: unknown): ReturnType<typeof parseOpenApi> =>
@@ -410,27 +411,84 @@ describe('a large document', () => {
     assert.equal(checks['openapi-quality']?.status, 'pass');
   });
 
-  for (const [what, tail] of [
-    ['the read part has the `openapi` key', false],
-    ['the read part does not have the `openapi` key', true],
+  const CAP = 64 * 1024;
+  const WARNING = (path: string): string =>
+    `https://api.example${path} was larger than the response cap, so the OpenAPI checks did not read it`;
+  const PUBLISHED = `OpenAPI spec published (the scanner read the first ${CAP} bytes only; raise maxResponseBytes)`;
+  const NOT_MEASURED = `not measured: the OpenAPI document is too large to check (more than ${CAP} bytes; raise maxResponseBytes)`;
+  const JSON_TYPE = { 'content-type': 'application/vnd.oai.openapi+json' };
+
+  function cutReport(route: StubResponseSpec, path = '/openapi.json'): Promise<ReadinessReport> {
+    return scanRoutes(
+      'https://api.example',
+      { '/': HOME, [path]: route },
+      { maxResponseBytes: CAP },
+    );
+  }
+
+  for (const [what, route, path] of [
+    ['has the `openapi` key', { chunks: [documentOf(200 * 1024)] }, '/openapi.json'],
+    [
+      'has the `openapi` key, on the well-known path',
+      { chunks: [documentOf(200 * 1024)] },
+      '/.well-known/openapi.json',
+    ],
+    [
+      'is a JSON object with a JSON content type',
+      { headers: JSON_TYPE, chunks: [documentOf(200 * 1024, true)] },
+      '/openapi.json',
+    ],
   ] as const) {
-    it(`does not measure a document that the byte cap cuts, when ${what}`, async () => {
-      const report = await reportFor(documentOf(200 * 1024, tail), 64 * 1024);
-      assert.deepEqual(report.warnings, [
-        'https://api.example/openapi.json was larger than the response cap, so the OpenAPI checks did not read it',
-      ]);
+    it(`counts a cut document as published when the read part ${what}`, async () => {
+      const report = await cutReport(route, path);
+      assert.deepEqual(report.warnings, [WARNING(path)]);
+      const checks = checksById(report);
+      assert.equal(checks['openapi-spec']?.status, 'pass');
+      assert.equal(checks['openapi-spec']?.unmeasured, undefined);
+      assert.equal(checks['openapi-spec']?.evidence, PUBLISHED);
+      assert.equal(checks['openapi-quality']?.status, 'na');
+      assert.equal(checks['openapi-quality']?.unmeasured, true);
+      assert.equal(checks['openapi-quality']?.evidence, NOT_MEASURED);
+      assert.notEqual(
+        checks['oauth-discovery']?.evidence,
+        'no API surface detected: check not applicable',
+      );
+    });
+  }
+
+  for (const [what, route] of [
+    [
+      'a JSON object with no key and no JSON content type',
+      { chunks: [documentOf(200 * 1024, true)] },
+    ],
+    [
+      'a JSON array with a JSON content type',
+      { headers: JSON_TYPE, chunks: [`[${documentOf(200 * 1024)}]`] },
+    ],
+  ] as const) {
+    it(`does not measure a cut body that is ${what}`, async () => {
+      const report = await cutReport(route);
+      assert.deepEqual(report.warnings, [WARNING('/openapi.json')]);
       const checks = checksById(report);
       for (const id of ['openapi-spec', 'openapi-quality']) {
         assert.equal(checks[id]?.status, 'na', id);
         assert.equal(checks[id]?.unmeasured, true, id);
-        assert.equal(
-          checks[id]?.evidence,
-          'not measured: the OpenAPI document is too large to check (more than 65536 bytes; raise maxResponseBytes)',
-          id,
-        );
+        assert.equal(checks[id]?.evidence, NOT_MEASURED, id);
       }
     });
   }
+
+  it('does not count a cut error body as a document', async () => {
+    const report = await cutReport({
+      status: 404,
+      headers: JSON_TYPE,
+      chunks: [documentOf(200 * 1024)],
+    });
+    assert.deepEqual(report.warnings, []);
+    const checks = checksById(report);
+    assert.equal(checks['openapi-spec']?.evidence, 'no API surface detected: check not applicable');
+    assert.equal(checks['openapi-quality']?.unmeasured, undefined);
+  });
 
   it('measures a valid document on one path when the byte cap cuts the other path', async () => {
     const report = await scanRoutes(
@@ -449,8 +507,12 @@ describe('a large document', () => {
 
   it('does not take an HTML page for a document, cut or not', async () => {
     const page = `\n <!doctype html><html><body><script>{"openapi":"3.0.3"}</script>${'<p>Not found</p>'.repeat(8000)}</body></html>`;
-    for (const cap of [undefined, 64 * 1024]) {
-      const report = await reportFor(page, cap);
+    for (const cap of [undefined, CAP]) {
+      const report = await scanRoutes(
+        'https://api.example',
+        { '/': HOME, '/openapi.json': { headers: JSON_TYPE, chunks: [page] } },
+        cap === undefined ? {} : { maxResponseBytes: cap },
+      );
       assert.deepEqual(report.warnings, []);
       const checks = checksById(report);
       assert.equal(
