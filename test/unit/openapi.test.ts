@@ -409,6 +409,10 @@ describe('a YAML document', () => {
   it('gets the summary that the same document gets as JSON', async () => {
     assert.deepEqual(await summarizeText(YAML_30), VALID_SUMMARY);
     assert.deepEqual(await summarizeText(`\n\n${YAML_30}`), VALID_SUMMARY);
+    assert.deepEqual(
+      await summarizeText(YAML_30.replace('"openapi": 3.0.3', 'openapi : 3.0.3')),
+      VALID_SUMMARY,
+    );
     const swagger =
       "swagger: '2.0'\ninfo: { title: Items, version: '1.0.0' }\npaths:\n  /items:\n    get:\n" +
       '      operationId: listItems\n      description: List the items in the catalog.\n' +
@@ -467,6 +471,17 @@ describe('a YAML document', () => {
     }
   });
 
+  it('does not take the body of a 404 response for a document', async () => {
+    const report = await scanRoutes('https://api.example', {
+      '/': HOME,
+      '/openapi.yaml': { status: 404, chunks: [YAML_30] },
+    });
+    assert.equal(
+      checksById(report)['openapi-spec']?.evidence,
+      'no API surface detected: check not applicable',
+    );
+  });
+
   it('says which syntax a document that does not parse has', async () => {
     const report = await scanRoutes('https://api.example', {
       '/': HOME,
@@ -475,6 +490,10 @@ describe('a YAML document', () => {
     const spec = checksById(report)['openapi-spec'];
     assert.equal(spec?.status, 'partial');
     assert.equal(spec.evidence, 'OpenAPI spec found but not parseable YAML');
+    assert.equal(
+      checksById(report)['oauth-discovery']?.evidence,
+      'no OAuth/OIDC discovery metadata at well-known paths',
+    );
   });
 
   it('prefers a JSON document to the YAML document', async () => {
@@ -503,6 +522,7 @@ describe('a YAML document', () => {
       'The file openapi: 3.0.3 is not here.\n',
       '<html><body><pre>\nopenapi: 3.0.3\npaths: {}\n</pre></body></html>',
       '# Not found\n  openapi: 3.0.3\n',
+      'openapi-docs: https://api.example/docs\n',
     ]) {
       const report = await scanRoutes('https://api.example', {
         '/': HOME,
