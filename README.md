@@ -97,9 +97,11 @@ in flight and retried once on a transient network error: the homepage (plus one
 content-negotiation variant and three fetches with real AI agent user-agent strings,
 each reading only enough to recognise a challenge page; disable those with
 `--no-ua-probes`), robots.txt, sitemap (HEAD, then GET only if the server refuses HEAD),
-one deliberately nonexistent path (soft-404 probe), up to 4 interior pages, /about,
-/contact and /privacy (their `-us` / `-policy` variants only when the first path does
-not answer), /pricing, /cart, and 19 well-known documents (llms.txt, AGENTS.md, OpenAPI,
+one deliberately nonexistent path (soft-404 probe), up to 4 interior pages, the about,
+contact and privacy pages (the page the homepage links to first, then /about, /contact
+and /privacy, then their `-us` / `-policy` variants, then the same paths under the
+homepage locale such as `/en-US/about`, each only when the one before does not answer),
+/pricing, /cart, and 19 well-known documents (llms.txt, AGENTS.md, OpenAPI,
 MCP, OAuth, UCP, and friends). A failed response is read to 256 KB at most, since
 nothing is graded on a 404 page's content. Everything goes out in one wave, so a scan
 of a responsive site takes a few seconds.

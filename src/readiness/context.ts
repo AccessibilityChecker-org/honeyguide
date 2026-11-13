@@ -287,7 +287,7 @@ export async function buildOriginContext(
   // after them; two waves cost a whole round of latency on every scan.
   const [resources, fixedPages, uaProbes, sampled] = await Promise.all([
     fetchWellKnownResources(http, origin, caps),
-    fetchFixedPages(http, origin, caps),
+    fetchFixedPages(http, origin, caps, { document: homeDocument, finalOrigin, homeUrl: home.url }),
     options.uaProbes
       ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
       : Promise.resolve(null),
@@ -488,32 +488,174 @@ async function probeSitemap(
   return http.get(`${origin}/sitemap.xml`, { maxBytes });
 }
 
+/** What the homepage tells the trust-page lookup: its links and where it landed. */
+interface HomeLinks {
+  readonly document: HtmlDocument;
+  readonly finalOrigin: string;
+  readonly homeUrl: string;
+}
+
+type TrustKind = 'about' | 'contact' | 'privacy';
+
+interface TrustPattern {
+  /** The root paths to try, primary first. */
+  readonly paths: readonly [string, ...string[]];
+  /** A last path segment that names this page. */
+  readonly slug: RegExp;
+  /** Link text that is the name of this page, and not a sentence that starts with it. */
+  readonly text: RegExp;
+}
+
+const TRUST_PATTERNS: Readonly<Record<TrustKind, TrustPattern>> = {
+  about: {
+    paths: ['/about', '/about-us'],
+    slug: /^about(?:[-_]us)?$/i,
+    text: /^about(?:\s+us)?$/i,
+  },
+  contact: {
+    paths: ['/contact', '/contact-us'],
+    slug: /^contact(?:[-_]us)?$/i,
+    text: /^contact(?:\s+us)?$/i,
+  },
+  privacy: {
+    paths: ['/privacy', '/privacy-policy'],
+    slug: /^privacy(?:[-_](?:policy|notice|statement))?$/i,
+    text: /^privacy(?:\s+(?:policy|notice|statement))?$/i,
+  },
+};
+
+/**
+ * Trust pages sit near the top of a site. A link deeper than this that says
+ * "Privacy" is an article about privacy, not the site's own policy.
+ */
+const MAX_TRUST_LINK_DEPTH = 2;
+
+/**
+ * A slug alone names the page only one level down: `/blog/privacy` is a post,
+ * and `/privacy` is the policy.
+ */
+const MAX_SLUG_ONLY_DEPTH = 1;
+
+/** A first path segment such as `en`, `nl` or `en-US`. */
+const LOCALE_SEGMENT = /^([a-z]{2})(?:[-_][A-Za-z]{2,4})?$/;
+
 async function fetchFixedPages(
   http: HttpClient,
   origin: string,
   caps: Readonly<Record<DocumentKind, number>>,
+  homeLinks: HomeLinks,
 ): Promise<FixedPages> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
+  const trustPage = (kind: TrustKind): Promise<HttpResponse> =>
+    firstAnswering(http, trustPageUrls(kind, origin, homeLinks), caps.html);
   const [robots, notFound, markdown, sitemapHead, about, contact, privacy] = await Promise.all([
     http.get(`${origin}/robots.txt`, { maxBytes: caps.text }),
     http.get(`${origin}${probePath}`, { maxBytes: caps.html }),
     http.get(origin, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
     probeSitemap(http, origin, caps.text),
-    firstAnswering(http, [`${origin}/about`, `${origin}/about-us`], caps.html),
-    firstAnswering(http, [`${origin}/contact`, `${origin}/contact-us`], caps.html),
-    firstAnswering(http, [`${origin}/privacy`, `${origin}/privacy-policy`], caps.html),
+    trustPage('about'),
+    trustPage('contact'),
+    trustPage('privacy'),
   ]);
 
   return { robots, notFound, markdown, sitemapHead, about, contact, privacy };
 }
 
 /**
- * The first of these paths that answers, trying the next only when one fails.
+ * Where to look for one trust page, in order: the page the homepage links to,
+ * the fixed root paths, then the same paths under the homepage's locale.
  *
- * The variants used to be fetched in parallel with their primaries and the
- * first success kept. The result is identical -- the first that answers, else
- * the primary -- and three requests fewer on every site whose `/about`,
- * `/contact` and `/privacy` exist, which is most of them.
+ * The link comes first because it is what the site itself calls that page. A
+ * site such as MDN keeps its about page at `/en-US/about`, which no fixed root
+ * path reaches.
+ */
+function trustPageUrls(
+  kind: TrustKind,
+  origin: string,
+  homeLinks: HomeLinks,
+): readonly [string, ...string[]] {
+  const { paths } = TRUST_PATTERNS[kind];
+  const locale = localePrefix(homeLinks);
+  const rooted = paths.map((path) => `${origin}${path}`);
+  const localized =
+    locale === null ? [] : paths.map((path) => `${homeLinks.finalOrigin}/${locale}${path}`);
+  const first = linkedTrustPage(kind, origin, homeLinks, locale) ?? `${origin}${paths[0]}`;
+  const rest = [...new Set([...rooted, ...localized])].filter((url) => url !== first);
+  return [first, ...rest];
+}
+
+/** The first same-origin homepage link that names this trust page, if any. */
+function linkedTrustPage(
+  kind: TrustKind,
+  origin: string,
+  homeLinks: HomeLinks,
+  locale: string | null,
+): string | null {
+  const pattern = TRUST_PATTERNS[kind];
+  for (const link of homeLinks.document.links()) {
+    const href = resolveAgainst(link.href, homeLinks.homeUrl);
+    const candidate = href === null ? null : internalPath(href, origin, homeLinks.finalOrigin);
+    if (candidate === null) continue;
+    if (namesTrustPage(pattern, link.text, localSegments(candidate.path, locale))) {
+      return candidate.url;
+    }
+  }
+  return null;
+}
+
+/** The path segments after the locale prefix, when the path has one. */
+function localSegments(path: string, locale: string | null): readonly string[] {
+  const segments = path.split('/').filter((segment) => segment !== '');
+  return locale !== null && segments[0] === locale ? segments.slice(1) : segments;
+}
+
+function namesTrustPage(
+  pattern: TrustPattern,
+  linkText: string,
+  segments: readonly string[],
+): boolean {
+  if (segments.length === 0 || segments.length > MAX_TRUST_LINK_DEPTH) return false;
+  if (pattern.text.test(linkText.trim().replace(/\s+/g, ' '))) return true;
+  return segments.length <= MAX_SLUG_ONLY_DEPTH && pattern.slug.test(segments.at(-1) ?? '');
+}
+
+/**
+ * A relative link resolves against the page it is on. On a homepage that
+ * redirects to `/en-US/`, `about` means `/en-US/about`, not `/about`.
+ */
+function resolveAgainst(href: string, base: string): string | null {
+  if (href.startsWith('#') || NON_HTTP_SCHEME.test(href)) return null;
+  try {
+    return new URL(href, base).href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The first path segment of the homepage URL, when it is a locale.
+ *
+ * A two-letter segment is a locale only when the page language agrees with it:
+ * `/en-US/` on an English page is one, `/my/` on an English page is not.
+ */
+function localePrefix(homeLinks: HomeLinks): string | null {
+  let pathname: string;
+  try {
+    pathname = new URL(homeLinks.homeUrl).pathname;
+  } catch {
+    return null;
+  }
+  const first = pathname.split('/')[1] ?? '';
+  const language = LOCALE_SEGMENT.exec(first)?.[1]?.toLowerCase();
+  const pageLanguage = homeLinks.document.lang?.trim().slice(0, 2).toLowerCase();
+  return language !== undefined && language === pageLanguage ? first : null;
+}
+
+/**
+ * The first of these URLs that answers, trying the next only when one fails.
+ *
+ * Most sites answer the first URL, so a sequential search costs one request
+ * where a parallel one costs the whole list.
  */
 async function firstAnswering(
   http: HttpClient,

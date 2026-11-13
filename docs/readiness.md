@@ -206,7 +206,7 @@ agents" rather than as unassigned.
 | `json-ld`                 | 3   | Valid JSON-LD incl. Organization/WebSite.                                                                                        | always                             |
 | `high-value-schema`       | 2   | Product/Offer/Article/FAQPage/BreadcrumbList/HowTo/…                                                                             | always                             |
 | `org-schema-completeness` | 2   | Organization node carries contactPoint, address, sameAs.                                                                         | always                             |
-| `trust-pages`             | 2   | /about, /contact, /privacy (or variants) with ≥500 chars each.                                                                   | always                             |
+| `trust-pages`             | 2   | /about, /contact, /privacy (homepage link, fixed path or locale path) with ≥500 chars each.                                      | always                             |
 | `content-freshness`       | 1   | Last-Modified, modified-time meta, `dateModified`, or `<time datetime>`.                                                         | always                             |
 | `context-budget`          | 1   | Every measured page's extracted text ≤100K chars (~25K tokens).                                                                  | always                             |
 | `interior-pages-render`   | 2   | Samples up to 4 same-origin pages linked from the homepage (redirect-aware) and verifies each is server-rendered.                | only if interior links exist       |

@@ -15,9 +15,10 @@ import {
 } from '../../src/readiness/support.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
-import type { ScanContext } from '../../src/readiness/types.js';
+import type { ReadinessCheck, ReadinessReport, ScanContext } from '../../src/readiness/types.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
+import type { Route, Routes } from '../support/readiness.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
 
 describe('readiness: a well-built store', () => {
@@ -1049,5 +1050,154 @@ describe('readiness: trust pages that are nothing but navigation', () => {
     const report = await scanRoutes('https://chrome.example', routes, { uaProbes: false });
     const trust = report.checks.find((check) => check.id === 'trust-pages');
     assert.notEqual(trust?.status, 'pass', trust?.evidence);
+  });
+});
+
+describe('readiness: trust pages that the homepage links to', () => {
+  // Shaped on MDN: the root redirects to a locale, the about page lives under
+  // that locale, and the footer links to it. The fixed root paths all 404.
+  const html = { 'content-type': 'text/html' };
+  const page = (title: string, body: string): string =>
+    `<html lang="en"><head><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`;
+  const copy = (text: string): string => `<p>${text.repeat(12)}</p>`;
+  const home = (footer: string): string =>
+    page('Docs', `${copy('Resources for developers, by developers. ')}<footer>${footer}</footer>`);
+  const localeSite = (footer: string): Routes => ({
+    '/': { status: 302, headers: { location: '/en-US/' }, chunks: [] },
+    '/en-US/': { headers: html, chunks: [home(footer)] },
+    '/en-US/about': {
+      headers: html,
+      chunks: [page('About', copy('We document the open web for everyone who builds it. '))],
+    },
+    '/en-US/contact': {
+      headers: html,
+      chunks: [page('Contact', copy('Write to the team through the community forum or by post. '))],
+    },
+    '/en-US/legal/privacy-notice': {
+      headers: html,
+      chunks: [page('Privacy notice', copy('What we collect, why, and how long we keep it. '))],
+    },
+  });
+  const trustOf = (report: ReadinessReport): ReadinessCheck | undefined =>
+    report.checks.find((check) => check.id === 'trust-pages');
+
+  it('finds the about and privacy links and the contact page under the locale prefix', async () => {
+    const routes = localeSite(
+      '<a href="/en-US/about">About</a> <a href="/en-US/legal/privacy-notice">Privacy notice</a>',
+    );
+    const report = await scanRoutes('https://docs.example', routes, { uaProbes: false });
+    const trust = trustOf(report);
+    assert.equal(trust?.status, 'pass', trust?.evidence);
+  });
+
+  it('still reports the about page as missing on a site that has none', async () => {
+    const routes: Record<string, Route> = {
+      ...localeSite('<a href="/en-US/legal/privacy-notice">Privacy notice</a>'),
+    };
+    delete routes['/en-US/about'];
+    const report = await scanRoutes('https://docs.example', routes, { uaProbes: false });
+    const trust = trustOf(report);
+    assert.equal(trust?.status, 'partial', trust?.evidence);
+    assert.match(trust?.evidence ?? '', /missing: about$/);
+  });
+
+  it('follows neither a link to another origin nor a deep article that only says "Privacy"', async () => {
+    const routes: Record<string, Route> = {
+      ...localeSite(
+        '<a href="https://www.other.example/about">About</a> ' +
+          '<a href="/en-US/docs/Web/Privacy">Privacy</a>',
+      ),
+      '/en-US/docs/Web/Privacy': {
+        headers: html,
+        chunks: [page('Privacy on the web', copy('Browsers limit tracking in several ways. '))],
+      },
+    };
+    delete routes['/en-US/about'];
+    delete routes['/en-US/legal/privacy-notice'];
+    const fetcher = routedFetch(routes);
+    const report = await checkReadiness('https://docs.example', {
+      fetch: fetcher.fetch,
+      resolveDns: stubResolver({}),
+      uaProbes: false,
+    });
+    const requested = fetcher.requests.map((request) => request.url);
+    assert.ok(!requested.some((url) => url.includes('other.example')), 'left the origin');
+    assert.match(trustOf(report)?.evidence ?? '', /missing: about, privacy$/);
+  });
+
+  it('takes a link by its text only when the text is the name of the page', async () => {
+    const routes: Record<string, Route> = {
+      ...localeSite('<a href="/en-US/stories">About our new reference docs</a>'),
+      '/en-US/stories': {
+        headers: html,
+        chunks: [page('Stories', copy('A long post about the new reference pages. '))],
+      },
+    };
+    delete routes['/en-US/about'];
+    const fetcher = routedFetch(routes);
+    await checkReadiness('https://docs.example', {
+      fetch: fetcher.fetch,
+      resolveDns: stubResolver({}),
+      uaProbes: false,
+    });
+    const paths = fetcher.requests.map((request) => new URL(request.url).pathname);
+    assert.equal(paths.filter((path) => path === '/en-US/stories').length, 1, 'only the sample');
+  });
+
+  it('resolves a relative link against the page the homepage landed on', async () => {
+    const routes = localeSite('<a href="legal/privacy-notice">Privacy notice</a>');
+    const report = await scanRoutes('https://docs.example', routes, { uaProbes: false });
+    const trust = trustOf(report);
+    assert.equal(trust?.status, 'pass', trust?.evidence);
+  });
+
+  const requestedPaths = async (routes: Routes): Promise<string[]> => {
+    const fetcher = routedFetch(routes);
+    await checkReadiness('https://plain.example', {
+      fetch: fetcher.fetch,
+      resolveDns: stubResolver({}),
+      uaProbes: false,
+    });
+    return fetcher.requests.map((request) => new URL(request.url).pathname);
+  };
+  const count = (paths: readonly string[], wanted: string): number =>
+    paths.filter((path) => path === wanted).length;
+  const trustPage = (title: string): Route => ({
+    headers: html,
+    chunks: [page(title, copy(`${title} of a small workshop that makes boots. `))],
+  });
+
+  it('uses the linked page before the fixed root path', async () => {
+    const paths = await requestedPaths({
+      '/': { headers: html, chunks: [home('<a href="/company/about-us">About us</a>')] },
+      '/company/about-us': trustPage('About us'),
+      '/about': trustPage('About'),
+    });
+    assert.equal(count(paths, '/about'), 0, 'the root path was tried although the link answered');
+  });
+
+  it('does not take a deeper link on its slug alone, or a link whose text only starts with "About"', async () => {
+    const paths = await requestedPaths({
+      '/': {
+        headers: html,
+        chunks: [
+          home(
+            '<a href="/blog/privacy">Why privacy matters</a> <a href="/cookies">About cookies</a>',
+          ),
+        ],
+      },
+      '/blog/privacy': trustPage('Why privacy matters'),
+      '/cookies': trustPage('About cookies'),
+    });
+    assert.equal(count(paths, '/blog/privacy'), 1, 'only the interior sample');
+    assert.equal(count(paths, '/cookies'), 1, 'only the interior sample');
+  });
+
+  it('treats a first path segment as a locale only when the page language agrees', async () => {
+    const paths = await requestedPaths({
+      '/': { status: 302, headers: { location: '/my/' }, chunks: [] },
+      '/my/': { headers: html, chunks: [home('')] },
+    });
+    assert.equal(count(paths, '/my/about'), 0, '"my" is not the language of the page');
   });
 });

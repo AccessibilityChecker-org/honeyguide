@@ -34,6 +34,13 @@ carries its own format version, and any calibration change is listed here.
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
 
+### Fixed
+
+- `trust-pages` finds the about, contact and privacy pages that the homepage links to on
+  the same origin. When no link names a page, the scan tries the fixed root paths, and
+  then the same paths under the locale prefix of the homepage URL. MDN keeps its about
+  page at `/en-US/about`, and the scan reported it as missing.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this
