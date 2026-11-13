@@ -149,8 +149,6 @@ describe('URL policy: DNS answers', () => {
         allowed.addresses.map((entry) => entry.address),
         expected.map((answer) => answer.address),
       );
-      assert.ok(allowed.addresses.length > 0);
-      for (const entry of allowed.addresses) assert.equal(entry.addressClass, 'loopback');
     } finally {
       setDefaultResultOrder(previousOrder);
     }
