@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
 import { main } from '../../src/cli/main.js';
+import { MAX_TREE_DEPTH } from '../../src/html/document.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
 import { runOnFakeClock } from '../support/time.js';
@@ -112,6 +113,33 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
     // what is left, and its request ends when the one deadline ends.
     assert.equal(domRequestEndedAt, 3_000, 'the DOM phase got its own deadline');
     assert.match(sink.err.join('\n'), /at most 3s/);
+  });
+});
+
+describe('CLI: --dom reads the tree that a browser builds', () => {
+  it('stops at the nesting depth where an HTML parser stops', async () => {
+    // jsdom has no depth limit, and a rule that reads the ancestors of each
+    // node is quadratic in depth: 60 KB of nested divs blocked the command
+    // for seconds, and 120 KB overflowed the stack.
+    const depth = MAX_TREE_DEPTH * 2;
+    const deep = `<title>Deep</title>${'<div onclick="x()">'.repeat(depth)}x`;
+    currentFetch = routedFetch({
+      ...ROUTES,
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [deep] },
+    }).fetch;
+    const sink = collector();
+    await main(
+      [TARGET, '--dom', '--json', '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
+
+    const { dom } = JSON.parse(sink.out.join('\n')) as {
+      dom: { violations: { id: string; nodes: number }[] };
+    };
+    assert.deepEqual(
+      dom.violations.filter((finding) => finding.id === 'honeyguide-nonsemantic-control'),
+      [{ id: 'honeyguide-nonsemantic-control', agentImpact: 'blocker', nodes: MAX_TREE_DEPTH }],
+    );
   });
 });
 

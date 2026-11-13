@@ -34,6 +34,12 @@ carries its own format version, and any calibration change is listed here.
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
 
+### Fixed
+
+- `--dom` stops at 512 levels of nesting, where an HTML parser in a browser stops. A
+  60 KB page of nested elements with click handlers blocked the command for seconds,
+  and a 120 KB page ended the DOM scan with a stack overflow.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this
