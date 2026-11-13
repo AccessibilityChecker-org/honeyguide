@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/fallow/schema.json",
-  "entry": ["scripts/*.{js,mjs}", "examples/*.js", "test/**/*.test.ts"],
+  "entry": ["scripts/*.{js,mjs}", "tools/*.ts", "examples/*.js", "test/**/*.test.ts"],
   "ignoreDependencies": ["playwright"],
   "typeAware": {
     "enabled": true,

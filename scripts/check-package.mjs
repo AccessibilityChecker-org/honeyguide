@@ -36,6 +36,7 @@ const FORBIDDEN = [
   /^build\//,
   /^validation\//,
   /^scripts\//,
+  /^tools\//,
   /^\.github\//,
   /\.test\.(?:js|ts)$/,
   /^node_modules\//,
