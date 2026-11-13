@@ -201,7 +201,7 @@ export class ScanBudget {
    * being an end-to-end limit the moment one of those hangs.
    */
   async race<T>(work: Promise<T>, label: string, limitMs = this.remainingMs): Promise<T> {
-    const budgetedMs = Math.max(1, Math.min(limitMs, this.remainingMs));
+    const budgetedMs = this.timeoutFor(limitMs);
     using request = this.signalForRequest(budgetedMs);
     return await Promise.race([work, this.rejectWhenAborted(request.signal, label, budgetedMs)]);
   }

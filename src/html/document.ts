@@ -20,6 +20,8 @@
 import { parse } from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 
+import { INLINE_HIDDEN, NEVER_HIDDEN_ROOTS } from '../markup-hidden.js';
+
 type ParsedNode = DefaultTreeAdapterMap['node'];
 type ParsedElement = DefaultTreeAdapterMap['element'];
 type ParsedText = DefaultTreeAdapterMap['textNode'];
@@ -40,18 +42,6 @@ const NON_RENDERED: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The two elements an inline `display: none` does NOT hide, for our purposes.
- *
- * `<body style="display:none">` and `<html style="display:none">` are the
- * anti-flicker pattern that a site's own JavaScript removes on load. Treating
- * them as hidden zeroed the whole page's text and reported a perfectly
- * server-rendered page as blank.
- */
-const NEVER_MARKUP_HIDDEN: ReadonlySet<string> = new Set(['html', 'body']);
-
-const INLINE_HIDDEN = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:;|!|$)/i;
-
-/**
  * Is this element hidden by something decidable from the markup alone?
  *
  * Only two cases, and both are unambiguous without a style engine: the `hidden`
@@ -62,7 +52,7 @@ const INLINE_HIDDEN = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\
  * that hides from assistive technology while the text is still extractable.
  */
 function isMarkupHidden(element: HtmlElement): boolean {
-  if (NEVER_MARKUP_HIDDEN.has(element.tagName)) return false;
+  if (NEVER_HIDDEN_ROOTS.has(element.tagName)) return false;
   if (element.hasAttr('hidden')) return true;
   const style = element.attr('style');
   if (style === undefined) return false;

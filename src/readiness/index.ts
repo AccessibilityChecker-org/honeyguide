@@ -112,20 +112,20 @@ export interface TierBand {
   readonly label: string;
 }
 
+const NOT_READY: TierBand = { minimum: 0, id: 'not-ready', label: 'Not agent-ready' };
+
 /** Score to named tier, best first. Thresholds are Honeyguide's own calibration. */
 export const TIERS: readonly TierBand[] = [
   { minimum: 85, id: 'agent-ready', label: 'Agent-ready' },
   { minimum: 65, id: 'operable', label: 'Operable with friction' },
   { minimum: 40, id: 'struggling', label: 'Agents will struggle' },
-  { minimum: 0, id: 'not-ready', label: 'Not agent-ready' },
+  NOT_READY,
 ];
 
 /** The band a score lands in. Always matches, because the last band starts at 0. */
 export function tierForScore(score: number): TierBand {
   return TIERS.find((band) => score >= band.minimum) ?? NOT_READY;
 }
-
-const NOT_READY: TierBand = { minimum: 0, id: 'not-ready', label: 'Not agent-ready' };
 
 /** Worst to best. The CLI gate compares tiers by this order, not by score. */
 export const TIER_ORDER: readonly Tier[] = ['not-ready', 'struggling', 'operable', 'agent-ready'];
@@ -539,7 +539,7 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
   const origin = normalizeSite(site);
   return withTransport(validated, async (http) => {
     const context = await originPhase(http, origin, validated.resolved);
-    assertOriginReachable(context);
+    assertReachable(context);
     const snapshot = http.budget.snapshot();
     return {
       origin: context.origin,
@@ -853,14 +853,12 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
  * A destination the URL policy refused keeps its own error code, so a caller
  * can tell "your scanner would not go there" apart from "that site is down".
  */
-function assertReachable(context: ScanContext, pageUrl = context.origin): void {
+function assertReachable(
+  context: Pick<OriginContext, 'origin' | 'home'>,
+  pageUrl = context.origin,
+): void {
   if (context.home.status !== 0) return;
   assertResponseReachable(context.home, pageUrl);
-}
-
-function assertOriginReachable(context: OriginContext): void {
-  if (context.home.status !== 0) return;
-  assertResponseReachable(context.home, context.origin);
 }
 
 function assertResponseReachable(home: HttpResponse, target: string): void {
@@ -1033,7 +1031,7 @@ async function runPageProbe(context: ScanContext): Promise<void> {
     // A caller's browser is outside every per-request timeout, so it is bound
     // here by what is left of the scan deadline: without this a hung hook
     // outlived both the deadline and the caller's abort signal.
-    const limitMs = Math.max(1, Math.min(context.budget.remainingMs, context.options.timeoutMs));
+    const limitMs = context.options.timeoutMs;
     using request = context.budget.signalForRequest(limitMs);
     const probed = await context.budget.race(
       hook(context.origin, { signal: request.signal }),
@@ -1161,9 +1159,7 @@ function summariseBucket(
 ): BucketSummary {
   const inBucket = checks.filter((check) => check.bucket === bucket);
   const counted = inBucket.filter((check) => !isInapplicable(check));
-  const available = counted.reduce((total, check) => total + check.weight, 0);
-  const earned = counted.reduce((total, check) => total + creditFor(check), 0);
-  const unmeasured = counted.filter((check) => check.unmeasured === true).length;
+  const { weight: available, earned, unmeasured } = tally(counted);
 
   return {
     earned: available === 0 ? 0 : roundToTenth((earned / available) * points),
@@ -1252,9 +1248,7 @@ function computeProfiles(
       .filter((check): check is ReadinessCheck => check !== undefined && !isInapplicable(check));
     if (counted.length === 0) return [audience, { score: null, applicable: 0 }] as const;
 
-    const weight = counted.reduce((total, check) => total + check.weight, 0);
-    const earned = counted.reduce((total, check) => total + creditFor(check), 0);
-    const unmeasured = counted.filter((check) => check.unmeasured === true).length;
+    const { weight, earned, unmeasured } = tally(counted);
     return [
       audience,
       {
@@ -1265,6 +1259,21 @@ function computeProfiles(
     ] as const;
   });
   return Object.fromEntries(entries) as Readonly<Record<AudienceKey, ProfileScore>>;
+}
+
+interface Tally {
+  readonly weight: number;
+  readonly earned: number;
+  readonly unmeasured: number;
+}
+
+/** The total weight, the earned credit and the unmeasured count of applicable checks. */
+function tally(counted: readonly ReadinessCheck[]): Tally {
+  return {
+    weight: counted.reduce((total, check) => total + check.weight, 0),
+    earned: counted.reduce((total, check) => total + creditFor(check), 0),
+    unmeasured: counted.filter((check) => check.unmeasured === true).length,
+  };
 }
 
 function roundToTenth(value: number): number {

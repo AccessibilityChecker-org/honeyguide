@@ -16,6 +16,8 @@
 
 import { computeAccessibleName, isSubtreeInaccessible } from 'dom-accessibility-api';
 
+import { INLINE_HIDDEN, NEVER_HIDDEN_ROOTS } from './markup-hidden.js';
+
 export const NATIVE_INTERACTIVE: ReadonlySet<string> = new Set([
   'a',
   'button',
@@ -179,17 +181,6 @@ export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): bo
   return inherited;
 }
 
-/**
- * `<html>` and `<body>` are never themselves hidden, whatever their style says.
- *
- * `<body style="display:none">` is the anti-flicker pattern a site's own
- * JavaScript removes on load. `HtmlDocument` has carried this exemption with
- * the incident attached; the DOM engine's filter arrived without it, and every
- * element-level rule went inapplicable on such pages -- which reads as "no
- * controls", not "the scan saw nothing".
- */
-const NEVER_HIDDEN_ROOTS: ReadonlySet<string> = new Set(['html', 'body']);
-
 function subtreeInaccessible(element: Element): boolean {
   if (NEVER_HIDDEN_ROOTS.has(tagName(element))) return false;
   try {
@@ -327,5 +318,3 @@ export function visibleTextLength(doc: Document): number {
   }
   return (clone.textContent ?? '').replace(/\s+/g, ' ').trim().length;
 }
-
-const INLINE_HIDDEN = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:;|!|$)/i;

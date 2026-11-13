@@ -59,6 +59,7 @@ async function loadUndici(): Promise<UndiciModule> {
 
 import { UnsupportedEnvironmentError } from '../errors.js';
 import type { FetchLike } from './http-client.js';
+import { stripBrackets } from './ip.js';
 import type { UrlPolicy } from './url-policy.js';
 
 export interface PinnedFetchOptions {
@@ -218,9 +219,4 @@ function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): v
       callback(...outcome);
     },
   );
-}
-
-/** `[::1]` as written in a URL is `::1` as an address. */
-function stripBrackets(address: string): string {
-  return address.startsWith('[') && address.endsWith(']') ? address.slice(1, -1) : address;
 }

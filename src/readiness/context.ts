@@ -14,7 +14,7 @@
 import { errorMessage } from '../errors.js';
 import { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
-import { wasNeverSent } from '../net/http-client.js';
+import { originOf, wasNeverSent } from '../net/http-client.js';
 import {
   RESOURCE_PATHS,
   type InteriorPage,
@@ -629,14 +629,6 @@ function internalPath(
   // the site never published: the resulting 404 was then reported as the
   // site's failure to render interior pages.
   return { url: url.origin + path + url.search, path };
-}
-
-function originOf(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
 }
 
 async function boundedOpenApi(
