@@ -674,12 +674,7 @@ function namesTrustPage(
  * `/en-US/` on an English page is one, `/my/` on an English page is not.
  */
 function localePrefix(homeLinks: HomeLinks): string | null {
-  let pathname: string;
-  try {
-    pathname = new URL(homeLinks.homeUrl).pathname;
-  } catch {
-    return null;
-  }
+  const { pathname } = new URL(homeLinks.homeUrl);
   const first = pathname.split('/')[1] ?? '';
   const language = LOCALE_SEGMENT.exec(first)?.[1]?.toLowerCase();
   const pageLanguage = homeLinks.document.lang?.trim().slice(0, 2).toLowerCase();
