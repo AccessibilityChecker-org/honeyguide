@@ -99,12 +99,13 @@ describe('final URL: a homepage that redirects to a locale path', () => {
 });
 
 describe('final URL: a homepage that redirects from the apex to www', () => {
-  const llms = `# Site\n\n> A site for agents.\n\n## Docs\n\n- [Guide](${WWW}/guide): the guide\n`;
+  const llms = `# Site\n\n> A site for agents.\n\n## Docs\n\n- [Docs](${WWW}/docs): the docs\n`;
   const sites = {
     [APEX]: { '/': redirect(`${WWW}/`) },
     [WWW]: {
       '/': html(page('Site', '<a href="/guide">Guide</a>')),
       '/guide': html(page('Guide')),
+      '/docs': html(page('Docs')),
       '/llms.txt': text(llms),
       '/about': html(page('About')),
       '/openapi.json': {
@@ -144,6 +145,38 @@ describe('final URL: a homepage that redirects from the apex to www', () => {
     const quality = requireCheck(report, 'llms-quality');
     assert.equal(quality.status, 'pass', quality.evidence);
     assert.deepEqual(originsOf(requests, '/llms.txt'), [WWW]);
+    assert.ok(requests.includes(`${WWW}/docs`), requests.join('\n'));
+  });
+
+  it('samples a link to the typed host and a link to www, and no link to another site', async () => {
+    const links =
+      `<a href="${APEX}/old">Old</a><a href="${WWW}/new">New</a>` +
+      '<a href="https://other.example/away">Away</a>';
+    const { requests } = await scan(APEX, {
+      [APEX]: { '/': redirect(`${WWW}/`), '/old': html(page('Old')) },
+      [WWW]: { '/': html(page('Site', links)), '/new': html(page('New')) },
+    });
+    assert.ok(requests.includes(`${APEX}/old`), requests.join('\n'));
+    assert.ok(requests.includes(`${WWW}/new`), requests.join('\n'));
+    assert.ok(
+      !requests.some((url) => url.startsWith('https://other.example')),
+      requests.join('\n'),
+    );
+  });
+
+  it('removes only a leading "www." when it compares two hosts', async () => {
+    const typed = 'https://a-www.s.example';
+    const landed = 'https://www.a-www.s.example';
+    const { report, requests } = await scan(
+      typed,
+      { [typed]: { '/': redirect(`${landed}/`) }, [landed]: { '/': html(page('Site')) } },
+      { probe: true },
+    );
+    assert.deepEqual(
+      report.warnings.filter((line) => line.includes(LOCATION_WARNING)),
+      [],
+    );
+    assert.ok(requests.includes('https://mcp.a-www.s.example'), requests.join('\n'));
   });
 
   it('sends the API error probe to www', async () => {

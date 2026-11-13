@@ -13,6 +13,7 @@
  */
 
 import { parseJsonObject } from '../../validate.js';
+import { probeOrigin } from '../mcp-probe.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import {
   describeStatus,
@@ -230,7 +231,7 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
 
 /**
  * Active probe, `--probe` only. Same-origin by construction: the endpoint is
- * built from the origin where the homepage landed rather than taken from a document the target
+ * built from the probe origin rather than taken from a document the target
  * controls.
  */
 async function answersJsonRpc(context: ScanContext): Promise<boolean> {
@@ -241,7 +242,7 @@ async function answersJsonRpc(context: ScanContext): Promise<boolean> {
 
 async function postsJsonRpc(context: ScanContext): Promise<boolean> {
   const response = await context.http.postJson(
-    `${context.finalOrigin}/api/mcp`,
+    `${probeOrigin(context)}/api/mcp`,
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     { maxBytes: 256 * 1024, noRetry: true },
   );

@@ -12,10 +12,10 @@
  * party the operator never agreed to contact. So candidates are split by
  * provenance:
  *
- *   - origin-derived (`/api/mcp`, `/mcp` on the origin where the homepage
- *     landed, and the `mcp.<domain>` convention) are built from the site that
- *     the scan reads and are probed by default. A homepage redirect moves
- *     them with every other request of the scan.
+ *   - origin-derived (`/api/mcp`, `/mcp` on the probe origin, and the
+ *     `mcp.<domain>` convention) are built from the operator's own input and
+ *     are probed by default. The target controls the homepage redirect, so
+ *     the probe origin follows it only within one site: see `probeOrigin`.
  *   - target-supplied endpoints are probed ONLY when same-origin, unless the
  *     operator names the extra hosts explicitly
  *
@@ -27,7 +27,7 @@
  * assumption about someone else's server, so it needs to be asked for.
  */
 
-import { storefrontMcp } from './support.js';
+import { isSameSite, storefrontMcp } from './support.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { asRecord, asString, isRecord, parseJsonValue } from '../validate.js';
 import type {
@@ -130,17 +130,35 @@ function startsWithIgnoringCase(haystack: string, lowerNeedle: string, at: numbe
 }
 
 /**
+ * The origin that the active probes contact.
+ *
+ * The scan reads the site where the homepage landed, but a probe sends POST
+ * requests, and the target chooses the redirect. The probe follows the
+ * redirect to `www.` or to HTTPS on the same host. It follows a redirect to
+ * another site only when the operator permitted that host.
+ */
+export function probeOrigin(context: ScanContext): string {
+  const { origin, finalOrigin, options } = context;
+  if (isSameSite(origin, finalOrigin) || options.probeAllowCrossOrigin) return finalOrigin;
+  const landed = new URL(finalOrigin).hostname;
+  return options.probeEndpointHosts.some((host) => host.toLowerCase().trim() === landed)
+    ? finalOrigin
+    : origin;
+}
+
+/**
  * Collect candidate endpoints from already-fetched context, tagged by where
  * they came from. Filtering by provenance happens in `allowedEndpoints`, so the
  * discovery logic and the trust decision stay separately testable.
  */
 export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] {
+  const base = probeOrigin(context);
   const found = new Map<string, EndpointCandidate>();
   const add = (raw: unknown, provenance: EndpointProvenance): void => {
     if (typeof raw !== 'string' || raw === '') return;
     let absolute: string;
     try {
-      absolute = new URL(raw, `${context.finalOrigin}/`).toString().replace(/\/$/, '');
+      absolute = new URL(raw, `${base}/`).toString().replace(/\/$/, '');
     } catch {
       return;
     }
@@ -168,12 +186,12 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
   // anything else the target's documents name.
   add(storefrontMcp(context)?.endpoint ?? undefined, 'target-supplied');
 
-  add(`${context.finalOrigin}/api/mcp`, 'origin-derived');
-  add(`${context.finalOrigin}/mcp`, 'origin-derived');
-  // The `mcp.<domain>` convention. Derived from the origin where the homepage
-  // landed, not from anything the target's documents say.
+  add(`${base}/api/mcp`, 'origin-derived');
+  add(`${base}/mcp`, 'origin-derived');
+  // The `mcp.<domain>` convention. Derived from the probe origin, not from
+  // anything the target's documents say.
   try {
-    const host = new URL(context.finalOrigin).hostname.replace(/^www\./, '');
+    const host = new URL(base).hostname.replace(/^www\./, '');
     if (!host.startsWith('mcp.')) add(`https://mcp.${host}`, 'origin-derived');
   } catch {
     // A malformed origin never reaches here; the scan validated it already.
@@ -259,7 +277,7 @@ interface Session {
 
 /** Run the suite against the first endpoint that answers. */
 export async function probeMcpQuality(context: ScanContext): Promise<McpReport> {
-  const candidates = allowedEndpoints(discoverMcpEndpoints(context), context.finalOrigin, {
+  const candidates = allowedEndpoints(discoverMcpEndpoints(context), probeOrigin(context), {
     allowCrossOrigin: context.options.probeAllowCrossOrigin,
     allowedHosts: context.options.probeEndpointHosts,
   });

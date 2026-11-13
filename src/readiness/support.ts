@@ -69,6 +69,16 @@ export interface RobotsPolicy {
   sitemaps(): readonly string[];
 }
 
+/**
+ * True when two URLs are on one site: the same host apart from a `www.` prefix,
+ * on the same port. A change of scheme alone keeps the site.
+ */
+export function isSameSite(first: string, second: string): boolean {
+  const [one, other] = [new URL(first), new URL(second)];
+  const bare = (url: URL): string => url.hostname.replace(/^www\./, '');
+  return bare(one) === bare(other) && one.port === other.port;
+}
+
 /** Parse a robots.txt body for the given origin. Never throws. */
 export function parseRobots(body: string, origin = 'https://robots.invalid'): RobotsPolicy {
   const text = typeof body === 'string' ? body : '';

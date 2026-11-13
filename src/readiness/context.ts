@@ -30,7 +30,7 @@ import {
   type UaProbe,
 } from './types.js';
 import { fetchSitemap } from './sitemap.js';
-import { parseOpenApi, parseRobots, summarizeJsonLd } from './support.js';
+import { isSameSite, parseOpenApi, parseRobots, summarizeJsonLd } from './support.js';
 
 /**
  * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
@@ -615,13 +615,9 @@ function internalPath(
   return { url: url.origin + path + url.search, path };
 }
 
-/**
- * True when the redirect changed more than the scheme or a `www.` prefix: the
- * homepage landed on another path or another domain.
- */
+/** True when the homepage landed on another site or on another path. */
 function landedElsewhere(origin: string, finalUrl: string): boolean {
-  const bare = (url: string): string => new URL(url).hostname.replace(/^www\./, '');
-  return bare(finalUrl) !== bare(origin) || new URL(finalUrl).pathname !== '/';
+  return !isSameSite(origin, finalUrl) || new URL(finalUrl).pathname !== '/';
 }
 
 function originOf(url: string): string | null {

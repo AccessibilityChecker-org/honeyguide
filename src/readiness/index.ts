@@ -63,7 +63,7 @@ import { protocolChecks } from './checks/protocols.js';
 import { securityChecks } from './checks/security.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
-import { probeMcpQuality } from './mcp-probe.js';
+import { probeMcpQuality, probeOrigin } from './mcp-probe.js';
 import { nowIso } from './support.js';
 import type {
   AudienceKey,
@@ -693,6 +693,12 @@ async function originPhase(
   );
 
   if (!resolved.probe) return context;
+  if (probeOrigin(homepage) !== context.finalOrigin) {
+    context.warnings.push(
+      `the homepage redirected to another site (${new URL(context.finalOrigin).host}), so the MCP probe ` +
+        `stayed on ${new URL(origin).host}: pass probeEndpointHosts or --probe-cross-origin to probe it`,
+    );
+  }
   // The MCP suite is score-neutral except for the single mcp-quality emerging
   // signal, so a scan scores the same with and without --probe.
   try {

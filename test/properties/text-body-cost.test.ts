@@ -102,6 +102,7 @@ function contextFor(body: string): ScanContext {
   );
   return {
     origin: 'https://sweep.example',
+    finalOrigin: 'https://sweep.example',
     openapi: null,
     text: '',
     document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },

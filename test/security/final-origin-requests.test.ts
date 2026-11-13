@@ -83,6 +83,95 @@ describe('final origin: the DNS check covers the host where the homepage landed'
 });
 
 /**
+ * `--probe` sends POST requests. The scanned site chooses the redirect, so a
+ * redirect must not choose the host that receives them.
+ */
+describe('final origin: the active probes after a redirect to another site', () => {
+  const other = 'https://other.example';
+  const sites = {
+    [APEX]: { '/': { status: 301, headers: { location: `${other}/` } } },
+    [other]: { '/': HOME },
+  };
+
+  const postedHosts = async (options: {
+    probeEndpointHosts?: readonly string[];
+    probeAllowCrossOrigin?: boolean;
+  }): Promise<{ hosts: string[]; warnings: readonly string[] }> => {
+    const posted = new Set<string>();
+    const routed = originRoutedFetch(sites);
+    const recording = (async (input: string, init: RequestInit) => {
+      if (init.method === 'POST') posted.add(new URL(input).hostname);
+      return routed.fetch(input, init);
+    }) as unknown as typeof fetch;
+    const report = await checkReadiness(APEX, {
+      fetch: recording,
+      probe: true,
+      uaProbes: false,
+      resolveDns: async () => [PUBLIC],
+      ...options,
+    });
+    return { hosts: [...posted].sort(), warnings: report.warnings };
+  };
+
+  it('sends no POST to the other site and says that the probe stayed', async () => {
+    const { hosts, warnings } = await postedHosts({});
+    assert.deepEqual(hosts, ['mcp.s.example', 's.example']);
+    assert.ok(
+      warnings.some((line) => line.includes('the MCP probe stayed on s.example')),
+      warnings.join('\n'),
+    );
+  });
+
+  it('probes the other site when the operator names its host', async () => {
+    const { hosts, warnings } = await postedHosts({ probeEndpointHosts: ['Other.example '] });
+    assert.deepEqual(hosts, ['mcp.other.example', 'other.example']);
+    assert.ok(!warnings.some((line) => line.includes('the MCP probe stayed')), warnings.join('\n'));
+  });
+
+  it('probes the other site when the operator permits every cross-origin endpoint', async () => {
+    const { hosts } = await postedHosts({ probeAllowCrossOrigin: true });
+    assert.deepEqual(hosts, ['mcp.other.example', 'other.example']);
+  });
+
+  it('follows a redirect to www on the same site', async () => {
+    const posted = new Set<string>();
+    const routed = originRoutedFetch({ [APEX]: APEX_ROUTES, [WWW]: { '/': HOME } });
+    const recording = (async (input: string, init: RequestInit) => {
+      if (init.method === 'POST') posted.add(new URL(input).hostname);
+      return routed.fetch(input, init);
+    }) as unknown as typeof fetch;
+    const report = await checkReadiness(APEX, {
+      fetch: recording,
+      probe: true,
+      uaProbes: false,
+      resolveDns: async () => [PUBLIC],
+    });
+    assert.deepEqual([...posted].sort(), ['mcp.s.example', 'www.s.example']);
+    assert.ok(!report.warnings.some((line) => line.includes('the MCP probe stayed')));
+  });
+
+  it('treats another port on the same host as another site', async () => {
+    const ported = 'https://s.example:8443';
+    const posted = new Set<string>();
+    const routed = originRoutedFetch({
+      [APEX]: { '/': { status: 301, headers: { location: `${ported}/` } } },
+      [ported]: { '/': HOME },
+    });
+    const recording = (async (input: string, init: RequestInit) => {
+      if (init.method === 'POST') posted.add(new URL(input).host);
+      return routed.fetch(input, init);
+    }) as unknown as typeof fetch;
+    await checkReadiness(APEX, {
+      fetch: recording,
+      probe: true,
+      uaProbes: false,
+      resolveDns: async () => [PUBLIC],
+    });
+    assert.ok(!posted.has('s.example:8443'), [...posted].join(', '));
+  });
+});
+
+/**
  * Two local servers behind names that no real resolver knows. A request can
  * reach them only on the address that the policy approved for the name.
  */

@@ -668,6 +668,7 @@ describe('readiness: regexes over site-controlled documents', () => {
     const llms = { ok: true, status: 200, body: blanks, headers } as unknown as HttpResponse;
     const context = {
       origin: 'https://x.example',
+      finalOrigin: 'https://x.example',
       openapi: null,
       text: '',
       document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
@@ -696,6 +697,7 @@ describe('readiness: regexes over site-controlled documents', () => {
     const llms = { ok: true, status: 200, body: prefixes, headers } as unknown as HttpResponse;
     const context = {
       origin: 'https://x.example',
+      finalOrigin: 'https://x.example',
       document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
       resources: { llms, mcpJson: llms, mcpCard: llms },
     } as unknown as ScanContext;
@@ -722,6 +724,7 @@ describe('readiness: regexes over site-controlled documents', () => {
     for (const body of bodies) {
       const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
       const context = {
+        origin: 'https://example.com',
         finalOrigin: 'https://example.com',
         document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
         resources: { llms, mcpJson: llms, mcpCard: llms },
@@ -743,6 +746,7 @@ describe('readiness: regexes over site-controlled documents', () => {
     const headers = { text: (): string => 'text/plain' };
     const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
     const context = {
+      origin: 'https://acme.example',
       finalOrigin: 'https://acme.example',
       document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
       resources: { llms, mcpJson: llms, mcpCard: llms },

@@ -124,6 +124,7 @@ describe('property: URL extraction does not shift either', () => {
   function endpointsIn(body: string): string[] {
     const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
     const context = {
+      origin: 'https://example.com',
       finalOrigin: 'https://example.com',
       document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
       resources: { llms, mcpJson: llms, mcpCard: llms },

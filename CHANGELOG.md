@@ -40,11 +40,14 @@ carries its own format version, and any calibration change is listed here.
   the URL, the evidence of `ai-crawler-access`, `sitemap` and `agent-friendly-404` names it.
 - The scan sends every other request to that host too: the well-known documents
   (`llms.txt`, `/.well-known/*`, OpenAPI), `/about`, `/contact`, `/privacy`, `/pricing`,
-  `/cart`, the API error probe and, with `--probe`, the MCP endpoints. The Markdown
-  variant and `--dom` request the final URL. A relative link on the homepage resolves
+  `/cart` and the API error probe. The Markdown variant and `--dom` request the final URL. A relative link on the homepage resolves
   against the final URL. `llms-quality` follows the links of `llms.txt` on that host. A
   site that redirects costs fewer requests, because these requests skip the redirect.
   The three AI user-agent probes still start at the URL that the user gave.
+- With `--probe`, the MCP probe follows a homepage redirect to `www.` or to HTTPS on the
+  same host. After a redirect to another site, the probe stays on the host that the user
+  gave and the report says so. Name the other host in `probeEndpointHosts`, or pass
+  `--probe-cross-origin`, to probe it.
 - Fewer and smaller requests per scan, with no check reading anything different:
   interior pages are fetched in the same wave as the well-known documents instead of a
   second one; `/about-us`, `/contact-us` and `/privacy-policy` are fetched only when the

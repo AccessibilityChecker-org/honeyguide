@@ -108,7 +108,8 @@ of a responsive site takes a few seconds.
 **When the homepage redirects** (to `www`, to HTTPS, to a locale path or to a country
 domain), the scan reads the site where the homepage landed. Every request after the
 homepage goes to that host, except the AI user-agent probes, which start at the URL you
-gave. The report names the landing place as `finalUrl`, and the CLI prints it under the
+gave. Under `--probe`, the MCP session follows a redirect to `www.` or to HTTPS only; it
+goes to another site only when you name that host. The report names the landing place as `finalUrl`, and the CLI prints it under the
 site. A redirect can depend on the location of the scanner: when two scans of one site
 differ, compare `finalUrl` first.
 
