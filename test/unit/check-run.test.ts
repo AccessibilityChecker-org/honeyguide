@@ -186,6 +186,28 @@ describe('readiness: the checks of one scan', () => {
     assert.deepEqual(sent, ['GET /developers']);
   });
 
+  it('marks a check whose request the URL policy refused', async () => {
+    const toPrivateHost: Routes = {
+      ...ROUTES,
+      '/api/*': { status: 302, headers: { location: 'https://internal.example/' } },
+    };
+    const { fetch } = routedFetch(toPrivateHost);
+    const options = {
+      fetch,
+      resolveDns: stubResolver({ 'internal.example': ['10.0.0.1'] }),
+      uaProbes: false,
+      probe: true,
+    };
+    const origin = await scanOrigin(SITE, options);
+    const report = await scanPage(`${SITE}/developers`, origin, options);
+
+    assert.deepEqual(unmeasuredIds(report), ['json-error-responses']);
+    assert.equal(
+      requireCheck(report, 'json-error-responses').evidence,
+      'not measured: a request this check needed was not sent',
+    );
+  });
+
   it('lists the warnings of failed checks in registry order', async () => {
     const late = CHECKS.find((check) => check.id === 'json-error-responses');
     const early = CHECKS.find((check) => check.id === 'llms-quality');
