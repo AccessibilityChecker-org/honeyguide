@@ -1,0 +1,254 @@
+{
+  "reference": "Google Chrome 157.0.8103.51, a 1024 by 768 window, scripts on",
+  "documents": [
+    {
+      "name": "a class hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a class hides the link</title><style>.m{display:none}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a class makes the link invisible",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a class makes the link invisible</title><style>.m{visibility:hidden}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a visible child of an invisible element",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a visible child of an invisible element</title><style>.m{visibility:hidden}.v{visibility:visible}</style></head><body><div class=\"m\"><div class=\"v\"><a href=\"/x\">click here</a></div></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a media query that matches hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a media query that matches hides the link</title><style>@media (min-width:600px){.m{display:none}}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a media query that does not match hides nothing",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a media query that does not match hides nothing</title><style>@media (max-width:600px){.m{display:none}}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a print rule hides nothing on a screen",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a print rule hides nothing on a screen</title><style>@media print{.m{display:none}}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a rule for a page without scripts hides nothing",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a rule for a page without scripts hides nothing</title><style>@media (scripting:none){.m{display:none}}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a print style sheet hides nothing on a screen",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a print style sheet hides nothing on a screen</title></head><body><style media=\"print\">.m{display:none}</style><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a later rule shows the link again",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a later rule shows the link again</title><style>.m{display:none}.m.open{display:block}</style></head><body><div class=\"m open\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a media query shows the link again",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a media query shows the link again</title><style>.m{display:none}@media (min-width:768px){.m{display:block}}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a more specific rule shows the link again",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a more specific rule shows the link again</title><style>#x{display:block}.m{display:none}</style></head><body><div id=\"x\" class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "an important rule shows the link again",
+      "html": "<!doctype html><html lang=\"en\"><head><title>an important rule shows the link again</title><style>.m{display:block!important}.m{display:none}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "an inline style shows the link again",
+      "html": "<!doctype html><html lang=\"en\"><head><title>an inline style shows the link again</title><style>.m{display:none}</style></head><body><div class=\"m\" style=\"display:block\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "an important rule hides the link in spite of an inline style",
+      "html": "<!doctype html><html lang=\"en\"><head><title>an important rule hides the link in spite of an inline style</title><style>.m{display:none!important}</style></head><body><div class=\"m\" style=\"display:block\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a rule in a cascade layer hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a rule in a cascade layer hides the link</title><style>@layer base{.m{display:none}}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a rule outside the layers shows the link again",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a rule outside the layers shows the link again</title><style>.m{display:block}@layer base{.m{display:none}}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a supported feature query hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a supported feature query hides the link</title><style>@supports (display:grid){.m{display:none}}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a nested rule hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a nested rule hides the link</title><style>.w{.m{display:none}}</style></head><body><div class=\"w\"><div class=\"m\"><a href=\"/x\">click here</a></div></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a :has() rule hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a :has() rule hides the link</title><style>.m:has(a){display:none}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a custom property hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a custom property hides the link</title><style>:root{--d:none}.m{display:var(--d)}</style></head><body><div class=\"m\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a closed dialog hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a closed dialog hides the link</title></head><body><dialog><a href=\"/x\">click here</a></dialog></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "an open dialog shows the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>an open dialog shows the link</title></head><body><dialog open><a href=\"/x\">click here</a></dialog></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a popover hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a popover hides the link</title></head><body><div popover><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "hidden until found hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>hidden until found hides the link</title></head><body><div hidden=\"until-found\"><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a noscript element hides the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a noscript element hides the link</title></head><body><noscript><a href=\"/x\">click here</a></noscript></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a hidden body hides nothing",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a hidden body hides nothing</title><style>body{display:none}</style></head><body><div><a href=\"/x\">click here</a></div></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a class gives the pointer cursor",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a class gives the pointer cursor</title><style>.c{cursor:pointer}</style></head><body><span class=\"c\">Buy now</span></body></html>",
+      "findings": ["client-rendered-shell incomplete html", "nonsemantic-control incomplete span.c"]
+    },
+    {
+      "name": "an ancestor gives the pointer cursor",
+      "html": "<!doctype html><html lang=\"en\"><head><title>an ancestor gives the pointer cursor</title><style>.c{cursor:pointer}</style></head><body><div class=\"c\"><p><span>Buy now</span></p></div></body></html>",
+      "findings": [
+        "client-rendered-shell incomplete html",
+        "nonsemantic-control incomplete div.c",
+        "nonsemantic-control incomplete p",
+        "nonsemantic-control incomplete span"
+      ]
+    },
+    {
+      "name": "a media query that matches gives the pointer cursor",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a media query that matches gives the pointer cursor</title><style>@media (min-width:600px){.c{cursor:pointer}}</style></head><body><span class=\"c\">Buy now</span></body></html>",
+      "findings": ["client-rendered-shell incomplete html", "nonsemantic-control incomplete span.c"]
+    },
+    {
+      "name": "a media query that does not match gives no cursor",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a media query that does not match gives no cursor</title><style>@media (max-width:600px){.c{cursor:pointer}}</style></head><body><span class=\"c\">Buy now</span></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a custom property gives the pointer cursor",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a custom property gives the pointer cursor</title><style>:root{--c:pointer}.c{cursor:var(--c)}</style></head><body><span class=\"c\">Buy now</span></body></html>",
+      "findings": ["client-rendered-shell incomplete html", "nonsemantic-control incomplete span.c"]
+    },
+    {
+      "name": "a more specific rule takes the pointer cursor away",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a more specific rule takes the pointer cursor away</title><style>.c{cursor:pointer}span.c{cursor:default}</style></head><body><span class=\"c\">Buy now</span></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a hover rule gives no cursor",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a hover rule gives no cursor</title><style>.c:hover{cursor:pointer}</style></head><body><span class=\"c\">Buy now</span></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "an image cursor with a pointer fallback is no pointer",
+      "html": "<!doctype html><html lang=\"en\"><head><title>an image cursor with a pointer fallback is no pointer</title><style>.c{cursor:url(x.png),pointer}</style></head><body><span class=\"c\">Buy now</span></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a hidden element with the pointer cursor",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a hidden element with the pointer cursor</title><style>.c{cursor:pointer;display:none}</style></head><body><span class=\"c\">Buy now</span></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a class hides the words of the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a class hides the words of the link</title><style>.h{display:none}</style></head><body><a href=\"/x\"><span class=\"h\">Open the product page</span>→</a></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a media query hides the words of the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a media query hides the words of the link</title><style>@media (min-width:600px){.h{display:none}}</style></head><body><a href=\"/x\"><span class=\"h\">Open the product page</span>→</a></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "invisible words in the link",
+      "html": "<!doctype html><html lang=\"en\"><head><title>invisible words in the link</title><style>.h{visibility:hidden}</style></head><body><a href=\"/x\"><span class=\"h\">Open the product page</span>→</a></body></html>",
+      "findings": ["ambiguous-control-name violation a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "content from ::before gives the link no name",
+      "html": "<!doctype html><html lang=\"en\"><head><title>content from ::before gives the link no name</title><style>.i::before{content:\"→\"}</style></head><body><a href=\"/x\" class=\"i\"></a></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "block children give two words",
+      "html": "<!doctype html><html lang=\"en\"><head><title>block children give two words</title><style>.b{display:block}</style></head><body><a href=\"/x\"><span class=\"b\">read</span><span class=\"b\">more</span></a></body></html>",
+      "findings": ["ambiguous-control-name incomplete a", "client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a heading link that shows on hover",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a heading link that shows on hover</title><style>a.p{visibility:hidden}h2:hover a.p{visibility:visible}</style></head><body><h2>Title <a class=\"p\" href=\"#t\">¶</a></h2></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a clickable div that a media query hides",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a clickable div that a media query hides</title><style>@media (min-width:600px){.m{display:none}}</style></head><body><div class=\"m\"><div onclick=\"buy()\">Add to cart</div></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a menu button that a media query hides",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a menu button that a media query hides</title><style>@media (min-width:600px){.m{display:none}}</style></head><body><div class=\"m\"><button aria-haspopup=\"true\">Menu</button></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a canvas that a media query hides",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a canvas that a media query hides</title><style>@media (min-width:600px){.m{display:none}}</style></head><body><div class=\"m\"><canvas width=\"400\" height=\"300\"></canvas></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a checkout form in a closed dialog",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a checkout form in a closed dialog</title></head><body><dialog><form action=\"/checkout\"><input name=\"email\" type=\"email\"><input name=\"card_number\"></form></dialog></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a checkout form in a popover",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a checkout form in a popover</title></head><body><div popover><form action=\"/checkout\"><input name=\"email\" type=\"email\"><input name=\"card_number\"></form></div></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    },
+    {
+      "name": "a checkout form in an open dialog",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a checkout form in an open dialog</title></head><body><dialog open><form action=\"/checkout\"><input name=\"email\" type=\"email\"><input name=\"card_number\"></form></dialog></body></html>",
+      "findings": [
+        "client-rendered-shell incomplete html",
+        "input-missing-autocomplete incomplete form > input:nth-of-type(1)",
+        "input-missing-autocomplete incomplete form > input:nth-of-type(2)"
+      ]
+    },
+    {
+      "name": "a CAPTCHA in a closed dialog",
+      "html": "<!doctype html><html lang=\"en\"><head><title>a CAPTCHA in a closed dialog</title></head><body><dialog><div class=\"g-recaptcha\" data-sitekey=\"abc\"></div></dialog></body></html>",
+      "findings": ["client-rendered-shell incomplete html"]
+    }
+  ]
+}

@@ -53,7 +53,7 @@ const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(
 export const USAGE = `usage: honeyguide <domain-or-url> [options]
 
   --json                    full JSON report on stdout
-  --dom                     also run the DOM rules against the homepage HTML (needs jsdom)
+  --dom                     also run the DOM rules against the homepage HTML (needs jsdom 31)
   --probe                   open a live MCP session and grade its contract
   --probe-cross-origin      let the probe follow MCP endpoints the target names
                             on other origins (off by default)

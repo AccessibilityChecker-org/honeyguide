@@ -1,10 +1,10 @@
 /**
  * DOM helpers shared by the element-level rules.
  *
- * Everything here must work in a real browser AND in jsdom, so it leans on tag
- * names, attributes and structure rather than computed layout, which jsdom does
- * not produce. The one function that does read computed style says so and
- * returns `undefined` when style is unavailable, rather than guessing.
+ * Everything here must work in a real browser AND in jsdom. jsdom has no
+ * layout, so the helpers read tag names, attributes, structure and the
+ * computed values of `display`, `visibility` and `cursor`, which jsdom 31
+ * computes as a browser does. They read no size and no position.
  *
  * On nullability: TypeScript's DOM library types are optimistic
  * about nullability. `document.body` is declared non-null but is genuinely null
@@ -146,11 +146,11 @@ export type HiddenCache = WeakMap<Element, boolean>;
  * `visibility: hidden`, or under `aria-hidden="true"`?
  *
  * The per-element test is dom-accessibility-api's `isSubtreeInaccessible`,
- * which reads computed style where a browser provides it and falls back to
- * attributes in jsdom. The walk up the ancestors is done here, memoised, so a
- * page of N elements costs N style reads rather than N × depth: the library's
- * own `isInaccessible` re-walks and re-reads for every element, and 800 nested
- * clickable divs took three minutes in jsdom, whose `getComputedStyle` is not
+ * which reads the computed style. The walk up the ancestors is done here,
+ * memoised, so a page of N elements costs N style reads rather than N × depth:
+ * the library's own `isInaccessible` re-walks and re-reads for every element,
+ * and 800 nested clickable divs took three minutes in jsdom 25, whose
+ * `getComputedStyle` is not
  * cheap. A control nobody can see or reach is not a barrier, and reporting one
  * as a blocker sent people to fix menus that were closed.
  */
@@ -192,12 +192,16 @@ const NEVER_HIDDEN_ROOTS: ReadonlySet<string> = new Set(['html', 'body']);
 
 function subtreeInaccessible(element: Element): boolean {
   if (NEVER_HIDDEN_ROOTS.has(tagName(element))) return false;
+  // The `hidden` property is a string for `hidden="until-found"`, and the
+  // library tests for `true`. A browser keeps that content out of the
+  // accessibility tree all the same.
+  if (element.hasAttribute('hidden')) return true;
   try {
     const getComputedStyle = styleReaderFor(element);
     if (isSubtreeInaccessible(element, { getComputedStyle })) return true;
-    // The library's subtree test covers `hidden`, `aria-hidden` and
-    // `display: none`; `visibility: hidden` is only in its full walk, which is
-    // not used here. It removes the element from the tree all the same.
+    // The library's subtree test covers `aria-hidden` and `display: none`;
+    // `visibility: hidden` is only in its full walk, which is not used here.
+    // It removes the element from the tree all the same.
     return getComputedStyle(element).visibility === 'hidden';
   } catch {
     return false;
@@ -207,17 +211,20 @@ function subtreeInaccessible(element: Element): boolean {
 /**
  * Where `display` and `visibility` are read from.
  *
- * In a browser, the real computed style. jsdom has no layout, and its
- * `getComputedStyle` resolves inherited properties by walking every ancestor
- * on every call, so on nested markup the cost is quadratic -- eight hundred
- * nested divs took over a second. There, the element's own declared style is
- * read, plus one pass over the document's stylesheets for the selectors that
- * hide: `.menu { display: none }` is the common case and reading inline style
- * alone had silently stopped detecting it.
+ * In a browser and in jsdom 31 or later, the real computed style: media
+ * queries, specificity, cascade layers and the rules of the browser itself
+ * (a closed `<dialog>`, a `popover`) decide what a user sees, and only the
+ * cascade knows them.
+ *
+ * An older jsdom has no such cascade, and its `getComputedStyle` resolves
+ * inherited properties by walking every ancestor on every call, so on nested
+ * markup the cost is quadratic -- eight hundred nested divs took over a
+ * second. There, the element's own declared style is read, plus one pass over
+ * the document's stylesheets for the selectors that hide.
  */
 function styleReaderFor(element: Element): typeof window.getComputedStyle {
   const view = element.ownerDocument.defaultView;
-  if (view !== null && typeof view.getComputedStyle === 'function' && !isJsdom(view)) {
+  if (view !== null && typeof view.getComputedStyle === 'function' && !lacksCascade(view)) {
     return view.getComputedStyle.bind(view);
   }
   const hiders = hidingSelectors(element.ownerDocument);
@@ -240,9 +247,21 @@ function styleReaderFor(element: Element): typeof window.getComputedStyle {
   };
 }
 
-/** jsdom names itself in its user agent; there is no other flag for "no layout". */
-function isJsdom(view: Window): boolean {
-  return /jsdom/i.test(view.navigator.userAgent);
+/** The first jsdom whose computed style follows the CSS cascade. */
+export const JSDOM_WITH_CASCADE = 31;
+
+function lacksCascade(view: Window): boolean {
+  const major = jsdomMajor(view);
+  return major !== undefined && major < JSDOM_WITH_CASCADE;
+}
+
+/**
+ * The major version of the jsdom behind this window, or `undefined` for a
+ * browser. jsdom names itself in its user agent; there is no other flag.
+ */
+export function jsdomMajor(view: Window): number | undefined {
+  const major = /jsdom\/(\d+)/i.exec(view.navigator.userAgent)?.[1];
+  return major === undefined ? undefined : Number(major);
 }
 
 interface HidingRule {
@@ -291,7 +310,7 @@ const EMPTY_STYLE: Pick<CSSStyleDeclaration, 'display' | 'visibility'> = {
 /**
  * Whether the element is styled as clickable.
  *
- * Returns `undefined` when computed style is unavailable (jsdom), which callers
+ * Returns `undefined` when the computed style gives no cursor, which callers
  * must treat as "unknown" rather than "no": this signal only ever produces a
  * needs-review result, never a violation.
  */

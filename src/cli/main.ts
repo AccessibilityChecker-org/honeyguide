@@ -14,6 +14,7 @@ import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
+import { JSDOM_WITH_CASCADE, jsdomMajor } from '../dom-utils.js';
 import { errorMessage, isHoneyguideError } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
@@ -77,7 +78,11 @@ export interface MainDependencies {
    * so a test or an embedder that wants a stub has to hand it in here.
    */
   readonly fetch?: FetchLike;
+  /** A jsdom to use for `--dom` instead of the installed one. */
+  readonly jsdom?: () => Promise<{ readonly JSDOM: typeof JsdomConstructor }>;
 }
+
+type JsdomLoader = NonNullable<MainDependencies['jsdom']>;
 
 export async function main(
   argv: readonly string[],
@@ -101,7 +106,7 @@ export async function main(
   }
 
   try {
-    return await runScan(args, { output, paint }, dependencies.fetch);
+    return await runScan(args, { output, paint }, dependencies);
   } catch (error) {
     const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
     output.error(`honeyguide: ${errorMessage(error)}${code}`);
@@ -125,8 +130,9 @@ function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): Re
 async function runScan(
   args: ParsedArgs,
   renderer: Renderer,
-  transport: FetchLike | undefined,
+  dependencies: MainDependencies,
 ): Promise<number> {
+  const transport = dependencies.fetch;
   const { output, paint } = renderer;
   if (!args.json) {
     const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
@@ -139,7 +145,9 @@ async function runScan(
   }
 
   const report = await checkReadiness(args.target, scanOptionsFrom(args, transport));
-  const dom = args.dom ? await domPhase(args, report, transport) : null;
+  const dom = args.dom
+    ? await domPhase(args, report, transport, dependencies.jsdom ?? (() => import('jsdom')))
+    : null;
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
@@ -164,6 +172,11 @@ export interface DomSummary {
   readonly error?: string;
   readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
   readonly incomplete?: readonly { id: string; nodes: number }[];
+  /**
+   * How many external style sheets the page names. The scan does not fetch
+   * them, so it cannot see what they hide or which cursor they give.
+   */
+  readonly unreadStyleSheets?: number;
 }
 
 function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer: Renderer): void {
@@ -338,6 +351,16 @@ function renderDom(dom: DomSummary, { output, paint }: Renderer): void {
       `    ${paint(YELLOW, '~')} ${finding.id}  ${paint(DIM, `${finding.nodes} node(s) need review`)}`,
     );
   }
+  const unread = dom.unreadStyleSheets ?? 0;
+  if (unread > 0) {
+    const sheets = `${unread} external style sheet${unread === 1 ? '' : 's'}`;
+    output.log(
+      `    ${paint(YELLOW, '!')} Not measured without a browser: the effect of ${sheets}.`,
+    );
+    output.log(
+      `      ${paint(DIM, 'They can hide an element that has a finding here, and they can give a pointer cursor.')}`,
+    );
+  }
   output.log(
     `    ${paint(DIM, 'Static HTML only: run the browser example for the hydrated DOM.')}`,
   );
@@ -361,6 +384,7 @@ async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
   transport: FetchLike | undefined,
+  loadJsdom: JsdomLoader,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;
@@ -378,6 +402,7 @@ async function domPhase(
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
       timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      loadJsdom,
     });
   } finally {
     await chosen.close();
@@ -391,6 +416,15 @@ async function transportFor(
 ): Promise<PinnedFetch> {
   if (transport !== undefined) return { fetch: transport, close: () => Promise.resolve() };
   return createPinnedFetch({ policy });
+}
+
+/** The style sheets that a page names with a `<link>` element or an `@import` rule. */
+function countExternalStyleSheets(doc: Document): number {
+  let imports = 0;
+  for (const sheet of doc.styleSheets) {
+    for (const rule of sheet.cssRules) if ('href' in rule) imports += 1;
+  }
+  return doc.querySelectorAll('link[rel~="stylesheet" i][href]').length + imports;
 }
 
 /**
@@ -409,13 +443,14 @@ interface DomScanOptions {
   /** The same wall-clock limit the banner promised, not a second hidden one. */
   readonly deadlineMs: number;
   readonly timeoutMs: number;
+  readonly loadJsdom: JsdomLoader;
 }
 
 async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
   const { site } = options;
   let JSDOM: typeof JsdomConstructor;
   try {
-    ({ JSDOM } = await import('jsdom'));
+    ({ JSDOM } = await options.loadJsdom());
   } catch {
     return { error: 'jsdom not installed: run `npm i -D jsdom` to enable --dom' };
   }
@@ -443,6 +478,14 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
     const { scan } = await import('../index.js');
     const dom = new JSDOM(response.body, { url: `${site}/` });
     try {
+      const major = jsdomMajor(dom.window as unknown as Window);
+      if (major !== undefined && major < JSDOM_WITH_CASCADE) {
+        return {
+          error:
+            `DOM scan skipped: jsdom ${major} gives findings that a browser does not give. ` +
+            `Run \`npm i -D jsdom@latest\` (${JSDOM_WITH_CASCADE} or later).`,
+        };
+      }
       const results = scan(dom.window.document);
       return {
         violations: results.violations.map((finding) => ({
@@ -454,6 +497,7 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
           id: finding.id,
           nodes: finding.nodes.length,
         })),
+        unreadStyleSheets: countExternalStyleSheets(dom.window.document),
       };
     } finally {
       dom.window.close();

@@ -36,6 +36,16 @@ carries its own format version, and any calibration change is listed here.
   content-security-policy-parser, undici and swagger-parser replace the hand-written
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
+- Breaking: `honeyguide --dom` needs jsdom 31 or later. With an older jsdom, the `dom`
+  result is an error that names the version. jsdom 25 reported 2,048 links on one real
+  page that a browser hides.
+- The DOM rules read the computed style of jsdom 31 to decide what is hidden. A media
+  query, a more specific rule, a cascade layer, a closed `<dialog>`, a `popover` and
+  `hidden="until-found"` now give the same result in jsdom as in Chrome. Before, the scan
+  reported controls that such a rule hides, and missed controls that a later rule shows.
+- `honeyguide --dom` reports `dom.unreadStyleSheets`: the external style sheets that the
+  page names. The scan does not fetch them, so what they hide or style is not measured
+  without a browser. The text report says so.
 - The pinned transport uses undici 8. Over HTTPS, a scan now also accepts zstd
   compression. The scan stays on HTTP/1.1.
 - The OpenAPI checks use swagger-parser 13. A `$ref` to `__proto__` is now a missing

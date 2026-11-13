@@ -235,7 +235,13 @@ How the pieces fit together: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
 
 The DOM rules are static analysis. They can't see `addEventListener` handlers, CSS
 `:hover` behavior, or runtime JS, which is exactly why several report needs-review
-instead of violation. The readiness audit is fetch-based: JSON-LD injected by JavaScript
+instead of violation. `honeyguide --dom` reads the homepage HTML with jsdom 31 or later,
+as a 1024 by 768 screen. On those bytes it gives the findings that Chrome gives, with one
+known exception: jsdom applies a style sheet that is inside `<noscript>`. It does not
+fetch external style sheets: a control that such a sheet hides is still reported, and a
+pointer cursor from such a sheet is not seen. The output counts those sheets
+(`dom.unreadStyleSheets`). For the page as a user gets it, load
+`honeyguide/browser-bundle` in a browser. The readiness audit is fetch-based: JSON-LD injected by JavaScript
 is invisible to it, and applicability detection (API surface, commerce) is heuristic; the
 evidence strings say what was and wasn't detected so you can audit the call. Honeyguide
 finds necessary conditions for agent operability, not sufficient ones. The definitive

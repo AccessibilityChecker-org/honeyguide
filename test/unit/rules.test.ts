@@ -9,7 +9,7 @@ import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
 import { scan } from '../../src/index.js';
-import { needsReview, scanHtml, violated } from '../support/dom.js';
+import { needsReview, scanHtml, violated, violatingNodes } from '../support/dom.js';
 
 describe('nonsemantic-control', () => {
   const only = 'nonsemantic-control';
@@ -271,6 +271,37 @@ describe('elements outside the accessibility tree are not barriers', () => {
       only: 'nonsemantic-control',
     });
     assert.equal(violated(shown, 'nonsemantic-control'), true);
+  });
+});
+
+describe('an older jsdom', () => {
+  it('finds a hidden container without the computed style', () => {
+    // Before version 31, jsdom has no CSS cascade and each computed style
+    // read walks all ancestors. The scan then reads the declared styles.
+    const dom = new JSDOM(
+      '<!doctype html><style>.menu { display: none }</style>' +
+        '<div class="menu"><div onclick="go()">Closed</div></div>' +
+        '<div style="visibility: hidden"><div onclick="go()">Invisible</div></div>' +
+        '<div onclick="go()">Buy now</div>',
+    );
+    Object.defineProperty(dom.window.navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/25.0.1',
+    });
+    let computedStyleReads = 0;
+    dom.window.getComputedStyle = () => {
+      computedStyleReads += 1;
+      throw new Error('no computed style');
+    };
+    try {
+      const results = scan(dom.window.document as unknown as Document, {
+        rules: ['nonsemantic-control'],
+      });
+      const reported = violatingNodes(results, 'nonsemantic-control').map((node) => node.target[0]);
+      assert.deepEqual(reported, ['body > div:nth-of-type(3)']);
+      assert.equal(computedStyleReads, 0);
+    } finally {
+      dom.window.close();
+    }
   });
 });
 

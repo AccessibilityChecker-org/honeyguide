@@ -10,6 +10,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
+import { JSDOM } from 'jsdom';
+
 import { main } from '../../src/cli/main.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
@@ -66,6 +68,87 @@ function dependenciesFor(sink: ReturnType<typeof collector>): {
 } {
   return { output: sink.output, colour: false, fetch: currentFetch };
 }
+
+const DOM_ARGS = [TARGET, '--dom', '--allow-private-addresses', '--no-ua-probes'];
+
+/** The `dom` part of the `--json` output for a home page with this `<head>` content. */
+async function domSummaryFor(
+  head: string,
+  jsdom?: NonNullable<Parameters<typeof main>[1]>['jsdom'],
+): Promise<Record<string, unknown>> {
+  currentFetch = routedFetch({
+    ...ROUTES,
+    '/': {
+      headers: { 'content-type': 'text/html' },
+      chunks: [RICH_HOME.replace('<head>', `<head>${head}`)],
+    },
+  }).fetch;
+  const sink = collector();
+  const code = await main([...DOM_ARGS, '--json'], {
+    ...dependenciesFor(sink),
+    ...(jsdom === undefined ? {} : { jsdom }),
+  });
+  assert.equal(code, 0, sink.err.join('\n'));
+  return (JSON.parse(sink.out.join('\n')) as { dom: Record<string, unknown> }).dom;
+}
+
+const OLD_JSDOM_AGENT = 'Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/25.0.1';
+
+const THREE_STYLE_SHEETS =
+  '<link rel="stylesheet" href="/a.css"><link rel="preload stylesheet" href="/b.css">' +
+  '<style>@import url("/c.css"); .menu { display: none }</style><link rel="icon" href="/i.png">';
+
+describe('CLI: --dom says what it cannot measure without a browser', () => {
+  it('counts the external style sheets that the scan did not read', async () => {
+    // jsdom fetches no style sheet. A class that such a sheet hides stays
+    // visible to the rules, so the output must name the gap.
+    assert.equal((await domSummaryFor(THREE_STYLE_SHEETS))['unreadStyleSheets'], 3);
+    assert.equal(
+      (await domSummaryFor('<style>.menu { display: none }</style>'))['unreadStyleSheets'],
+      0,
+    );
+  });
+
+  it('prints the gap in the text report, and prints nothing when there is none', async () => {
+    const report = async (head: string): Promise<string> => {
+      currentFetch = routedFetch({
+        ...ROUTES,
+        '/': {
+          headers: { 'content-type': 'text/html' },
+          chunks: [RICH_HOME.replace('<head>', `<head>${head}`)],
+        },
+      }).fetch;
+      const sink = collector();
+      assert.equal(await main(DOM_ARGS, dependenciesFor(sink)), 0);
+      return sink.out.join('\n');
+    };
+    const gap = /Not measured without a browser: the effect of (\d+ external style sheets?)\./;
+    assert.equal(gap.exec(await report(THREE_STYLE_SHEETS))?.[1], '3 external style sheets');
+    assert.equal(
+      gap.exec(await report('<link rel="stylesheet" href="/a.css">'))?.[1],
+      '1 external style sheet',
+    );
+    assert.doesNotMatch(await report(''), /Not measured/);
+  });
+
+  it('gives no findings from a jsdom that has no CSS cascade', async () => {
+    // jsdom 25 reported 2,048 links of one real page that a browser hides.
+    class OldJsdom extends JSDOM {
+      constructor(html: string, options: ConstructorParameters<typeof JSDOM>[1]) {
+        super(html, options);
+        Object.defineProperty(this.window.navigator, 'userAgent', { value: OLD_JSDOM_AGENT });
+      }
+    }
+    const dom = await domSummaryFor('', () => Promise.resolve({ JSDOM: OldJsdom }));
+    assert.deepEqual(Object.keys(dom), ['error']);
+    assert.match(String(dom['error']), /jsdom 25 .*31 or later/);
+  });
+
+  it('says that jsdom is missing when the package is not installed', async () => {
+    const dom = await domSummaryFor('', () => Promise.reject(new Error('Cannot find package')));
+    assert.match(String(dom['error']), /^jsdom not installed/);
+  });
+});
 
 describe('CLI: --dom is bounded by the flags the banner promised', () => {
   it('applies --deadline to the DOM phase, not a hidden 30-second budget', async () => {
