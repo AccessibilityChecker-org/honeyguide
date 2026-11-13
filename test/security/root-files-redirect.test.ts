@@ -71,3 +71,40 @@ describe('root files: a homepage redirect to another site', () => {
     assert.match(requireCheck(report, 'sitemap').evidence, /in other\.example\/robots\.txt/);
   });
 });
+
+describe('root files: a sitemap index inside an index', () => {
+  const xml = (body: string): Routes[string] => ({
+    headers: { 'content-type': 'application/xml' },
+    chunks: [`<?xml version="1.0"?>${body}`],
+  });
+  const index = (...urls: string[]): Routes[string] =>
+    xml(
+      `<sitemapindex>${urls.map((url) => `<sitemap><loc>${url}</loc></sitemap>`).join('')}</sitemapindex>`,
+    );
+
+  it('requests no file of a child index on another host, and follows no redirect to a private address', async () => {
+    const inner = 'http://10.0.0.5';
+    const routed = originRoutedFetch({
+      [SITE]: {
+        '/': HOME,
+        '/robots.txt': {
+          headers: { 'content-type': 'text/plain' },
+          chunks: [`User-agent: *\nSitemap: ${SITE}/index.xml\n`],
+        },
+        '/index.xml': index(`${SITE}/nested.xml`),
+        '/nested.xml': index(`${inner}/a.xml`, 'https://other.example/b.xml', `${SITE}/moved.xml`),
+        '/moved.xml': { status: 302, headers: { location: `${inner}/c.xml` } },
+      },
+      [inner]: { '/a.xml': xml('<urlset/>'), '/c.xml': xml('<urlset/>') },
+    });
+    const report = await scanWithFetch(SITE, routed.fetch, { uaProbes: false });
+
+    assert.ok(routed.requests.includes(`${SITE}/moved.xml`), routed.requests.join('\n'));
+    assert.deepEqual(
+      routed.requests.filter((url) => new URL(url).origin !== SITE),
+      [],
+    );
+    // The refused redirect is no evidence about the sitemap.
+    assert.equal(requireCheck(report, 'sitemap').unmeasured, true);
+  });
+});
