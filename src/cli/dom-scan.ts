@@ -79,7 +79,6 @@ export async function scanInChild(options: DomChildScan): Promise<DomFindings | 
     if (stderr.length < MAX_STDERR_CHARS) stderr += chunk;
   });
   const ended = new Promise<void>((resolve) => {
-    child.once('error', resolve);
     child.once('close', resolve);
   });
 
