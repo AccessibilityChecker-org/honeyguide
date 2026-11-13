@@ -129,7 +129,7 @@ describe('input-missing-autocomplete', () => {
   it('scales to a large labelled form', () => {
     // Three per-node recomputations made this cubic in form size: the label
     // lookup, the identity-field walk, and the label index rebuilt for each.
-    // 400 labelled fields blocked `scan()` for 40 seconds, and `scan()` has no
+    // 400 labelled fields blocked `scanDom()` for 40 seconds, and `scanDom()` has no
     // deadline and no abort signal.
     const field = (index: number): string =>
       `<label for="f${index}">Email ${index}</label><input id="f${index}" name="email${index}">`;

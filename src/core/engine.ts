@@ -121,7 +121,7 @@ interface Scope {
 /**
  * Resolve and VALIDATE the root to scan.
  *
- * Callers reach for `scan()` with a jQuery object, a string of HTML or `null`
+ * Callers reach for `scanDom()` with a jQuery object, a string of HTML or `null`
  * often enough that guessing is not good enough: each one gets a message
  * naming the problem instead of a `TypeError` from somewhere inside a rule.
  */
@@ -227,7 +227,7 @@ export function scan(root?: unknown, options?: unknown): ScanResults {
  * Exported so the engine's own guarantees can be tested with rules built for
  * the purpose: that a rule which throws is recorded as inconclusive rather than
  * ending the scan, and that the rules after it still run. Not re-exported from
- * the package root, because callers select rules by id through `scan`.
+ * the package root, because callers select rules by id through `scanDom`.
  */
 export function runRules(root: ParentNode, active: readonly Rule[]): ScanResults {
   const violations: RuleResult[] = [];
