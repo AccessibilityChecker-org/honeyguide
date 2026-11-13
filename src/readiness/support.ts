@@ -734,15 +734,52 @@ export function hasApiSurface(context: ScanContext): boolean {
   ) {
     return true;
   }
-  if (API_PROSE.test(context.text)) return true;
   // `looksLikeText` because a single-page app answers /llms.txt with its own
   // HTML shell, and an `href="https://api.example.com"` in that shell is not a
   // claim the site makes about having an API.
   const { llms } = resources;
   if (llms.ok && looksLikeText(llms) && mentionsApiSurface(llms.body)) return true;
-  return context.document
-    .links()
-    .some((link) => API_LINK_PATH.test(link.href) || /^https?:\/\/developers?\./i.test(link.href));
+  return linksShowApi(context);
+}
+
+function linksShowApi(context: ScanContext): boolean {
+  const links = resolvedLinks(context);
+  if (links.length === 0) return false;
+  const ownHosts = new Set([
+    new URL(context.origin).hostname,
+    new URL(context.finalOrigin).hostname,
+  ]);
+  if (links.some((url) => isApiLink(url, ownHosts))) return true;
+  // A documentation site such as MDN says "API reference" about APIs it does
+  // not serve, so the prose counts only next to a link to an API document.
+  return API_PROSE.test(context.text) && links.some((url) => isApiDocumentLink(url, ownHosts));
+}
+
+const DEVELOPER_HOST = /^developers?\./i;
+const API_HOST = /^api\./i;
+const API_DOCUMENT_PATH =
+  /\/(?:openapi|swagger)(?:\.(?:json|ya?ml))?$|\/(?:api-reference|api-docs|redoc|graphql|graphiql)(?:\/|$)/i;
+
+function resolvedLinks(context: ScanContext): URL[] {
+  const base = `${context.finalOrigin}/`;
+  return context.document.links().flatMap((link) => {
+    try {
+      return [new URL(link.href, base)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** A link to the scanned host is navigation, even when that host is `developer.`. */
+function isApiLink(url: URL, ownHosts: ReadonlySet<string>): boolean {
+  if (API_LINK_PATH.test(url.pathname)) return true;
+  return DEVELOPER_HOST.test(url.hostname) && !ownHosts.has(url.hostname);
+}
+
+function isApiDocumentLink(url: URL, ownHosts: ReadonlySet<string>): boolean {
+  if (API_DOCUMENT_PATH.test(url.pathname)) return true;
+  return API_HOST.test(url.hostname) && !ownHosts.has(url.hostname);
 }
 
 const PURCHASE_PATHS: ReadonlySet<string> = new Set(['/cart', '/checkout']);

@@ -19,6 +19,7 @@ import type { ScanContext } from '../../src/readiness/types.js';
 import { stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
+import type { Routes } from '../support/readiness.js';
 
 describe('readiness: a well-built store', () => {
   it('passes every applicable check and lands agent-ready', async () => {
@@ -407,15 +408,8 @@ describe('readiness: API-surface detection', () => {
     <body><main><h1>Acme Bakery</h1><p>${'We bake bread every morning. '.repeat(30)}</p>
     <a href="/menu">Menu</a><a href="/visit">Visit</a></main></body></html>`;
 
-  async function apiChecks(llmsBody: string, contentType = 'text/plain'): Promise<string[]> {
-    const report = await scanRoutes(
-      'https://bakery.example',
-      {
-        '/': { headers: { 'content-type': 'text/html' }, chunks: [BAKERY_HOME] },
-        '/llms.txt': { headers: { 'content-type': contentType }, chunks: [llmsBody] },
-      },
-      { uaProbes: false },
-    );
+  async function apiStatuses(site: string, routes: Routes): Promise<string[]> {
+    const report = await scanRoutes(site, routes, { uaProbes: false });
     const watched = [
       'openapi-spec',
       'oauth-discovery',
@@ -426,6 +420,54 @@ describe('readiness: API-surface detection', () => {
       .filter((check) => watched.includes(check.id))
       .map((check) => `${check.id}=${check.status}`);
   }
+
+  const apiChecks = (llmsBody: string, contentType = 'text/plain'): Promise<string[]> =>
+    apiStatuses('https://bakery.example', {
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [BAKERY_HOME] },
+      '/llms.txt': { headers: { 'content-type': contentType }, chunks: [llmsBody] },
+    });
+
+  const homeOnly = (html: string): Routes => ({
+    '/': { headers: { 'content-type': 'text/html' }, chunks: [html] },
+  });
+
+  const docsHome = (body: string): string => `<html lang="en"><head><title>Docs</title>
+    <meta name="description" content="Documentation for web developers."></head>
+    <body><main><h1>Docs</h1><p>${'Guides for the web platform. '.repeat(30)}</p>
+    ${body}</main></body></html>`;
+
+  it('does not give an API to a documentation site that links to its own developer host', async () => {
+    // MDN documents web APIs but has none of its own. Its homepage says "API
+    // reference" and links to developer.mozilla.org, the host under scan.
+    const mdn = docsHome(`<p>Read the Web API reference.</p>
+      <a href="/en-US/docs/Web/API">Web APIs</a>
+      <a href="/en-US/docs/Web/API/Fetch_API">Fetch API</a>
+      <a href="https://developer.mozilla.org/en-US/">MDN</a>`);
+    for (const status of await apiStatuses('https://developer.mozilla.org', homeOnly(mdn))) {
+      assert.match(status, /=na$/, `${status} on a documentation site without an API`);
+    }
+  });
+
+  it('gives an API to a site that links to a separate developer host', async () => {
+    const home = docsHome('<a href="https://developer.acme.example/">Developers</a>');
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a site with a developer host`);
+    }
+  });
+
+  it('does not give an API to API prose alone', async () => {
+    const home = docsHome('<p>Compare a REST API with GraphQL.</p><a href="/guides">Guides</a>');
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on API prose without a second signal`);
+    }
+  });
+
+  it('gives an API to API prose that a link to an API document supports', async () => {
+    const home = docsHome('<p>Our REST API.</p><a href="/swagger.json">Spec</a>');
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on API prose with an API document link`);
+    }
+  });
 
   it('does not treat the bare word "api" in prose as an API surface', async () => {
     // `\bapi\b` matched "No public api yet." and turned four protocol checks

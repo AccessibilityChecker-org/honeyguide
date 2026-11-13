@@ -33,6 +33,10 @@ carries its own format version, and any calibration change is listed here.
   content-security-policy-parser, undici and swagger-parser replace the hand-written
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
+- API detection is stricter. A link to the scanned host does not count as a `developer.`
+  host. API prose such as "API reference" counts only with a link to an API document or
+  an `api.` host. A documentation site such as MDN gets `na` on the four API checks, not
+  `fail`.
 
 ## 1.0.0
 
