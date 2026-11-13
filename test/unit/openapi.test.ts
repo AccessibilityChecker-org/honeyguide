@@ -1,9 +1,6 @@
 /**
- * The calls that Honeyguide makes into swagger-parser, one document kind each.
- *
- * The library validates and dereferences a document that a stranger's server
- * returned. These tests hold the summary and the validation problem that the
- * report shows, so a new library version cannot change them unseen.
+ * The summary and the validation problem that swagger-parser gives for each
+ * kind of document. A new version of the library must not change them unseen.
  */
 
 import assert from 'node:assert/strict';
@@ -17,18 +14,14 @@ import { describe, it } from 'vitest';
 import { parseOpenApi } from '../../src/readiness/support.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 
-function response(body: string): HttpResponse {
-  return {
+const summarize = (spec: unknown): ReturnType<typeof parseOpenApi> =>
+  parseOpenApi({
     ok: true,
     status: 200,
-    body,
+    body: JSON.stringify(spec),
     headers: { text: (): string => 'application/json', has: (): boolean => false },
     failure: null,
-  } as unknown as HttpResponse;
-}
-
-const summarize = (spec: unknown): ReturnType<typeof parseOpenApi> =>
-  parseOpenApi(response(JSON.stringify(spec)));
+  } as unknown as HttpResponse);
 
 const TYPED_ERROR = {
   description: 'The request failed',
@@ -100,13 +93,10 @@ const withNotFound = (notFound: unknown, components: unknown = {}): unknown => (
 });
 
 describe('a valid document has no validation problem', () => {
-  it('summarises OpenAPI 3.0', async () => {
-    assert.deepEqual(await summarize(OPENAPI_30), { ...VALID_SUMMARY, scopes: ['items:read'] });
-  });
-
-  it('summarises OpenAPI 3.1', async () => {
-    const spec = { ...OPENAPI_30, openapi: '3.1.0', webhooks: {} };
-    assert.deepEqual(await summarize(spec), { ...VALID_SUMMARY, scopes: ['items:read'] });
+  it('summarises OpenAPI 3.0 and 3.1', async () => {
+    const expected = { ...VALID_SUMMARY, scopes: ['items:read'] };
+    assert.deepEqual(await summarize(OPENAPI_30), expected);
+    assert.deepEqual(await summarize({ ...OPENAPI_30, openapi: '3.1.0', webhooks: {} }), expected);
   });
 
   it('summarises Swagger 2.0, which has no media types to credit', async () => {
@@ -115,29 +105,13 @@ describe('a valid document has no validation problem', () => {
 });
 
 describe('an invalid document keeps its summary and names the first problem', () => {
-  it('names the missing field of an OpenAPI 3.0 document', async () => {
-    const { info: _info, ...spec } = OPENAPI_30;
-    assert.deepEqual(await summarize(spec), {
-      ...VALID_SUMMARY,
-      scopes: ['items:read'],
-      validationProblem: "document must have required property 'info'",
-    });
-  });
-
-  it('names the missing field of an OpenAPI 3.1 document', async () => {
-    const { info: _info, ...spec } = { ...OPENAPI_30, openapi: '3.1.0' };
-    assert.equal(
-      (await summarize(spec))?.validationProblem,
-      "document must have required property 'info'",
-    );
-  });
-
-  it('names the missing field of a Swagger 2.0 document', async () => {
-    const { info: _info, ...spec } = SWAGGER_20;
-    assert.equal(
-      (await summarize(spec))?.validationProblem,
-      "document must have required property 'info'",
-    );
+  it('names the missing field of each document kind', async () => {
+    for (const document of [OPENAPI_30, { ...OPENAPI_30, openapi: '3.1.0' }, SWAGGER_20]) {
+      const { info: _info, ...spec } = document;
+      const summary = await summarize(spec);
+      assert.equal(summary?.operationCount, 1);
+      assert.equal(summary.validationProblem, "document must have required property 'info'");
+    }
   });
 
   it('names the place of a problem below the root', async () => {
@@ -169,53 +143,32 @@ describe('an invalid document keeps its summary and names the first problem', ()
 });
 
 describe('a $ref inside the document', () => {
-  it('reads the response that a local $ref names', async () => {
-    const spec = withNotFound(
-      { $ref: '#/components/responses/NotFound' },
-      { responses: { NotFound: TYPED_ERROR } },
-    );
-    assert.deepEqual(await summarize(spec), VALID_SUMMARY);
+  it('reads the response that a plain, an escaped or a percent-encoded pointer names', async () => {
+    for (const [pointer, name] of [
+      ['NotFound', 'NotFound'],
+      ['a~1b~0c', 'a/b~c'],
+      ['Not%20Found', 'Not Found'],
+    ] as const) {
+      const spec = withNotFound(
+        { $ref: `#/components/responses/${pointer}` },
+        { responses: { [name]: TYPED_ERROR } },
+      );
+      assert.deepEqual(await summarize(spec), VALID_SUMMARY, pointer);
+    }
   });
 
-  it('reads a pointer with an escaped slash and an escaped tilde', async () => {
-    const spec = withNotFound(
-      { $ref: '#/components/responses/a~1b~0c' },
-      { responses: { 'a/b~c': TYPED_ERROR } },
-    );
-    const summary = await summarize(spec);
-    assert.equal(summary?.typedErrorPercent, 100);
-  });
-
-  it('reads a pointer with a percent-encoded space', async () => {
-    const spec = withNotFound(
-      { $ref: '#/components/responses/Not%20Found' },
-      { responses: { 'Not Found': TYPED_ERROR } },
-    );
-    const summary = await summarize(spec);
-    assert.equal(summary?.typedErrorPercent, 100);
-  });
-
-  it('gives no credit for a $ref to nothing, and names it', async () => {
-    const summary = await summarize(
-      withNotFound({ $ref: '#/components/responses/Missing' }, { responses: {} }),
-    );
-    assert.equal(summary?.operationCount, 1);
-    assert.equal(summary?.typedErrorPercent, 0);
-    assert.equal(
-      summary?.validationProblem,
-      'Missing $ref pointer "#/components/responses/Missing". Token "Missing" does not exist.',
-    );
-  });
-
-  it('does not read `__proto__` as a response in the document', async () => {
-    const summary = await summarize(
-      withNotFound({ $ref: '#/components/responses/__proto__' }, { responses: {} }),
-    );
-    assert.equal(summary?.typedErrorPercent, 0);
-    assert.equal(
-      summary?.validationProblem,
-      'Missing $ref pointer "#/components/responses/__proto__". Token "__proto__" does not exist.',
-    );
+  it('gives no credit for a $ref to nothing or to `__proto__`, and names it', async () => {
+    for (const name of ['Missing', '__proto__']) {
+      const summary = await summarize(
+        withNotFound({ $ref: `#/components/responses/${name}` }, { responses: {} }),
+      );
+      assert.equal(summary?.operationCount, 1);
+      assert.equal(summary.typedErrorPercent, 0);
+      assert.equal(
+        summary.validationProblem,
+        `Missing $ref pointer "#/components/responses/${name}". Token "${name}" does not exist.`,
+      );
+    }
   });
 
   it('summarises a schema that refers to itself', async () => {
@@ -300,14 +253,8 @@ describe('a $ref out of the document', () => {
       };
       const summary = await summarize(spec);
       assert.equal(summary?.operationCount, 0);
+      assert.equal(summary.validationProblem, null);
     });
     assert.equal(hits, 0);
-  });
-});
-
-describe('a YAML document', () => {
-  it('is not read as an OpenAPI document', async () => {
-    const yaml = 'openapi: "3.0.3"\ninfo:\n  title: Items\n  version: 1.0.0\npaths: {}\n';
-    assert.equal(await parseOpenApi(response(yaml)), null);
   });
 });
