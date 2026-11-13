@@ -78,6 +78,11 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- The CLI prints each control character in text from the scanned site in a visible
+  form, such as `\x1b`. Before, a site could send terminal escape sequences in a
+  document or a certificate name, and so move the cursor, erase lines or set the window
+  title. With `--json`, DEL and the C1 control characters get a `\u` escape, and a JSON
+  parser reads the same text.
 - A site that answers HTTP 429 no longer reads as a site without the resource. The HTTP
   client retries a 429 once, after the `Retry-After` time when that time is at most 5 s
   and inside the scan deadline. When the retry also gets 429, or the wait is too long,

@@ -34,6 +34,7 @@ import type {
 } from '../readiness/types.js';
 import { EXIT, USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
+import { printable, printableCopy, toJson } from './terminal.js';
 
 const BOLD = '\u001b[1m';
 const DIM = '\u001b[2m';
@@ -102,7 +103,7 @@ export async function main(
   try {
     args = parseArgs(argv);
   } catch (error) {
-    output.error(`honeyguide: ${errorMessage(error)}`);
+    output.error(`honeyguide: ${printable(errorMessage(error))}`);
     // The arguments did not parse, so the token is the only sign that the
     // caller reads stdout as JSON.
     if (argv.includes('--json')) output.log(errorDocument(error));
@@ -119,7 +120,7 @@ export async function main(
 /** The text of a failed scan for a person on stderr, the document for `--json` on stdout. */
 function scanFailure(error: unknown, output: OutputStream, json: boolean): number {
   const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
-  output.error(`honeyguide: ${errorMessage(error)}${code}`);
+  output.error(`honeyguide: ${printable(errorMessage(error))}${code}`);
   if (json) output.log(errorDocument(error));
   return isHoneyguideError(error) ? EXIT_BY_ERROR[error.code] : EXIT.incomplete;
 }
@@ -132,7 +133,7 @@ function errorDocument(error: unknown): string {
   const fields = isHoneyguideError(error)
     ? { code: error.code, message: errorMessage(error), ...classFields(error) }
     : { code: 'INTERNAL_ERROR', message: errorMessage(error) };
-  return JSON.stringify({ error: fields }, null, 2);
+  return toJson({ error: fields });
 }
 
 function classFields(error: HoneyguideError): Readonly<Record<string, unknown>> {
@@ -185,7 +186,7 @@ async function runScan(
     output.error(
       paint(
         DIM,
-        `  scanning ${args.target}: about 40 polite requests plus redirect hops, at most ${seconds}s`,
+        `  scanning ${printable(args.target)}: about 40 polite requests plus redirect hops, at most ${seconds}s`,
       ),
     );
   }
@@ -197,11 +198,11 @@ async function runScan(
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
-    output.log(JSON.stringify({ ...report, dom }, null, 2));
+    output.log(toJson({ ...report, dom }));
     return failed ? EXIT.gateFailed : EXIT.ok;
   }
 
-  renderReport(report, dom, renderer);
+  renderReport(printableCopy(report), printableCopy(dom), renderer);
   if (failed) {
     const detail = `${describeGate(args.gate)} (got ${report.score}, ${report.tier})`;
     output.error(paint(RED, `  gate failed: ${detail}`));
