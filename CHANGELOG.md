@@ -40,11 +40,14 @@ carries its own format version, and any calibration change is listed here.
   compression. The scan stays on HTTP/1.1.
 - The OpenAPI checks use swagger-parser 13. A `$ref` to `__proto__` is now a missing
   reference in the `openapi-quality` evidence.
+- The HTML parser is parse5 8.1.1, which fixes crashes and slow parses on hostile markup.
 
 ### Fixed
 
 - On Node 26, a scan of an `https://` URL with an IP address as the host failed before
   the TLS handshake. The transport now sends no server name for an IP address.
+- `HtmlDocument.parse` threw a `RangeError` on two low surrogates in a row. It now reads
+  them as text.
 
 ## 1.0.0
 

@@ -98,6 +98,19 @@ describe('malformed HTML', () => {
   });
 });
 
+describe('input that parse5 7 read wrong', () => {
+  it('reads two low surrogates in a row as text', () => {
+    const doc = HtmlDocument.parse('<p>a\uDC00\uDC00b</p><a href="/\uDC00\uDC00">x</a>');
+    assert.equal(doc.first('p')?.text, 'a\uDC00\uDC00b');
+    assert.equal(doc.first('a')?.attr('href'), '/\uDC00\uDC00');
+  });
+
+  it('does not close an SVG element for an HTML form end tag', () => {
+    const html = '<form><svg><rp></form><textarea><img src=/x alt=a></textarea></svg>';
+    assert.equal(bodyShape(html), 'body(form(svg(rp(textarea))),img)');
+  });
+});
+
 describe('a large page', () => {
   it('reads each row of a page of more than 2 MB', () => {
     const rows = 20_000;
