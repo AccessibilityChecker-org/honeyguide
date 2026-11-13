@@ -6,7 +6,7 @@
 
 import { wasNeverSent } from '../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
-import { AI_BOTS, SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
+import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
 import { describeStatus, isChallengePage, isRootDisallowed, parseRobots } from '../support.js';
 import type { RobotsPolicy } from '../support.js';
 
@@ -122,18 +122,19 @@ function parseRobotsDirectives(raw: string): ScopedDirective[] {
   return parsed;
 }
 
-const AI_BOT_NAMES: ReadonlySet<string> = new Set(AI_BOTS.map((bot) => bot.toLowerCase()));
+const SCORED_BOT_NAMES: ReadonlySet<string> = new Set(SCORED_BOTS.map((bot) => bot.toLowerCase()));
 
 /**
  * Does a scoped rule bear on agent readiness?
  *
  * An unscoped rule applies to everyone. A rule scoped to one crawler only
  * matters here if that crawler is one of the AI agents being measured: a
- * `googlebot: noindex` is a search-engine policy, not an agent barrier.
+ * `googlebot: noindex` is a search-engine policy, not an agent barrier, and a
+ * `gptbot: noindex` is a training opt-out, which the score does not count.
  */
 function bearsOnAgents(directive: ScopedDirective): boolean {
   const { agent } = directive;
-  return agent === null || agent === '*' || AI_BOT_NAMES.has(agent);
+  return agent === null || agent === '*' || SCORED_BOT_NAMES.has(agent);
 }
 
 function metaRobotsIndexable(context: ScanContext): CheckResult {
@@ -254,11 +255,12 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
       evidence: `robots.txt present; none of ${scope} blocked from /${note}`,
     };
   }
+  const cut = blocked.length > LISTED_BOTS ? '…' : '';
   const listed = blocked.slice(0, LISTED_BOTS).join(', ');
   if (blocked.length >= SCORED_BOTS.length * FAIL_SHARE || isRootDisallowed(groups, '*')) {
     return {
       status: 'fail',
-      evidence: `blocks ${blocked.length}/${scope} from /: ${listed}…${note}`,
+      evidence: `blocks ${blocked.length}/${scope} from /: ${listed}${cut}${note}`,
     };
   }
   // The generic partial heading says there is no robots.txt; there is one, and

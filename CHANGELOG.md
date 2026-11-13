@@ -26,6 +26,8 @@ carries its own format version, and any calibration change is listed here.
   assistant agents and training crawlers. The check scores access for search crawlers
   and assistant agents only. A robots.txt that blocks only training crawlers gets full
   points, and the evidence reports that block as `na` with a note.
+  `meta-robots-indexable` uses the same groups: an X-Robots-Tag `noindex` scoped to a
+  training crawler such as `GPTBot` does not fail the check.
 
 - `agent-ua-reachability` sends its probes as the assistant agents ChatGPT-User,
   Claude-User and Perplexity-User, not as ClaudeBot, GPTBot and PerplexityBot. A site
