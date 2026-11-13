@@ -13,15 +13,20 @@ import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
+import { ScanBudget } from '../../src/net/budget.js';
+import { HttpClient } from '../../src/net/http-client.js';
+import { PUBLIC_ADDRESS } from '../../src/net/ip.js';
 import { createPinnedFetch } from '../../src/net/pinned-fetch.js';
 import type { PinnedFetch } from '../../src/net/pinned-fetch.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
+import type { AllowedDestination } from '../../src/net/url-policy.js';
 
 const BODY = `<html><body><p>${'Real copy that was gzipped on the wire. '.repeat(40)}</p></body></html>`;
 
 let server: Server;
 let origin = '';
 let pinned: PinnedFetch;
+let secretHits = 0;
 
 beforeAll(async () => {
   server = createServer((request, response) => {
@@ -46,6 +51,34 @@ beforeAll(async () => {
         response.end();
         return;
       }
+      case '/hop': {
+        response.writeHead(302, { location: `${origin}/secret` });
+        response.end();
+        return;
+      }
+      case '/secret': {
+        secretHits += 1;
+        response.writeHead(200, { 'content-type': 'text/plain' });
+        response.end('secret');
+        return;
+      }
+      case '/big': {
+        // Chunked, with no Content-Length to trust.
+        response.writeHead(200, { 'content-type': 'text/plain' });
+        for (let index = 0; index < 64; index += 1) response.write('x'.repeat(8 * 1024));
+        response.end();
+        return;
+      }
+      case '/host': {
+        response.writeHead(200, { 'content-type': 'text/plain' });
+        response.end(request.headers.host ?? '');
+        return;
+      }
+      case '/slow': {
+        response.writeHead(200, { 'content-type': 'text/plain' });
+        response.write('the first chunk, and then nothing');
+        return;
+      }
       default: {
         response.writeHead(200, { 'content-type': 'text/plain' });
         response.end('plain');
@@ -61,6 +94,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pinned.close();
+  // The `/slow` response never ends on its own.
+  server.closeAllConnections();
   await new Promise<void>((resolve) => {
     server.close(() => {
       resolve();
@@ -104,9 +139,11 @@ describe('pinned transport: the connector itself', () => {
       (error: unknown) =>
         String((error as Error).cause ?? error).includes('no policy-approved address is pinned'),
     );
-    // The manual mode http-client uses returns the redirect itself.
+    // The manual mode http-client uses returns the redirect itself, with the
+    // Location that http-client revalidates. An opaque redirect would hide it.
     const manual = await pinned.fetch(`${origin}/elsewhere`, { redirect: 'manual' });
     assert.equal(manual.status, 302);
+    assert.equal(manual.headers.get('location'), 'http://not-pinned.test/');
   });
 
   it('falls through the approved addresses in order, and accepts an IPv6 literal', async () => {
@@ -129,6 +166,32 @@ describe('pinned transport: the connector itself', () => {
     if (literal !== null) assert.equal(await literal.text(), 'plain');
   });
 
+  it('connects to the address the policy checked, and never looks the name up again', async () => {
+    const port = Number(new URL(origin).port);
+    const lookups: string[] = [];
+    const policy = new UrlPolicy({
+      allowPrivateAddresses: true,
+      // The first answer is the checked one. A second lookup would get an
+      // address where nothing listens, and the system resolver knows no
+      // `.test` name at all, so only the pinned address can reach the server.
+      resolve: async (hostname) => {
+        lookups.push(hostname);
+        return lookups.length === 1 ? ['127.0.0.1'] : ['192.0.2.1'];
+      },
+    });
+    const rebinding = await createPinnedFetch({ policy });
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = await rebinding.fetch(`http://rebind.test:${port}/host`, {});
+        // The request still names the host, so virtual hosting and TLS work.
+        assert.equal(await response.text(), `rebind.test:${port}`);
+      }
+      assert.deepEqual(lookups, ['rebind.test']);
+    } finally {
+      await rebinding.close();
+    }
+  });
+
   it('closes its pool without holding the process open', async () => {
     const short = await createPinnedFetch({
       policy: new UrlPolicy({ allowPrivateAddresses: true }),
@@ -137,5 +200,113 @@ describe('pinned transport: the connector itself', () => {
     const started = Date.now();
     await short.close();
     assert.ok(Date.now() - started < 1_000);
+  });
+});
+
+/**
+ * Accepts `start.test` as if it were public, and pins it to the local server.
+ * Every other destination gets the default policy, which refuses loopback.
+ */
+class StartIsPublic extends UrlPolicy {
+  override async assertAllowed(target: URL | string): Promise<AllowedDestination> {
+    const url = new URL(target);
+    if (url.hostname === 'start.test') {
+      return { url, addresses: [{ address: '127.0.0.1', addressClass: PUBLIC_ADDRESS }] };
+    }
+    return super.assertAllowed(target);
+  }
+}
+
+describe('pinned transport under the HTTP client', () => {
+  const clientOver = async (
+    options: { maxBytes?: number; timeoutMs?: number } = {},
+  ): Promise<{ client: HttpClient; transport: PinnedFetch }> => {
+    const policy = new StartIsPublic({});
+    const transport = await createPinnedFetch({ policy });
+    const client = new HttpClient({
+      fetchImpl: transport.fetch,
+      policy,
+      budget: new ScanBudget({
+        deadlineMs: 30_000,
+        maxTotalBytes: 32 * 1024 * 1024,
+        maxRequests: 20,
+      }),
+      userAgent: 'honeyguide-test',
+      requestTimeoutMs: options.timeoutMs ?? 5_000,
+      defaultMaxBytes: options.maxBytes ?? 1024 * 1024,
+      maxRetries: 0,
+      random: () => 0,
+      sleep: async () => undefined,
+    });
+    return { client, transport };
+  };
+
+  const startUrl = (path: string): string => `http://start.test:${new URL(origin).port}${path}`;
+
+  it('refuses a redirect into a loopback address and never sends the second request', async () => {
+    const { client, transport } = await clientOver();
+    try {
+      const before = secretHits;
+      const response = await client.get(startUrl('/hop'));
+      assert.equal(response.failure?.kind, 'blocked');
+      assert.equal(
+        response.failure.kind === 'blocked' && response.failure.reason,
+        'non-public-address',
+      );
+      assert.equal(secretHits, before);
+    } finally {
+      await transport.close();
+    }
+  });
+
+  /** True when the pool closes in time. A scan closes it right after its last read. */
+  const closesPromptly = async (transport: PinnedFetch): Promise<boolean> =>
+    Promise.race([
+      transport.close().then(() => true),
+      new Promise<boolean>((resolve) => {
+        setTimeout(() => {
+          resolve(false);
+        }, 2_000);
+      }),
+    ]);
+
+  it('stops reading a chunked body at the size limit, and still closes', async () => {
+    const { client, transport } = await clientOver({ maxBytes: 64 * 1024 });
+    let closed = false;
+    try {
+      const response = await client.get(startUrl('/big'));
+      assert.equal(response.failure, null);
+      assert.equal(response.truncated, true);
+      assert.equal(response.byteLength, 64 * 1024);
+    } finally {
+      closed = await closesPromptly(transport);
+    }
+    assert.ok(closed, 'the pool stayed open after a body was cut off');
+  });
+
+  it('gives up on a body that stops arriving, and still closes', async () => {
+    const { client, transport } = await clientOver({ timeoutMs: 300 });
+    let closed = false;
+    try {
+      const started = Date.now();
+      const response = await client.get(startUrl('/slow'));
+      assert.ok(Date.now() - started < 3_000, 'a stalled body held the request open');
+      assert.equal(response.failure?.kind, 'timeout');
+    } finally {
+      closed = await closesPromptly(transport);
+    }
+    assert.ok(closed, 'the pool stayed open after a body timed out');
+  });
+
+  it('reads a gzip body as decoded text and counts the decoded bytes', async () => {
+    const { client, transport } = await clientOver();
+    try {
+      const response = await client.get(startUrl('/gzip'));
+      assert.equal(response.failure, null);
+      assert.equal(response.body, BODY);
+      assert.equal(response.byteLength, Buffer.byteLength(BODY));
+    } finally {
+      await transport.close();
+    }
   });
 });
