@@ -44,6 +44,13 @@ describe('public API', () => {
     assert.equal('normalizeSite' in readiness, false);
   });
 
+  it('has no `enabled` and no `options` field on a rule', () => {
+    for (const rule of rules) {
+      assert.equal('enabled' in rule, false, rule.id);
+      assert.equal('options' in rule, false, rule.id);
+    }
+  });
+
   it('registers each rule that a file in rules/ exports, and no file has a default export', async () => {
     const files = readdirSync(RULES_DIR).filter((name) => name.endsWith('.ts'));
     const exported = new Set<unknown>();

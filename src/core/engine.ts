@@ -183,7 +183,7 @@ function selectRules(options: unknown): readonly Rule[] {
   assertKnownKeys(parsed, KNOWN_SCAN_OPTIONS, 'scanDom(options)');
 
   const requested = parsed['rules'];
-  if (requested === undefined) return allRules.filter((rule) => rule.enabled);
+  if (requested === undefined) return allRules;
 
   assertStringArray(requested, 'scanDom(options).rules');
   const known = new Set(allRules.map((rule) => rule.id));
@@ -201,9 +201,9 @@ function selectRules(options: unknown): readonly Rule[] {
     );
   }
 
-  const selected = allRules.filter((rule) => rule.enabled && wanted.includes(rule.id));
+  const selected = allRules.filter((rule) => wanted.includes(rule.id));
   if (selected.length === 0) {
-    throw new InvalidArgumentError('scanDom(options).rules matched no enabled rule.', {
+    throw new InvalidArgumentError('scanDom(options).rules matched no rule.', {
       details: { requested: wanted },
     });
   }
@@ -275,7 +275,7 @@ function kindOf(verdict: RuleVerdict): ResultKind {
 /** A rule that throws is inconclusive, never a crashed scan. */
 function runEvaluate(rule: Rule, node: Element, context: RuleContext): RuleVerdict {
   try {
-    return rule.evaluate.call(context, node, rule.options);
+    return rule.evaluate.call(context, node);
   } catch {
     return undefined;
   }

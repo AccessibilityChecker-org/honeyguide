@@ -134,6 +134,12 @@ describe('axe adapter', () => {
     }
   });
 
+  it('sends no rule switch and no check options to axe', () => {
+    const payload = toAxePayload();
+    for (const rule of payload.rules) assert.equal('enabled' in rule, false, rule.id);
+    for (const check of payload.checks) assert.equal('options' in check, false, check.id);
+  });
+
   it('produces a payload with one check per rule', () => {
     const payload = toAxePayload();
     assert.equal(payload.rules.length, payload.checks.length);

@@ -113,6 +113,20 @@ describe('scan input validation', () => {
     }
   });
 
+  it('rejects an empty list of rules', () => {
+    const dom = new JSDOM('<!doctype html><body><p>hi</p></body>');
+    try {
+      assert.throws(
+        () => scanDom(dom.window.document as unknown as Document, { rules: [] }),
+        (error: unknown) =>
+          error instanceof InvalidArgumentError &&
+          error.message.startsWith('scanDom(options).rules matched no '),
+      );
+    } finally {
+      dom.window.close();
+    }
+  });
+
   it('rejects an unknown option key instead of running the default scan', () => {
     const dom = new JSDOM('<!doctype html><body><p>hi</p></body>');
     try {
