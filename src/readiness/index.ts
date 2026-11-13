@@ -957,7 +957,7 @@ async function runOneCheck(
     const reason = context.budget.exhaustionReason ?? 'a request this check needed was not sent';
     return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
   }
-  return buildCheck(definition, result, false);
+  return buildCheck(definition, result, result.unmeasured === true);
 }
 
 function buildCheck(

@@ -47,7 +47,7 @@ origin's requests plus its own, so cost is never understated.
 | `timeoutMs`         | 12000   | One request.                                                       |
 | `maxRequests`       | 250     | Outbound requests, redirect hops and retries included.             |
 | `maxTotalBytes`     | 32 MB   | Response bytes across the scan.                                    |
-| `maxResponseBytes`  | 2 MB    | One response. Well-known JSON and text documents get tighter caps. |
+| `maxResponseBytes`  | 2 MB    | One response. Well-known JSON and text get less, OpenAPI does not. |
 | `maxConcurrent`     | 6       | Requests in flight.                                                |
 | `interiorPageLimit` | 4       | Interior pages sampled.                                            |
 | `signal`            | none    | An `AbortSignal` that cancels the scan.                            |

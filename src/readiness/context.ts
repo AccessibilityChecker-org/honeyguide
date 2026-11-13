@@ -56,16 +56,19 @@ export const DEFAULT_USER_AGENT =
  * Per-response byte caps by document kind.
  *
  * A well-known JSON document has no business being megabytes, so capping by
- * kind bounds a scan far more tightly than one global limit would. All three
+ * kind bounds a scan far more tightly than one global limit would. All caps
  * derive from `maxResponseBytes`, so lowering that option genuinely lowers
  * every cap rather than being quietly overridden here.
  */
-type DocumentKind = 'html' | 'text' | 'json';
+type DocumentKind = 'html' | 'text' | 'json' | 'openapi';
 
 const KIND_CEILINGS: Readonly<Record<DocumentKind, number>> = {
   html: Number.POSITIVE_INFINITY,
   text: 1024 * 1024,
   json: 512 * 1024,
+  // Public OpenAPI documents run from 5 KB to 14 MB. The `json` ceiling cut
+  // six of twelve that were measured; the page cap cuts four.
+  openapi: Number.POSITIVE_INFINITY,
 };
 
 function capsFor(options: ResolvedReadinessOptions): Readonly<Record<DocumentKind, number>> {
@@ -74,6 +77,7 @@ function capsFor(options: ResolvedReadinessOptions): Readonly<Record<DocumentKin
     html: pageCap,
     text: Math.min(pageCap, KIND_CEILINGS.text),
     json: Math.min(pageCap, KIND_CEILINGS.json),
+    openapi: pageCap,
   };
 }
 
@@ -82,8 +86,8 @@ const RESOURCE_KINDS: Readonly<Record<ResourceKey, DocumentKind>> = {
   llms: 'text',
   llmsFull: 'text',
   agentsMd: 'text',
-  openapi: 'json',
-  openapiWellKnown: 'json',
+  openapi: 'openapi',
+  openapiWellKnown: 'openapi',
   mcpJson: 'json',
   mcpCard: 'json',
   a2aCard: 'json',

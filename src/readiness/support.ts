@@ -368,9 +368,25 @@ export function hasPlausibleDateDeep(node: unknown, key: string): boolean {
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const;
 
-/** True when a body looks like an OpenAPI or Swagger document at all. */
+/**
+ * True when a body looks like an OpenAPI or Swagger document at all.
+ *
+ * The version key can be anywhere: a document with sorted keys has megabytes
+ * of `components` before it. The body must start as a JSON object, because a
+ * site that answers every path with one HTML page can name the key in a script.
+ */
 export function looksLikeOpenApi(response: HttpResponse): boolean {
-  return response.ok && /"openapi"|"swagger"/.test(response.body.slice(0, 2000));
+  return response.ok && /^\s*\{/.test(response.body) && /"(?:openapi|swagger)"/.test(response.body);
+}
+
+/**
+ * True when the byte cap cut the body at an OpenAPI path.
+ *
+ * The part that the scan read does not show what the document is, or whether
+ * it is valid. An HTML page is not a document.
+ */
+export function isCutOpenApi(response: HttpResponse): boolean {
+  return response.ok && response.truncated && !/^\s*</.test(response.body);
 }
 
 /**

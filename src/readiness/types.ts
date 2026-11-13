@@ -44,6 +44,11 @@ export interface CheckResult {
    * says what actually happened instead.
    */
   readonly problem?: string;
+  /**
+   * The check found something that it cannot grade. The report marks the
+   * check unmeasured, which a plain `na` does not.
+   */
+  readonly unmeasured?: true;
 }
 
 export interface CheckDefinition {

@@ -13,6 +13,9 @@ import { describe, it } from 'vitest';
 
 import { parseOpenApi } from '../../src/readiness/support.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
+import type { ReadinessCheck } from '../../src/readiness/types.js';
+import { RICH_HOME } from '../support/fixtures.js';
+import { checksById, scanRoutes } from '../support/readiness.js';
 
 const summarize = (spec: unknown): ReturnType<typeof parseOpenApi> =>
   parseOpenApi({
@@ -256,5 +259,103 @@ describe('a $ref out of the document', () => {
       assert.equal(summary.validationProblem, null);
     });
     assert.equal(hits, 0);
+  });
+});
+
+/** A valid document of at least `bytes` bytes. `tail` puts the `openapi` key at the end. */
+function documentOf(bytes: number, tail = false): string {
+  const paths: Record<string, unknown> = {};
+  const operationBytes = JSON.stringify(OPERATION).length;
+  for (let index = 0; index * operationBytes < bytes; index += 1) {
+    paths[`/items/${index}`] = { get: { ...OPERATION, operationId: `listItems${index}` } };
+  }
+  const info = { title: 'Items', version: '1.0.0' };
+  return JSON.stringify(
+    tail ? { paths, info, openapi: '3.0.3' } : { openapi: '3.0.3', info, paths },
+  );
+}
+
+const HOME = { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] };
+
+async function scanDocument(
+  body: string,
+  maxResponseBytes?: number,
+): Promise<Record<string, ReadinessCheck>> {
+  const report = await scanRoutes(
+    'https://api.example',
+    { '/': HOME, '/openapi.json': { chunks: [body] } },
+    maxResponseBytes === undefined ? {} : { maxResponseBytes },
+  );
+  return checksById(report);
+}
+
+describe('a large document', () => {
+  it('reads a document that has the `openapi` key after 2,000 characters', async () => {
+    const body = documentOf(4 * 1024, true);
+    assert.ok(body.indexOf('"openapi"') > 2000);
+    const checks = await scanDocument(body);
+    assert.match(
+      checks['openapi-spec']?.evidence ?? '',
+      /^OpenAPI spec published \(\d+ operations\)$/,
+    );
+    assert.equal(checks['openapi-quality']?.status, 'pass');
+  });
+
+  it('reads a document of 1 MiB', async () => {
+    const checks = await scanDocument(documentOf(1024 * 1024));
+    assert.equal(checks['openapi-spec']?.status, 'pass');
+    assert.equal(checks['openapi-quality']?.status, 'pass');
+  });
+
+  for (const [what, tail] of [
+    ['the read part has the `openapi` key', false],
+    ['the read part does not have the `openapi` key', true],
+  ] as const) {
+    it(`does not measure a document that the byte cap cuts, when ${what}`, async () => {
+      const checks = await scanDocument(documentOf(200 * 1024, tail), 64 * 1024);
+      for (const id of ['openapi-spec', 'openapi-quality']) {
+        assert.equal(checks[id]?.status, 'na', id);
+        assert.equal(checks[id]?.unmeasured, true, id);
+        assert.equal(
+          checks[id]?.evidence,
+          'not measured: the OpenAPI document is too large to check (more than 65536 bytes; raise maxResponseBytes)',
+          id,
+        );
+      }
+    });
+  }
+
+  it('measures a valid document on one path when the byte cap cuts the other path', async () => {
+    const report = await scanRoutes(
+      'https://api.example',
+      {
+        '/': HOME,
+        '/openapi.json': { chunks: [documentOf(200 * 1024)] },
+        '/.well-known/openapi.json': { chunks: [documentOf(1024)] },
+      },
+      { maxResponseBytes: 64 * 1024 },
+    );
+    const checks = checksById(report);
+    assert.equal(checks['openapi-spec']?.status, 'pass');
+    assert.equal(checks['openapi-spec']?.unmeasured, undefined);
+  });
+
+  it('does not take an HTML page for a document, cut or not', async () => {
+    const page = `<!doctype html><html><body><script>{"openapi":"3.0.3"}</script>${'<p>Not found</p>'.repeat(8000)}</body></html>`;
+    for (const cap of [undefined, 64 * 1024]) {
+      const checks = await scanDocument(page, cap);
+      assert.equal(
+        checks['openapi-spec']?.evidence,
+        'no API surface detected: check not applicable',
+      );
+      assert.equal(checks['openapi-spec']?.unmeasured, undefined);
+      assert.equal(checks['openapi-quality']?.unmeasured, undefined);
+    }
+  });
+
+  it('still reports a complete document that is not JSON', async () => {
+    const checks = await scanDocument('{"openapi":"3.0.3","paths":{');
+    assert.equal(checks['openapi-spec']?.evidence, 'OpenAPI spec found but not parseable JSON');
+    assert.equal(checks['openapi-spec']?.unmeasured, undefined);
   });
 });

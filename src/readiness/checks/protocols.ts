@@ -17,6 +17,7 @@ import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import {
   describeStatus,
   hasApiSurface,
+  isCutOpenApi,
   isUsefulJsonDocument,
   looksLikeOpenApi,
   scopesFromDiscovery,
@@ -43,6 +44,18 @@ const TYPED_ERROR_TARGET = 50;
 /** The error probe only needs enough body to tell JSON from HTML. */
 const PROBE_CAP = 256 * 1024;
 
+/** The result of both OpenAPI checks when the byte cap cut the document. */
+function tooLargeToCheck(context: ScanContext): CheckResult | null {
+  const { openapi, openapiWellKnown } = context.resources;
+  const cut = [openapi, openapiWellKnown].find(isCutOpenApi);
+  if (cut === undefined) return null;
+  return {
+    status: 'na',
+    evidence: `not measured: the OpenAPI document is too large to check (more than ${cut.byteLength} bytes; raise maxResponseBytes)`,
+    unmeasured: true,
+  };
+}
+
 function openapiSpec(context: ScanContext): CheckResult {
   if (context.openapi !== null) {
     const validity =
@@ -52,6 +65,8 @@ function openapiSpec(context: ScanContext): CheckResult {
       evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity})`,
     };
   }
+  const tooLarge = tooLargeToCheck(context);
+  if (tooLarge !== null) return tooLarge;
   const { openapi, openapiWellKnown } = context.resources;
   if (looksLikeOpenApi(openapi) || looksLikeOpenApi(openapiWellKnown)) {
     return { status: 'partial', evidence: 'OpenAPI spec found but not parseable JSON' };
@@ -68,7 +83,12 @@ function openapiSpec(context: ScanContext): CheckResult {
 function openapiQuality(context: ScanContext): CheckResult {
   const spec = context.openapi;
   if (spec === null) {
-    return { status: 'na', evidence: 'no parseable OpenAPI spec: check not applicable' };
+    return (
+      tooLargeToCheck(context) ?? {
+        status: 'na',
+        evidence: 'no parseable OpenAPI spec: check not applicable',
+      }
+    );
   }
   if (spec.operationCount === 0) {
     return { status: 'fail', evidence: 'spec has no operations' };
