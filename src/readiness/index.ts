@@ -752,10 +752,8 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
-  // A page scan reports on the page. The origin checks alone pass the
-  // two-thirds rule, so a blocked page stops here, or it gets a score of
-  // content that the scanner did not read. Before the checks: some of them
-  // send requests of their own.
+  // The origin checks alone pass the two-thirds rule, so without this a blocked
+  // page gets a score. Before the checks: some of them send requests.
   assertReadable(
     response,
     isHomepage ? originContext.homeAccess : classifyAccess(response, context.document.text.length),
