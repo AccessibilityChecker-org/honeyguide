@@ -371,19 +371,16 @@ const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'
 /**
  * True when a body looks like an OpenAPI or Swagger document at all.
  *
- * The version key can be anywhere: a document with sorted keys has megabytes
- * of `components` before it. The body must start as a JSON object, because a
- * site that answers every path with one HTML page can name the key in a script.
+ * A document with sorted keys has megabytes of `components` before the version
+ * key. An HTML page that answers every path can name the key in a script.
  */
 export function looksLikeOpenApi(response: HttpResponse): boolean {
   return response.ok && /^\s*\{/.test(response.body) && /"(?:openapi|swagger)"/.test(response.body);
 }
 
 /**
- * True when the byte cap cut the body at an OpenAPI path.
- *
- * The part that the scan read does not show what the document is, or whether
- * it is valid. An HTML page is not a document.
+ * True when the byte cap cut the body at an OpenAPI path, and the body is not
+ * an HTML page.
  */
 export function isCutOpenApi(response: HttpResponse): boolean {
   return response.ok && response.truncated && !/^\s*</.test(response.body);
@@ -447,9 +444,8 @@ async function validateDocument(
     );
     return { result, validationProblem: null, unvalidatedVersion: null };
   } catch (error) {
-    // The library has no schema for a later 3.x version, and it refuses to
-    // resolve the references of one. A `$ref` resolves the same way in each
-    // 3.x version, so the copy states a version that the library knows.
+    // The library refuses to resolve the references of a later 3.x version.
+    // A `$ref` resolves the same way in each 3.x version.
     const later = LATER_MINOR_VERSION.test(version);
     const resolvable = later ? { ...source, openapi: RESOLVABLE_VERSION } : source;
     let result: unknown;

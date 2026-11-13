@@ -66,8 +66,7 @@ const KIND_CEILINGS: Readonly<Record<DocumentKind, number>> = {
   html: Number.POSITIVE_INFINITY,
   text: 1024 * 1024,
   json: 512 * 1024,
-  // Public OpenAPI documents run from 5 KB to 14 MB. The `json` ceiling cut
-  // six of twelve that were measured; the page cap cuts four.
+  // The OpenAPI document of a public API can be megabytes.
   openapi: Number.POSITIVE_INFINITY,
 };
 
