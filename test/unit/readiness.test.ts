@@ -474,7 +474,8 @@ describe('readiness: API-surface detection', () => {
 
   it('counts developer. and api. only as the first label of another host', async () => {
     const home = docsHome(`<p>Read the API docs.</p>
-      <a href="https://fordevelopers.example/">Jobs</a><a href="https://openapi.example/">Tools</a>`);
+      <a href="https://fordevelopers.acme.example/">Jobs</a>
+      <a href="https://openapi.acme.example/">Tools</a>`);
     for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
       assert.match(status, /=na$/, `${status} on hosts that contain developers. or api. later`);
     }
@@ -511,9 +512,20 @@ describe('readiness: API-surface detection', () => {
   });
 
   it('compares a developer host without case or a trailing dot', async () => {
-    const home = docsHome('<a href="https://DEVELOPER.Acme.Example./">Developers</a>');
-    for (const status of await apiStatuses('https://ACME.example.', homeOnly(home))) {
-      assert.doesNotMatch(status, /=na$/, `${status} on a developer host in upper case`);
+    const dotted = docsHome('<a href="https://DEVELOPER.Acme.Example./">Developers</a>');
+    for (const status of await apiStatuses('https://ACME.example', homeOnly(dotted))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host with a trailing dot`);
+    }
+    const plain = docsHome('<a href="https://developer.acme.example/">Developers</a>');
+    for (const status of await apiStatuses('https://acme.example.', homeOnly(plain))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a scanned host with a trailing dot`);
+    }
+  });
+
+  it('removes www. only as the first label of the scanned host', async () => {
+    const home = docsHome('<a href="https://developer.aexample/">Partner</a>');
+    for (const status of await apiStatuses('https://awww.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a scanned host that contains www. later`);
     }
   });
 
