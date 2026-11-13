@@ -165,8 +165,8 @@ describe('final URL: a homepage that redirects from the apex to www', () => {
   });
 
   it('removes only a leading "www." when it compares two hosts', async () => {
-    const typed = 'https://a-www.s.example';
-    const landed = 'https://www.a-www.s.example';
+    const typed = 'https://www.a-www.s.example';
+    const landed = 'https://a-www.s.example';
     const { report, requests } = await scan(
       typed,
       { [typed]: { '/': redirect(`${landed}/`) }, [landed]: { '/': html(page('Site')) } },
