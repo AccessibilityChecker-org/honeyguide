@@ -254,6 +254,8 @@ export const RESOURCE_PATHS = {
   agentsMd: '/AGENTS.md',
   openapi: '/openapi.json',
   openapiWellKnown: '/.well-known/openapi.json',
+  swagger: '/swagger.json',
+  apiDocs: '/api-docs',
   mcpJson: '/.well-known/mcp.json',
   mcpCard: '/.well-known/mcp/server-card.json',
   a2aCard: '/.well-known/agent-card.json',
@@ -328,6 +330,8 @@ export interface ScanContext {
   readonly contact: HttpResponse;
   readonly privacy: HttpResponse;
   readonly resources: ResourceMap;
+  /** Responses from the API descriptions the homepage's `Link` header names, in header order. */
+  readonly linkedApiDescriptions: readonly HttpResponse[];
 
   readonly uaProbes: readonly UaProbe[] | null;
   readonly interiorPages: readonly InteriorPage[];

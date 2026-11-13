@@ -650,6 +650,7 @@ Vary: Accept`,
       'You have an API, and no machine-readable description of it. An agent that could have called one endpoint instead drives your website with a browser: slower for the customer, heavier for you, and far more likely to go wrong.',
     steps: [
       'Publish an OpenAPI document at /openapi.json or /.well-known/openapi.json.',
+      'Or name it in a Link header on the homepage: Link: </api/spec.json>; rel="service-desc".',
       'Describe the operations an outside caller should use, not your whole internal surface.',
       'Link to it from llms.txt and AGENTS.md so it is discoverable.',
     ],

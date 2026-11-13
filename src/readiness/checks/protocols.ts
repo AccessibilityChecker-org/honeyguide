@@ -18,7 +18,7 @@ import {
   describeStatus,
   hasApiSurface,
   isUsefulJsonDocument,
-  looksLikeOpenApi,
+  publishesOpenApi,
   scopesFromDiscovery,
   storefrontMcp,
 } from '../support.js';
@@ -52,8 +52,7 @@ function openapiSpec(context: ScanContext): CheckResult {
       evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity})`,
     };
   }
-  const { openapi, openapiWellKnown } = context.resources;
-  if (looksLikeOpenApi(openapi) || looksLikeOpenApi(openapiWellKnown)) {
+  if (publishesOpenApi(context)) {
     return { status: 'partial', evidence: 'OpenAPI spec found but not parseable JSON' };
   }
   if (!hasApiSurface(context)) {
@@ -61,7 +60,7 @@ function openapiSpec(context: ScanContext): CheckResult {
   }
   return {
     status: 'fail',
-    evidence: 'API surface detected but no OpenAPI spec at a well-known path',
+    evidence: 'API surface detected but no OpenAPI spec at a known path or in a Link header',
   };
 }
 

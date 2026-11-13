@@ -20,6 +20,11 @@ carries its own format version, and any calibration change is listed here.
   the declared tools, `mcp-discovery` credits the declared endpoint as partial evidence,
   and `--probe` tries it. Every Shopify store previously read as having neither.
 
+- OpenAPI discovery reads the homepage's `Link` header (RFC 8288). The scanner requests
+  up to 3 targets with `rel="service-desc"` or `rel="describedby"`, and tries
+  `/swagger.json` and `/api-docs` too. A target on another origin counts, because the
+  site declared it. The URL policy and `allowedHosts` still apply to it.
+
 ### Changed
 
 - Fewer and smaller requests per scan, with no check reading anything different:

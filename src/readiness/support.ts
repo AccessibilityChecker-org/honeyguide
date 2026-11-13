@@ -25,7 +25,13 @@ import {
   recordValues,
   stringsOf,
 } from '../validate.js';
-import type { JsonLdSummary, OpenApiSummary, ScanContext } from './types.js';
+import type {
+  JsonLdSummary,
+  OpenApiSummary,
+  ResourceKey,
+  ResourceMap,
+  ScanContext,
+} from './types.js';
 
 /** AI crawlers whose access the robots.txt check reports on. */
 export const AI_BOTS: readonly string[] = [
@@ -368,8 +374,35 @@ export function hasPlausibleDateDeep(node: unknown, key: string): boolean {
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const;
 
+/** The fixed paths an OpenAPI document is looked for at, in the order they are tried. */
+export const OPENAPI_KEYS: readonly ResourceKey[] = [
+  'openapi',
+  'openapiWellKnown',
+  'swagger',
+  'apiDocs',
+];
+
+/**
+ * Every response that may hold the site's OpenAPI document, in the order they
+ * are tried. The `Link` targets go first: the site declared them, while the
+ * fixed paths are only conventions.
+ */
+export function openApiResponses(
+  resources: ResourceMap,
+  linked: readonly HttpResponse[],
+): HttpResponse[] {
+  return [...linked, ...OPENAPI_KEYS.map((key) => resources[key])];
+}
+
+/** Does any candidate response look like an OpenAPI or Swagger document? */
+export function publishesOpenApi(context: ScanContext): boolean {
+  return openApiResponses(context.resources, context.linkedApiDescriptions).some((response) =>
+    looksLikeOpenApi(response),
+  );
+}
+
 /** True when a body looks like an OpenAPI or Swagger document at all. */
-export function looksLikeOpenApi(response: HttpResponse): boolean {
+function looksLikeOpenApi(response: HttpResponse): boolean {
   return response.ok && /"openapi"|"swagger"/.test(response.body.slice(0, 2000));
 }
 
@@ -718,9 +751,7 @@ function mentionsApiSurface(body: string): boolean {
 export function hasApiSurface(context: ScanContext): boolean {
   if (context.openapi !== null) return true;
   const { resources } = context;
-  if (looksLikeOpenApi(resources.openapi) || looksLikeOpenApi(resources.openapiWellKnown)) {
-    return true;
-  }
+  if (publishesOpenApi(context)) return true;
   // `{}` at a well-known path is a catch-all answering JSON, not an API. Each
   // document has to carry at least one of the fields its specification names.
   if (
