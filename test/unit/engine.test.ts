@@ -90,6 +90,11 @@ describe('scan input validation', () => {
       () => scanDom(detached as unknown as Element),
       /scanDom\(root\) received an Element that is not attached/,
     );
+    const fragment = new JSDOM('').window.document.createDocumentFragment();
+    assert.throws(
+      () => scanDom(fragment as unknown as Document),
+      /scanDom\(root\) must be a Document or Element, received a node of type 11\./,
+    );
   });
 
   it('rejects a malformed options object', () => {
@@ -349,7 +354,7 @@ describe('cost of serializing results', () => {
     // collection and then searches it, once per reported node and again for
     // each ancestor, so serializing findings was quadratic in sibling count: a
     // category page with a thousand sibling links took 15 seconds inside
-    // `scan()`, which has no deadline and no abort signal.
+    // `scanDom()`, which has no deadline and no abort signal.
     const timeFor = (count: number): number => {
       const links = '<a href="/x">click here</a>'.repeat(count);
       const dom = new JSDOM(`<!doctype html><body><div>${links}</div></body>`);
