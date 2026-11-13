@@ -111,7 +111,7 @@ page. Fetch it once and reuse it:
 ```js
 import { scanOrigin, scanPage } from 'honeyguide/readiness';
 
-const origin = await scanOrigin('https://store.example'); // the ~40 requests, once
+const origin = await scanOrigin('https://store.example'); // the ~45 requests, once
 for (const url of pages) {
   const report = await scanPage(url, origin); // one request per page
 }

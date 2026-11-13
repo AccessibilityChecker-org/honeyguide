@@ -8,9 +8,10 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { main } from '../../src/cli/main.js';
+import { ESTIMATED_REQUESTS, main } from '../../src/cli/main.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
@@ -123,6 +124,21 @@ describe('CLI: end to end', () => {
     assert.match(report, /Discovery/);
     assert.match(report, /Site reachable over plain HTTP/);
     assert.match(report, /Start with these/);
+  });
+
+  it('states the same request estimate in the banner, README.md and docs/readiness.md', async () => {
+    const sink = collector();
+    await main([TARGET, '--allow-private-addresses', '--no-ua-probes'], dependenciesFor(sink));
+    const estimate = `about ${ESTIMATED_REQUESTS} polite requests`;
+    assert.ok(
+      sink.err.some((line) => line.includes(estimate)),
+      sink.err.join('\n'),
+    );
+    const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+    const docs = await readFile(new URL('../../docs/readiness.md', import.meta.url), 'utf8');
+    assert.match(readme, new RegExp(`about ${ESTIMATED_REQUESTS} GET requests`));
+    assert.match(readme, new RegExp(`the ~${ESTIMATED_REQUESTS} requests`));
+    assert.match(docs, new RegExp(`about ${ESTIMATED_REQUESTS} polite GETs`));
   });
 
   it('emits parseable JSON under --json and nothing else on stdout', async () => {

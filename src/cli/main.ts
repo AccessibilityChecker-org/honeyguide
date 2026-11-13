@@ -59,6 +59,9 @@ const DOM_HTML_CAP = 2 * 1024 * 1024;
 const DEFAULT_DEADLINE_MS = 60_000;
 const DEFAULT_TIMEOUT_MS = 12_000;
 
+/** The request estimate that README.md and docs/readiness.md also state. */
+export const ESTIMATED_REQUESTS = 45;
+
 /** Below this there is no point starting a request, so `--dom` is skipped. */
 const MIN_DOM_DEADLINE_MS = 500;
 
@@ -133,7 +136,7 @@ async function runScan(
     output.error(
       paint(
         DIM,
-        `  scanning ${args.target}: about 40 polite requests plus redirect hops, at most ${seconds}s`,
+        `  scanning ${args.target}: about ${ESTIMATED_REQUESTS} polite requests plus redirect hops, at most ${seconds}s`,
       ),
     );
   }
