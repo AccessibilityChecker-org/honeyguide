@@ -7,9 +7,21 @@
  */
 
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
 import { HtmlDocument, MAX_TREE_DEPTH, capNestingDepth } from '../../src/html/document.js';
+
+/** The depth of the deepest element, where `<html>` is at depth 1. */
+function deepest(doc: HtmlDocument): number {
+  let depth = 0;
+  for (const element of doc.allElements()) {
+    let own = 0;
+    for (let node = element; node.parent !== null; node = node.parent) own += 1;
+    depth = Math.max(depth, own);
+  }
+  return depth;
+}
 
 /** A short, printable label for an input in an assertion message. */
 function preview(input: string): string {
@@ -134,12 +146,10 @@ describe('parser: markup that breaks regular expressions', () => {
     const deep = `${'<div>'.repeat(depth)}x${'</div>'.repeat(depth)}`;
     const doc = HtmlDocument.parse(deep);
 
-    // Nesting is capped where a browser caps it: the text survives, the
-    // runaway tail of the subtree does not. Without the cap parse5's in-body
-    // stack walk is quadratic in depth, and half a megabyte of nested divs
-    // took 46 seconds with no deadline able to fire.
+    // The text stays and the elements below the limit do not. `<html>` and
+    // `<body>` take the first two levels.
     assert.equal(doc.text, 'x');
-    assert.equal(doc.elements('div').length, MAX_TREE_DEPTH);
+    assert.equal(doc.elements('div').length, MAX_TREE_DEPTH - 2);
   });
 
   it('keeps script contents verbatim, so JSON-LD stays parseable', () => {
@@ -459,24 +469,130 @@ describe('parser: cost', () => {
 });
 
 describe('depth guard', () => {
-  it('does not cut markup a browser keeps', () => {
-    // Unclosed paragraphs, list items and anchors are SIBLINGS after implied
-    // closing, not nesting; void elements and raw-text contents add no depth.
+  it('does not change markup that a browser keeps', () => {
+    // Unclosed paragraphs, list items, anchors and table rows are siblings
+    // after the parser closes them; void elements and script text add no depth.
     const flat =
       `<ul>${'<li><a href="/x">x'.repeat(2_000)}</ul>` +
       '<p>t'.repeat(2_000) +
-      '<br>'.repeat(2_000);
+      '<br>'.repeat(2_000) +
+      `<script>${'<div>'.repeat(3_000)}</script>`;
     assert.equal(capNestingDepth(flat), flat);
-    const script = `<script>${'<div>'.repeat(3_000)}</script><p>after</p>`;
-    assert.equal(capNestingDepth(script), script);
   });
 
-  it('cuts only the tail of a runaway subtree', () => {
-    const deep = `${'<div>'.repeat(MAX_TREE_DEPTH + 100)}x${'</div>'.repeat(MAX_TREE_DEPTH + 100)}<p>after</p>`;
-    const capped = capNestingDepth(deep);
+  it('keeps every row of a long table that has no end tags', () => {
+    const table = `<table>${'<tr><td>cell'.repeat(2_000)}</table>`;
+    const doc = HtmlDocument.parse(table);
+
+    assert.equal(doc.elements('tr').length, 2_000);
+    assert.equal(doc.elements('td').length, 2_000);
+    assert.equal(capNestingDepth(table), table);
+  });
+
+  // Each form hides an end tag from an HTML parser, so the elements nest.
+  const HIDDEN_END_TAGS: readonly { readonly what: string; readonly unit: string }[] = [
+    { what: 'a comment', unit: '<div><!-- </div> -->' },
+    { what: 'a CDATA section', unit: '<div><![CDATA[</div>]]>' },
+    { what: 'a `<?` body', unit: '<div><?</div>?>' },
+    { what: 'an attribute value', unit: '<div title="></div>">' },
+  ];
+  for (const { what, unit } of HIDDEN_END_TAGS) {
+    it(`limits the depth when ${what} hides each end tag`, () => {
+      const doc = HtmlDocument.parse(`${unit.repeat(3_000)}x`);
+
+      assert.equal(deepest(doc), MAX_TREE_DEPTH);
+      assert.equal(doc.text.at(-1), 'x');
+    });
+  }
+
+  const DEEP_SHAPES: readonly { readonly what: string; readonly html: string }[] = [
+    { what: 'inline elements', html: `${'<span>'.repeat(3_000)}x` },
+    { what: 'formatting elements', html: `${'<b>'.repeat(3_000)}x` },
+    { what: 'tables', html: `${'<table><tr><td>'.repeat(3_000)}x` },
+    { what: 'lists', html: `${'<ul><li>'.repeat(3_000)}x` },
+    { what: 'SVG groups', html: `<svg>${'<g>'.repeat(3_000)}x` },
+    // `<title>` holds text in HTML and elements in SVG.
+    { what: 'an SVG title', html: `<svg><title>${'<g>'.repeat(3_000)}x` },
+  ];
+  it('limits the depth of each kind of nested element', () => {
+    for (const { what, html } of DEEP_SHAPES) {
+      assert.equal(deepest(HtmlDocument.parse(html)), MAX_TREE_DEPTH, what);
+      assert.equal(deepest(HtmlDocument.parse(capNestingDepth(html))), MAX_TREE_DEPTH, what);
+    }
+  });
+
+  it('takes a lower limit for a reader that needs one', () => {
+    const capped = capNestingDepth('<p>a<b>b<i>c</i></b></p>', 3);
+
+    assert.equal(capped, '<html><head></head><body><p>abc</p></body></html>');
+  });
+
+  it('does not change markup that reaches the limit and stops there', () => {
+    const atLimit = '<p>a<b>b</b><i></i></p>';
+
+    assert.equal(capNestingDepth(atLimit, 4), atLimit);
+  });
+
+  it('keeps the text of the removed elements, in document order', () => {
+    const lead = '<div>'.repeat(MAX_TREE_DEPTH - 3);
+    const html = `<body>${lead}<section>a<p>b<a href="/deep">c<em>d</em>e</a>f</p>g</section><h2>after</h2>`;
+
+    for (const source of [html, capNestingDepth(html)]) {
+      const doc = HtmlDocument.parse(source);
+      assert.deepEqual(doc.first('section')?.children, []);
+      assert.equal(doc.text, 'abcdefg after');
+      assert.deepEqual(doc.headings(), [{ level: 2, text: 'after' }]);
+    }
+  });
+
+  it('reads a removed element that has many children', () => {
+    const lead = '<div>'.repeat(MAX_TREE_DEPTH);
+    const doc = HtmlDocument.parse(`${lead}${'<i>x</i>'.repeat(300_000)}`);
+
+    assert.equal(doc.has('i'), false);
+    assert.equal(doc.text.length, 300_000);
+  });
+
+  it('removes the text that is never page copy with its element', () => {
+    const lead = '<div>'.repeat(MAX_TREE_DEPTH);
+    const html = `${lead}<p>copy<script>code()</script><style>p{}</style><template>inert</template>`;
+
+    for (const source of [html, capNestingDepth(html)]) {
+      assert.equal(HtmlDocument.parse(source).text, 'copy');
+    }
+  });
+
+  it('does not let the text of a removed element become markup', () => {
+    // parse5 writes the text of `<xmp>` as it is, so it must not write this
+    // text as the text of `<xmp>` after the element is gone.
+    const lead = '<div>'.repeat(MAX_TREE_DEPTH);
+    const capped = capNestingDepth(`${lead}<xmp>${'<i>'.repeat(50)}</xmp>`);
     const doc = HtmlDocument.parse(capped);
-    assert.equal(doc.elements('div').length, MAX_TREE_DEPTH);
-    assert.equal(doc.text, 'x after');
+
+    assert.equal(doc.has('i'), false);
+    assert.equal(doc.text, '<i>'.repeat(50));
+  });
+
+  it('limits the depth inside a template', () => {
+    const capped = capNestingDepth(`<template>${'<div>'.repeat(3_000)}x</template>`);
+    const template = new JSDOM(capped).window.document.querySelector('template');
+
+    // `<html>`, `<head>` and `<template>` take the first three levels.
+    assert.equal(template?.content.querySelectorAll('div').length, MAX_TREE_DEPTH - 3);
+    assert.equal(template?.content.textContent, 'x');
+  });
+
+  it('returns markup that jsdom also builds within the limit', () => {
+    for (const { unit } of HIDDEN_END_TAGS) {
+      const capped = capNestingDepth(`<!doctype html><title>t</title>${unit.repeat(3_000)}x`);
+      const { document } = new JSDOM(capped).window;
+
+      // `<html>` and `<body>` take the first two levels.
+      assert.equal(document.querySelectorAll('div').length, MAX_TREE_DEPTH - 2);
+      assert.equal(document.body.textContent?.at(-1), 'x');
+      assert.equal(document.title, 't');
+      assert.equal(document.compatMode, 'CSS1Compat');
+    }
   });
 
   it('keeps parsing linear in depth', () => {
