@@ -98,19 +98,82 @@ describe('sitemap: an HTML page where the sitemap should be', () => {
     const { check } = await scan({ '/robots.txt': robots(), '/sitemap.xml': html });
     assert.equal(check.status, 'fail', check.evidence);
     assert.match(check.evidence, /HTML/);
+    assert.match(check.evidence, /^no Sitemap: line in robots\.txt: /);
   });
+
+  it('names an HTML page by its root element, also under an XML content type', async () => {
+    const page = `<!DOCTYPE html>\n${HOME}`;
+    const { check } = await scan({
+      '/robots.txt': robots(),
+      '/sitemap.xml': { headers: XML, chunks: [page] },
+    });
+    assert.equal(check.status, 'fail', check.evidence);
+    assert.match(check.evidence, /an HTML page, not an XML sitemap/);
+  });
+
+  it('names an HTML answer by its content type when the body has no markup', async () => {
+    const { check } = await scan({
+      '/robots.txt': robots(),
+      '/sitemap.xml': { headers: { 'content-type': 'text/html' }, chunks: ['Coming soon'] },
+    });
+    assert.equal(check.status, 'fail', check.evidence);
+    assert.match(check.evidence, /an HTML page, not an XML sitemap/);
+  });
+
+  it('reads a sitemap that the server labels as text/html', async () => {
+    const { check } = await scan({
+      '/robots.txt': robots(`${SITE}/sitemap.xml`),
+      '/sitemap.xml': {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        chunks: [urlset([`${SITE}/one`])],
+      },
+      '/one': PAGE('One'),
+    });
+    assert.equal(check.status, 'pass', check.evidence);
+  });
+});
+
+describe('sitemap: XML that is not a sitemap', () => {
+  const bodies: readonly (readonly [string, string])[] = [
+    ['an RSS feed', '<?xml version="1.0"?>\n<rss version="2.0"><channel></channel></rss>'],
+    ['a prolog only', '<?xml version="1.0" encoding="UTF-8"?>\n'],
+    [
+      'a comment that never closes',
+      `<!-- build 42 ${urlset([`${SITE}/one`]).replace('<?xml version="1.0" encoding="UTF-8"?>', '')}`,
+    ],
+  ];
+
+  for (const [name, body] of bodies) {
+    it(`fails on ${name}`, async () => {
+      const { check, requested } = await scan({
+        '/robots.txt': robots(),
+        '/sitemap.xml': { headers: XML, chunks: [body] },
+        '/one': PAGE('One'),
+      });
+      assert.equal(check.status, 'fail', check.evidence);
+      assert.match(check.evidence, /not an XML sitemap \(no <urlset> or <sitemapindex> root\)/);
+      assert.ok(!requested.includes(`${SITE}/one`));
+    });
+  }
 });
 
 describe('sitemap: what the listed URLs say', () => {
   it('is partial when a listed URL does not answer', async () => {
     const { check } = await scan({
       '/robots.txt': robots(`${SITE}/sitemap.xml`),
-      '/sitemap.xml': { headers: XML, chunks: [urlset([`${SITE}/one`, `${SITE}/gone`])] },
+      '/sitemap.xml': {
+        headers: XML,
+        chunks: [urlset([`${SITE}/one`, `${SITE}/gone`, `${SITE}/lost`])],
+      },
       '/one': PAGE('One'),
       '/gone': NOT_FOUND,
+      '/lost': NOT_FOUND,
     });
     assert.equal(check.status, 'partial', check.evidence);
-    assert.match(check.evidence, /\/gone/);
+    assert.match(
+      check.evidence,
+      /2 of 3 sampled URLs did not answer: \S+\/gone \(HTTP 404\), \S+\/lost \(HTTP 404\)$/,
+    );
   });
 
   it('is partial when the sitemap lists no URLs', async () => {
@@ -119,6 +182,19 @@ describe('sitemap: what the listed URLs say', () => {
       '/sitemap.xml': { headers: XML, chunks: [urlset([])] },
     });
     assert.equal(check.status, 'partial', check.evidence);
+    assert.equal(check.evidence, `${SITE}/sitemap.xml lists no URLs`);
+  });
+
+  it('names the sitemap it read, without calling a plain sitemap an index', async () => {
+    const { check } = await scan({
+      '/robots.txt': robots(`${SITE}/sitemap.xml`),
+      '/sitemap.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+      '/one': PAGE('One'),
+    });
+    assert.equal(
+      check.evidence,
+      `declared in robots.txt: ${SITE}/sitemap.xml, 1 of 1 sampled URLs answer`,
+    );
   });
 
   it('is partial when only /sitemap.xml works and robots.txt does not declare it', async () => {
@@ -131,15 +207,15 @@ describe('sitemap: what the listed URLs say', () => {
     assert.match(check.evidence, /not declared/);
   });
 
-  it('falls back to /sitemap.xml when the declared URL is missing', async () => {
+  it('falls back to /sitemap.xml when the declared URLs are missing', async () => {
     const { check, requested } = await scan({
-      '/robots.txt': robots(`${SITE}/missing.xml`),
+      '/robots.txt': robots(`${SITE}/missing.xml`, `${SITE}/absent.xml`),
       '/sitemap.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
       '/one': PAGE('One'),
     });
     assert.ok(requested.includes(`${SITE}/missing.xml`));
     assert.equal(check.status, 'partial', check.evidence);
-    assert.match(check.evidence, /missing\.xml/);
+    assert.match(check.evidence, /; \S+\/missing\.xml: HTTP 404; \S+\/absent\.xml: HTTP 404$/);
   });
 
   it('does not request listed URLs on another origin', async () => {
@@ -153,6 +229,28 @@ describe('sitemap: what the listed URLs say', () => {
     });
     assert.ok(!requested.some((url) => url.startsWith('https://elsewhere.example')));
     assert.equal(check.status, 'pass', check.evidence);
+  });
+
+  it('samples listed URLs on the origin that the homepage redirects to', async () => {
+    const www = 'https://www.s.example';
+    const routed = routedFetch({
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [HOME] },
+      '/robots.txt': robots(`${SITE}/sitemap.xml`),
+      '/sitemap.xml': { headers: XML, chunks: [urlset([`${www}/one`, `${SITE}/two`])] },
+      '/one': PAGE('One'),
+      '/two': PAGE('Two'),
+    });
+    const redirecting = (async (input: string, init: RequestInit) => {
+      if (new URL(input).href === `${SITE}/`) {
+        return new Response(null, { status: 301, headers: { location: `${www}/` } });
+      }
+      return routed.fetch(input, init);
+    }) as unknown as typeof fetch;
+    const report = await scanWithFetch(SITE, redirecting, { uaProbes: false });
+    const requested = routed.requests.map((request) => request.url);
+    assert.ok(requested.includes(`${www}/one`), requested.join('\n'));
+    assert.ok(requested.includes(`${SITE}/two`), requested.join('\n'));
+    assert.equal(requireCheck(report, 'sitemap').status, 'pass');
   });
 });
 
@@ -173,6 +271,40 @@ describe('sitemap: XML details', () => {
     assert.equal(check.status, 'pass', check.evidence);
     assert.ok(requested.includes(`${SITE}/one`), requested.join('\n'));
     assert.ok(requested.includes(`${SITE}/two?a=1&b=2`), requested.join('\n'));
+  });
+
+  it('decodes character references, and keeps one beyond Unicode as text', async () => {
+    const body =
+      '\n' +
+      urlset([
+        'not a url',
+        `${SITE}/&#x41;&#66;&lt;&gt;&quot;&apos;`,
+        `${SITE}/max&#x10FFFF;`,
+        `${SITE}/over&#x110000;`,
+      ]);
+    const { check, requested } = await scan({
+      '/robots.txt': robots(`${SITE}/sitemap.xml`),
+      '/sitemap.xml': { headers: XML, chunks: [body] },
+    });
+    for (const url of [`${SITE}/AB<>"'`, `${SITE}/max\u{10FFFF}`, `${SITE}/over&#x110000;`]) {
+      const expected = new URL(url).href.replace(/#.*$/, '');
+      assert.ok(
+        requested.some((request) => request.replace(/#.*$/, '') === expected),
+        `${expected} in ${requested.join('\n')}`,
+      );
+    }
+    assert.match(check.evidence, /3 sampled URLs/);
+  });
+
+  it('reads the complete entries of a sitemap that ends inside a <loc>', async () => {
+    const body = urlset([`${SITE}/one`]).replace('</urlset>\n', `<url><loc>${SITE}/cut`);
+    const { check, requested } = await scan({
+      '/robots.txt': robots(`${SITE}/sitemap.xml`),
+      '/sitemap.xml': { headers: XML, chunks: [body] },
+      '/one': PAGE('One'),
+    });
+    assert.equal(check.status, 'pass', check.evidence);
+    assert.ok(!requested.some((url) => url.startsWith(`${SITE}/cut`)));
   });
 });
 
@@ -233,11 +365,39 @@ describe('sitemap: bounds', () => {
   it('says why an index gave no URLs when its child sitemaps are missing', async () => {
     const { check } = await scan({
       '/robots.txt': robots(`${SITE}/index.xml`),
-      '/index.xml': { headers: XML, chunks: [sitemapIndex([`${SITE}/gone.xml`])] },
+      '/index.xml': {
+        headers: XML,
+        chunks: [sitemapIndex([`${SITE}/gone.xml`, `${SITE}/lost.xml`])],
+      },
       '/gone.xml': NOT_FOUND,
+      '/lost.xml': NOT_FOUND,
     });
     assert.equal(check.status, 'partial', check.evidence);
-    assert.match(check.evidence, /gone\.xml: HTTP 404/);
+    assert.match(
+      check.evidence,
+      /lists no URLs: \S+\/gone\.xml: HTTP 404; \S+\/lost\.xml: HTTP 404$/,
+    );
+  });
+
+  it('reads child sitemaps until they list enough URLs to sample', async () => {
+    const children = ['a', 'b', 'c'].map((name) => `${SITE}/child-${name}.xml`);
+    const { check, requested } = await scan({
+      '/robots.txt': robots(`${SITE}/index.xml`),
+      '/index.xml': { headers: XML, chunks: [sitemapIndex(children)] },
+      // One URL, then two: the sample is full after the second child.
+      '/child-a.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+      '/child-b.xml': { headers: XML, chunks: [urlset([`${SITE}/two`, `${SITE}/three`])] },
+      '/child-c.xml': { headers: XML, chunks: [urlset([`${SITE}/four`])] },
+      '/one': PAGE('One'),
+      '/two': PAGE('Two'),
+      '/three': PAGE('Three'),
+      '/four': PAGE('Four'),
+    });
+    assert.equal(check.status, 'pass', check.evidence);
+    assert.deepEqual(
+      children.map((url) => requested.includes(url)),
+      [true, true, false],
+    );
   });
 
   it('reads a bounded count of the sitemaps robots.txt declares', async () => {
@@ -246,32 +406,60 @@ describe('sitemap: bounds', () => {
     const read = declared.filter((url) => requested.includes(url));
     assert.ok(read.length <= 3, `read ${read.length} declared sitemaps`);
     assert.equal(check.status, 'fail', check.evidence);
+    assert.match(
+      check.evidence,
+      /^robots\.txt declares 10 sitemap\(s\), but none could be read: \S+\/declared-0\.xml: HTTP 404; /,
+    );
   });
 
   it('reports a gzip sitemap file as declared but not read', async () => {
     // The HTTP client decodes a gzip Content-Encoding, but not a .gz file.
-    const { check } = await scan({
-      '/robots.txt': robots(`${SITE}/sitemap.xml.gz`),
-      '/sitemap.xml.gz': {
-        headers: { 'content-type': 'application/gzip' },
-        chunks: [new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x00])],
-      },
-    });
-    assert.equal(check.status, 'partial', check.evidence);
-    assert.match(check.evidence, /gzip/);
+    const gzip = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x00]);
+    const answers = [
+      { headers: { 'content-type': 'application/gzip' }, chunks: ['not compressed'] },
+      { headers: { 'content-type': 'application/octet-stream' }, chunks: [gzip] },
+    ];
+    for (const answer of answers) {
+      const { check } = await scan({
+        '/robots.txt': robots(`${SITE}/sitemap.xml.gz`),
+        '/sitemap.xml.gz': answer,
+      });
+      assert.equal(check.status, 'partial', check.evidence);
+      assert.match(check.evidence, /gzip/);
+    }
   });
 
+  /** The number of requests that a scan of `routes` sends before it requests `url`. */
+  const requestsBefore = async (routes: Routes, url: string): Promise<number> => {
+    const { requested } = await scan(routes);
+    const count = requested.indexOf(url);
+    assert.ok(count > 0, `the scan should request ${url}`);
+    return count;
+  };
+
   it('is unmeasured, not failed, when the request budget refused the sitemap', async () => {
-    // The sitemap request waits for robots.txt, so it joins the queue after the
-    // first wave. This budget covers that wave and nothing after it.
-    const { check, requested } = await scan(
-      {
-        '/robots.txt': robots(`${SITE}/sitemap.xml`),
-        '/sitemap.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
-      },
-      { maxRequests: 28 },
-    );
+    const routes: Routes = {
+      '/robots.txt': robots(`${SITE}/sitemap.xml`),
+      '/sitemap.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+    };
+    // A budget of every request before the sitemap refuses the sitemap itself.
+    const maxRequests = await requestsBefore(routes, `${SITE}/sitemap.xml`);
+    const { check, requested } = await scan(routes, { maxRequests });
     assert.ok(!requested.includes(`${SITE}/sitemap.xml`), 'the budget should refuse the sitemap');
+    assert.equal(check.status, 'na', check.evidence);
+    assert.equal(check.unmeasured, true);
+  });
+
+  it('is unmeasured, not partial, when the request budget refused the child sitemaps', async () => {
+    const routes: Routes = {
+      '/robots.txt': robots(`${SITE}/index.xml`),
+      '/index.xml': { headers: XML, chunks: [sitemapIndex([`${SITE}/pages.xml`])] },
+      '/pages.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+    };
+    const maxRequests = await requestsBefore(routes, `${SITE}/pages.xml`);
+    const { check, requested } = await scan(routes, { maxRequests });
+    assert.ok(requested.includes(`${SITE}/index.xml`), 'the budget should allow the index');
+    assert.ok(!requested.includes(`${SITE}/pages.xml`), 'the budget should refuse the child');
     assert.equal(check.status, 'na', check.evidence);
     assert.equal(check.unmeasured, true);
   });
@@ -297,6 +485,15 @@ describe('sitemap: what robots.txt declares', () => {
     });
     assert.equal(check.status, 'pass', check.evidence);
     assert.notEqual(check.unmeasured, true);
+  });
+
+  it('does not follow a Sitemap: line in a robots.txt that answers 404', async () => {
+    const { check, requested } = await scan({
+      '/robots.txt': { ...robots(`${SITE}/from-404.xml`), status: 404 },
+      '/from-404.xml': { headers: XML, chunks: [urlset([`${SITE}/one`])] },
+    });
+    assert.ok(!requested.includes(`${SITE}/from-404.xml`));
+    assert.equal(check.status, 'fail', check.evidence);
   });
 
   it('requests a sitemap that robots.txt declares twice only once', async () => {
