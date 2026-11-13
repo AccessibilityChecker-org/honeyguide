@@ -18,6 +18,7 @@ import {
   describeStatus,
   hasApiSurface,
   isCutOpenApi,
+  isCutOpenApiDocument,
   isUsefulJsonDocument,
   looksLikeOpenApi,
   openApiResponses,
@@ -46,7 +47,7 @@ const TYPED_ERROR_TARGET = 50;
 /** The error probe only needs enough body to tell JSON from HTML. */
 const PROBE_CAP = 256 * 1024;
 
-/** The result of both OpenAPI checks when the byte cap cut the document. */
+/** The result of an OpenAPI check that cannot grade a document that the byte cap cut. */
 function tooLargeToCheck(context: ScanContext): CheckResult | null {
   const cut = openApiResponses(context.resources).find(isCutOpenApi);
   if (cut === undefined) return null;
@@ -71,6 +72,13 @@ function openapiSpec(context: ScanContext): CheckResult {
     return {
       status: 'pass',
       evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity}${unvalidated})`,
+    };
+  }
+  const cut = openApiResponses(context.resources).find(isCutOpenApiDocument);
+  if (cut !== undefined) {
+    return {
+      status: 'pass',
+      evidence: `OpenAPI spec published (the scanner read the first ${cut.byteLength} bytes only; raise maxResponseBytes)`,
     };
   }
   const tooLarge = tooLargeToCheck(context);

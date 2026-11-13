@@ -24,7 +24,8 @@ carries its own format version, and any calibration change is listed here.
   document at each OpenAPI path. `openapi-spec` and `openapi-quality` grade it as they
   grade a JSON document. This is one more request per scan. A document in which aliases
   multiply the values, or that is deeper than 100 levels, reads as "found but not
-  parseable YAML". The package has no new dependency.
+  parseable YAML". A YAML document that the byte cap cuts passes `openapi-spec` when the
+  part that the scan read has the version key. The package has no new dependency.
 
 ### Changed
 
@@ -51,16 +52,20 @@ carries its own format version, and any calibration change is listed here.
 
 - On Node 26, a scan of an `https://` URL with an IP address as the host failed before
   the TLS handshake. The transport now sends no server name for an IP address.
-- A large OpenAPI document gets its result. The scan reads an OpenAPI document up to
-  `maxResponseBytes` (2 MB by default) where it read 512 KB, and it finds the `openapi`
-  key anywhere in the document. When the document is larger than the cap, `openapi-spec`
-  and `openapi-quality` are unmeasured with the evidence "too large to check"; they
-  were "not parseable JSON" or not applicable. An HTML page at an OpenAPI path is not a
-  document.
+- The scan reads an OpenAPI document up to `maxResponseBytes` (2 MB by default). It read
+  512 KB. The scan finds the `openapi` key anywhere in the document.
+- When an OpenAPI document is larger than the cap, `openapi-spec` passes and its
+  evidence says that the scanner read the first part only. `openapi-quality` is
+  unmeasured with the evidence "too large to check". The two checks were "not parseable
+  JSON" or not applicable.
+- A cut body counts as an OpenAPI document when it starts as a JSON object, and it has
+  the `openapi` key or a JSON content type. For each other cut body, the two checks are
+  unmeasured.
+- An HTML page at an OpenAPI path is not a document.
 - An OpenAPI 3.2 document no longer reads as "not valid OpenAPI". The validator has no
   schema for 3.2, so the evidence of `openapi-spec` and `openapi-quality` says
-  "OpenAPI 3.2.0 is not validated", and the other measurements count. An OpenAPI 3.1
-  document with `components` and no `paths` is valid, as the specification says.
+  "OpenAPI 3.2.0 is not validated". The other measurements count.
+- An OpenAPI 3.1 document with `components` and no `paths` is valid.
 
 ## 1.0.0
 

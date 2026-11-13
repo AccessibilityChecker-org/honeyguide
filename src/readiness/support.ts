@@ -387,9 +387,8 @@ const YAML_VERSION_KEY = /^["']?(?:openapi|swagger)["']?[ \t]*:/m;
 /**
  * True when a body looks like an OpenAPI or Swagger document at all.
  *
- * The version key can be anywhere: a document with sorted keys has megabytes
- * of `components` before it. A body that starts as markup is not a document,
- * because a site that answers every path with one HTML page can name the key.
+ * A document with sorted keys has megabytes of `components` before the version
+ * key. An HTML page that answers every path can name the key.
  */
 export function looksLikeOpenApi(response: HttpResponse): boolean {
   if (!response.ok) return false;
@@ -399,13 +398,22 @@ export function looksLikeOpenApi(response: HttpResponse): boolean {
 }
 
 /**
- * True when the byte cap cut the body at an OpenAPI path.
- *
- * The part that the scan read does not show what the document is, or whether
- * it is valid. An HTML page is not a document.
+ * True when the byte cap cut the body at an OpenAPI path, and the body is not
+ * an HTML page.
  */
 export function isCutOpenApi(response: HttpResponse): boolean {
   return response.ok && response.truncated && !startsAsMarkup(response.body);
+}
+
+/**
+ * True when the part of a cut body that arrived is the start of an OpenAPI
+ * document: it names the version key, or it is a JSON object that the server
+ * sent as JSON. A document with sorted keys has the version key after the cap.
+ */
+export function isCutOpenApiDocument(response: HttpResponse): boolean {
+  if (!response.ok || !response.truncated) return false;
+  if (looksLikeOpenApi(response)) return true;
+  return startsAsJsonObject(response.body) && /json/i.test(response.headers.text('content-type'));
 }
 
 /**
@@ -508,9 +516,8 @@ async function validateDocument(
     );
     return { result, validationProblem: null, unvalidatedVersion: null };
   } catch (error) {
-    // The library has no schema for a later 3.x version, and it refuses to
-    // resolve the references of one. A `$ref` resolves the same way in each
-    // 3.x version, so the copy states a version that the library knows.
+    // The library refuses to resolve the references of a later 3.x version.
+    // A `$ref` resolves the same way in each 3.x version.
     const later = LATER_MINOR_VERSION.test(version);
     const resolvable = later ? { ...source, openapi: RESOLVABLE_VERSION } : source;
     let result: unknown;
@@ -842,6 +849,7 @@ export function hasApiSurface(context: ScanContext): boolean {
   if (context.openapi !== null) return true;
   const { resources } = context;
   if (openApiResponses(resources).some(looksLikeOpenApi)) return true;
+  if (openApiResponses(resources).some(isCutOpenApiDocument)) return true;
   // `{}` at a well-known path is a catch-all answering JSON, not an API. Each
   // document has to carry at least one of the fields its specification names.
   if (
