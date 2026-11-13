@@ -10,6 +10,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
+import type { Server as NetServer, Socket } from 'node:net';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import { gzipSync } from 'node:zlib';
 
@@ -129,6 +131,95 @@ describe('pinned transport: the connector itself', () => {
     if (literal !== null) assert.equal(await literal.text(), 'plain');
   });
 
+  it('keeps the first address that accepts the connection', async () => {
+    const port = Number(new URL(origin).port);
+    const policy = new UrlPolicy({
+      allowPrivateAddresses: true,
+      // The server is on 127.0.0.1; nothing listens on `::1`.
+      resolve: async () => ['127.0.0.1', '::1'],
+    });
+    const transport = await createPinnedFetch({ policy });
+    try {
+      const response = await transport.fetch(`http://pinned.test:${port}/`, {});
+      assert.equal(await response.text(), 'plain');
+    } finally {
+      await transport.close();
+    }
+  });
+
+  it('stops connecting to a host that never answers within the connect timeout, for all addresses together', async () => {
+    // TLS is part of the connection: a server that accepts the TCP connection
+    // and never sends a byte is a host that does not answer.
+    const silent = await listen(
+      createNetServer(() => undefined),
+      '127.0.0.1',
+      0,
+    );
+    const policy = new UrlPolicy({
+      allowPrivateAddresses: true,
+      resolve: async () => ['127.0.0.1', '127.0.0.1'],
+    });
+    const connectTimeoutMs = 300;
+    const transport = await createPinnedFetch({ policy, connectTimeoutMs });
+    const started = Date.now();
+    try {
+      try {
+        await assert.rejects(() =>
+          transport.fetch(`https://pinned.test:${silent.port}/`, {
+            signal: AbortSignal.timeout(connectTimeoutMs),
+          }),
+        );
+      } finally {
+        // Closing waits for every connection attempt, so the time up to here
+        // is the time the caller waits in total.
+        await transport.close();
+      }
+      // The connect timer of undici fires up to about one second late.
+      assert.ok(Date.now() - started < connectTimeoutMs + 1_500, `${Date.now() - started}ms`);
+    } finally {
+      await silent.close();
+    }
+  }, 30_000);
+
+  it('moves on from an address that never answers to the next approved address', async () => {
+    let reached = 0;
+    // Any reply that is not TLS ends the handshake at once, so a quick
+    // protocol error proves that the second address got the connection.
+    const live = await listen(
+      createNetServer((socket) => {
+        reached += 1;
+        socket.end('not tls\r\n\r\n');
+      }),
+      '127.0.0.1',
+      0,
+    );
+    const silent = await listen(
+      createNetServer(() => undefined),
+      '::1',
+      live.port,
+    );
+    const policy = new UrlPolicy({
+      allowPrivateAddresses: true,
+      resolve: async () => ['::1', '127.0.0.1'],
+    });
+    const connectTimeoutMs = 3_000;
+    const transport = await createPinnedFetch({ policy, connectTimeoutMs });
+    const started = Date.now();
+    try {
+      // The error of the live address, not a connect timeout.
+      await assert.rejects(
+        () => transport.fetch(`https://pinned.test:${live.port}/`, {}),
+        (error: unknown) =>
+          String((error as { cause?: { code?: unknown } }).cause?.code).startsWith('ERR_SSL_'),
+      );
+      assert.equal(reached, 1);
+      assert.ok(Date.now() - started < connectTimeoutMs + 1_500, `${Date.now() - started}ms`);
+    } finally {
+      await transport.close();
+      await Promise.all([live.close(), silent.close()]);
+    }
+  }, 30_000);
+
   it('closes its pool without holding the process open', async () => {
     const short = await createPinnedFetch({
       policy: new UrlPolicy({ allowPrivateAddresses: true }),
@@ -139,3 +230,29 @@ describe('pinned transport: the connector itself', () => {
     assert.ok(Date.now() - started < 1_000);
   });
 });
+
+/** Listen on a host and port, and close every open connection on close. */
+async function listen(
+  server: NetServer,
+  host: string,
+  port: number,
+): Promise<{ port: number; close: () => Promise<void> }> {
+  const sockets = new Set<Socket>();
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+  });
+  await new Promise<void>((resolve) => server.listen(port, host, resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  return {
+    port: address.port,
+    close: async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    },
+  };
+}

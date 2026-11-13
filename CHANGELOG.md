@@ -34,6 +34,13 @@ carries its own format version, and any calibration change is listed here.
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
 
+### Fixed
+
+- A host that does not answer now fails after two request timeouts (the request and its
+  retry), not after a 10-second connect timeout for each of its addresses.
+  `--timeout=3000` stopped after 24 seconds and now stops after about 7. The message
+  gives the number of attempts, for example "request exceeded 3000ms; 2 attempts".
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this

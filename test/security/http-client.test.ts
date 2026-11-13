@@ -282,6 +282,14 @@ describe('HTTP client: deadlines, retries and breakers', () => {
     assert.equal(calls, 2);
   });
 
+  it('says how many attempts failed, so a timeout in the message matches the wait', async () => {
+    const { client } = harness(() => ({ throws: new Error('ECONNRESET') }));
+    const retried = await client.get('https://example.com/');
+    assert.match(retried.failure?.message ?? '', /ECONNRESET; 2 attempts$/);
+    const single = await client.get('https://example.com/', { noRetry: true });
+    assert.match(single.failure?.message ?? '', /ECONNRESET$/);
+  });
+
   it('does not retry a 404', async () => {
     let calls = 0;
     const { client } = harness(() => {

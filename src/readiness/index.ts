@@ -638,7 +638,9 @@ async function withTransport<T>(
   work: (http: HttpClient) => Promise<T>,
 ): Promise<T> {
   const { resolved, fetchImpl, policy, signal, userAgent, pinResolvedAddress } = validated;
-  const pinned = pinResolvedAddress ? await createPinnedFetch({ policy }) : null;
+  const pinned = pinResolvedAddress
+    ? await createPinnedFetch({ policy, connectTimeoutMs: resolved.timeoutMs })
+    : null;
   const budget = new ScanBudget({
     deadlineMs: resolved.deadlineMs,
     maxTotalBytes: resolved.maxTotalBytes,
