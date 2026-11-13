@@ -207,6 +207,17 @@ describe('a $ref inside the document', () => {
     );
   });
 
+  it('does not read `__proto__` as a response in the document', async () => {
+    const summary = await summarize(
+      withNotFound({ $ref: '#/components/responses/__proto__' }, { responses: {} }),
+    );
+    assert.equal(summary?.typedErrorPercent, 0);
+    assert.equal(
+      summary?.validationProblem,
+      'Missing $ref pointer "#/components/responses/__proto__". Token "__proto__" does not exist.',
+    );
+  });
+
   it('summarises a schema that refers to itself', async () => {
     const node = {
       type: 'object',

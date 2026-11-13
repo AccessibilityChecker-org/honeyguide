@@ -38,6 +38,8 @@ carries its own format version, and any calibration change is listed here.
   DNS pinning is the default transport on Node.
 - The pinned transport uses undici 8. Over HTTPS, a scan now also accepts zstd
   compression. The scan stays on HTTP/1.1.
+- The OpenAPI checks use swagger-parser 13. A `$ref` to `__proto__` is now a missing
+  reference in the `openapi-quality` evidence.
 
 ### Fixed
 

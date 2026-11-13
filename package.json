@@ -127,7 +127,7 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@apidevtools/swagger-parser": "^12.1.0",
+    "@apidevtools/swagger-parser": "^13.1.0",
     "content-security-policy-parser": "^0.6.0",
     "dom-accessibility-api": "^0.7.1",
     "parse5": "^7.3.0",
