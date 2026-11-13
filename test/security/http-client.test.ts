@@ -91,6 +91,24 @@ describe('HTTP client: redirects are revalidated', () => {
     assert.equal(response.redirectChain.length, 3);
   });
 
+  it('refuses a redirect out of the origins that the request allows', async () => {
+    const { client, requests } = harness((url) =>
+      url === 'https://example.com/mcp'
+        ? { status: 307, headers: { location: 'https://elsewhere.example/mcp' } }
+        : { status: 200, chunks: ['a different server'] },
+    );
+    const response = await client.get('https://example.com/mcp', {
+      allowedOrigins: ['https://example.com'],
+    });
+    assert.equal(response.failure?.kind, 'refused');
+    assert.equal(response.failure?.reason, 'outside-request-origin');
+    assert.equal(response.body, '');
+    assert.deepEqual(
+      requests.map((request) => request.url),
+      ['https://example.com/mcp'],
+    );
+  });
+
   it('never delegates redirect following to the fetch implementation', async () => {
     const { client, requests } = harness(() => ({ status: 200, chunks: ['ok'] }));
     await client.get('https://example.com/');

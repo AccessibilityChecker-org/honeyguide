@@ -104,6 +104,11 @@ describe('URL policy: DNS answers', () => {
     assert.equal(await refusalReason(policy, 'https://nx.example/'), 'dns-failure');
   });
 
+  it('refuses a hostname that resolves to no address', async () => {
+    const policy = new UrlPolicy({ resolve: async () => [] });
+    assert.equal(await refusalReason(policy, 'https://empty.example/'), 'dns-empty');
+  });
+
   it('resolves each hostname once per policy instance', async () => {
     let lookups = 0;
     const policy = new UrlPolicy({

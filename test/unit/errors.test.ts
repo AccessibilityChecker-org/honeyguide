@@ -17,7 +17,7 @@ import {
   UrlRefusedError,
 } from '../../src/index.js';
 import { GOOD_ROUTES } from '../support/fixtures.js';
-import { scanRoutes, scanWithFetch } from '../support/readiness.js';
+import { requireCheck, scanRoutes, scanWithFetch } from '../support/readiness.js';
 
 async function rejection(scan: Promise<unknown>): Promise<unknown> {
   return scan.then(
@@ -51,10 +51,21 @@ describe('errors: the package entry point exports each class', () => {
       assert.equal(error.code, code);
     });
   }
+});
 
-  it('uses no "blocked" name for a URL that the policy refused', () => {
-    const names = Object.keys(honeyguide).filter((name) => /blocked/i.test(name));
-    assert.deepEqual(names, []);
+describe('errors: a request that the URL policy refused', () => {
+  it('leaves the check unmeasured, because the refusal says nothing about the site', async () => {
+    const report = await scanRoutes(
+      'https://store.example',
+      {
+        ...GOOD_ROUTES,
+        '/llms.txt': { status: 302, headers: { location: 'http://10.0.0.5/llms.txt' } },
+      },
+      { uaProbes: false },
+    );
+    const llms = requireCheck(report, 'llms-txt');
+    assert.equal(llms.status, 'na', llms.evidence);
+    assert.equal(llms.unmeasured, true);
   });
 });
 
