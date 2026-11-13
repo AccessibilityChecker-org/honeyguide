@@ -18,27 +18,27 @@ const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.r
 const STUB_TEXT_LIMIT = 300;
 
 function httpAccessibility(context: ScanContext): CheckResult {
-  const { home } = context;
-  if (!home.ok) {
-    const detail = home.failure === null ? '' : ` (${home.failure.message})`;
-    return { status: 'fail', evidence: `homepage returned ${describeStatus(home)}${detail}` };
+  const { page } = context;
+  if (!page.ok) {
+    const detail = page.failure === null ? '' : ` (${page.failure.message})`;
+    return { status: 'fail', evidence: `homepage returned ${describeStatus(page)}${detail}` };
   }
-  const contentType = home.headers.text('content-type');
-  // `home.ok` is any 2xx, so the status has to be read rather than assumed: a
+  const contentType = page.headers.text('content-type');
+  // `page.ok` is any 2xx, so the status has to be read rather than assumed: a
   // 203 or 206 homepage was reported as "HTTP 200 but ...".
   if (!contentType.includes('html')) {
     return {
       status: 'partial',
-      evidence: `HTTP ${home.status} but Content-Type is "${contentType}"`,
+      evidence: `HTTP ${page.status} but Content-Type is "${contentType}"`,
     };
   }
   if (isChallengePage(context.html)) {
     return {
       status: 'fail',
-      evidence: `HTTP ${home.status} but the body is a bot-challenge page`,
+      evidence: `HTTP ${page.status} but the body is a bot-challenge page`,
     };
   }
-  return { status: 'pass', evidence: `HTTP ${home.status}, ${contentType}` };
+  return { status: 'pass', evidence: `HTTP ${page.status}, ${contentType}` };
 }
 
 /** Every directive name the robots meta tag and `X-Robots-Tag` define. */
@@ -131,7 +131,7 @@ function bearsOnAgents(directive: ScopedDirective): boolean {
 
 function metaRobotsIndexable(context: ScanContext): CheckResult {
   const metaRobots = context.document.metaByName('robots') ?? '';
-  const headerRobots = context.home.headers.text('x-robots-tag');
+  const headerRobots = context.page.headers.text('x-robots-tag');
   // The meta tag's own scope is its `name` attribute, and only `name="robots"`
   // is read, so its directives are never crawler-scoped.
   const directives = [
@@ -160,7 +160,7 @@ function agentUaReachability(context: ScanContext): CheckResult {
   if (probes === null) {
     return { status: 'na', evidence: 'user-agent probes disabled (--no-ua-probes)' };
   }
-  if (!context.home.ok) {
+  if (!context.page.ok) {
     return {
       status: 'na',
       evidence: 'homepage unreachable for the baseline client: see http-accessibility',
@@ -306,7 +306,7 @@ function agentFriendly404(context: ScanContext): CheckResult {
 }
 
 function redirectHygiene(context: ScanContext): CheckResult {
-  if (!context.home.ok) return { status: 'na', evidence: 'homepage unreachable' };
+  if (!context.page.ok) return { status: 'na', evidence: 'homepage unreachable' };
 
   const metaRefresh = context.document
     .elements('meta')

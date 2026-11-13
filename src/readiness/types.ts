@@ -322,9 +322,9 @@ export interface ScanContext {
   readonly budget: ScanBudget;
   readonly options: ResolvedReadinessOptions;
 
-  /** The scanned page: the homepage on a homepage scan, another page on a page scan. */
-  readonly home: HttpResponse;
-  /** The homepage of the origin, on every scan. */
+  /** The response for the scanned page, which is the origin homepage only on a homepage scan. */
+  readonly page: HttpResponse;
+  /** The response for the origin homepage, on every scan. */
   readonly originHome: HttpResponse;
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
@@ -335,7 +335,7 @@ export interface ScanContext {
   readonly privacy: HttpResponse;
   /**
    * Which trust pages are real pages of the site. The origin scan decides this
-   * against the homepage and the soft-404 page, because `home` is the scanned
+   * against the homepage and the soft-404 page, because `page` is the scanned
    * page on a page scan.
    */
   readonly trustPagesVerified: Readonly<Record<TrustPageKind, boolean>>;

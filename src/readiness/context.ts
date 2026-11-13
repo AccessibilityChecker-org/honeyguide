@@ -401,7 +401,7 @@ export function buildPageContext(
     http,
     budget: http.budget,
     options,
-    home: page.response,
+    page: page.response,
     originHome: originContext.home,
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,

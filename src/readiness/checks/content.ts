@@ -44,7 +44,7 @@ function hasSpaMountPoint(document: HtmlDocument): boolean {
 }
 
 function serverRenderedContent(context: ScanContext): CheckResult {
-  if (!context.home.ok) return { status: 'fail', evidence: 'homepage not fetchable' };
+  if (!context.page.ok) return { status: 'fail', evidence: 'homepage not fetchable' };
 
   const length = context.text.length;
   const hasH1 = context.headings.some((heading) => heading.level === 1);

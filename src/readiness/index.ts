@@ -854,8 +854,8 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
  * can tell "your scanner would not go there" apart from "that site is down".
  */
 function assertReachable(context: ScanContext, pageUrl = context.origin): void {
-  if (context.home.status !== 0) return;
-  assertResponseReachable(context.home, pageUrl);
+  if (context.page.status !== 0) return;
+  assertResponseReachable(context.page, pageUrl);
 }
 
 function assertOriginReachable(context: OriginContext): void {

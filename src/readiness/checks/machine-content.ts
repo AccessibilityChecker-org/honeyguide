@@ -417,7 +417,7 @@ function contentFreshness(context: ScanContext): CheckResult {
   // Presence is not the signal; a parseable, plausible date is. A header or
   // meta tag carrying an empty or invalid value was credited as freshness.
   const signals = [
-    isDateLike(context.home.headers.text('last-modified')) ? 'Last-Modified header' : null,
+    isDateLike(context.page.headers.text('last-modified')) ? 'Last-Modified header' : null,
     isDateLike(modifiedMeta) ? 'modified-time meta' : null,
     context.jsonLd.hasDateModified ? 'dateModified in JSON-LD' : null,
     // An empty datetime attribute carries no date, so it is not a signal.
