@@ -150,6 +150,32 @@ describe('CLI: end to end', () => {
     assert.match(sink.err.join('\n'), /gate failed: score below 99/);
   });
 
+  it('exits 1 when the score gate fails under --json, with the report on stdout', async () => {
+    const sink = collector();
+    const code = await main(
+      [TARGET, '--json', '--fail-on=99', '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
+    assert.equal(code, 1);
+    assert.equal(typeof (JSON.parse(sink.out.join('\n')) as { score: unknown }).score, 'number');
+  });
+
+  it('exits 22 for an error that is not a scan failure', async () => {
+    const sink = collector();
+    const broken = {
+      ...dependenciesFor(sink),
+      output: {
+        log: (): never => {
+          throw new TypeError('the output stream is closed');
+        },
+        error: (message: string) => sink.err.push(message),
+      },
+    };
+    const code = await main([TARGET, '--allow-private-addresses', '--no-ua-probes'], broken);
+    assert.equal(code, 22);
+    assert.match(sink.err.join('\n'), /honeyguide: the output stream is closed$/);
+  });
+
   it('exits 2 on a bad flag without scanning anything', async () => {
     const sink = collector();
     const code = await main(['--nonsense', TARGET], dependenciesFor(sink));
