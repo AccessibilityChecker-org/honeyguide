@@ -103,7 +103,7 @@ describe('OpenAPI discovery: the homepage Link header', () => {
   it('requests only the links whose relation is service-desc or describedby', async () => {
     const { fetch, requests } = routedFetch({
       '/': homeWithLink(
-        '</specs/hidden.json>; rel="alternate", </specs/main.json>; rel="describedby"',
+        '</specs/hidden.json>; rel="alternate", <http://api.example/specs/main.json>; rel="describedby"',
       ),
       '/specs/hidden.json': { chunks: [OPENAPI_GOOD] },
       '/specs/main.json': { chunks: [SWAGGER_2] },
@@ -113,10 +113,11 @@ describe('OpenAPI discovery: the homepage Link header', () => {
       resolveDns: stubResolver({}),
     });
     assert.ok(requests.every((request) => !request.url.endsWith('/specs/hidden.json')));
+    assert.ok(requests.some((request) => request.url === 'http://api.example/specs/main.json'));
     assert.match(checksById(report)['openapi-spec']?.evidence ?? '', /1 operations/);
   });
 
-  it('grades a Link target at a private address as a measured absence', async () => {
+  it('grades a Link target that is private, missing or not an http(s) URL as a measured absence', async () => {
     const routes = (link: string | null): Routes => ({
       '/': {
         headers: { 'content-type': 'text/html', ...(link === null ? {} : { link }) },
@@ -125,16 +126,20 @@ describe('OpenAPI discovery: the homepage Link header', () => {
     });
     const ids = ['openapi-spec', 'oauth-discovery', 'scoped-permissions'];
     const without = checksById(await scanRoutes('https://api.example', routes(null)));
-    const withLink = checksById(
-      await scanRoutes(
-        'https://api.example',
-        routes('<http://127.0.0.1/x.json>; rel="service-desc"'),
-      ),
-    );
-    for (const id of ids) {
-      assert.equal(without[id]?.status, 'fail', `${id} without the header`);
-      assert.equal(withLink[id]?.status, 'fail', `${id} with the header`);
-      assert.notEqual(withLink[id]?.unmeasured, true, id);
+    for (const id of ids) assert.equal(without[id]?.status, 'fail', `${id} without the header`);
+    const links = [
+      '<http://127.0.0.1/x.json>; rel="service-desc"',
+      '<http://localhost/x.json>; rel="service-desc"',
+      '</missing.json>; rel="service-desc"',
+      '<mailto:api@api.example>; rel="service-desc", <http://[>; rel="service-desc"',
+    ];
+    for (const link of links) {
+      const withLink = checksById(await scanRoutes('https://api.example', routes(link)));
+      for (const id of ids) {
+        assert.equal(withLink[id]?.status, 'fail', `${id} with ${link}`);
+        assert.notEqual(withLink[id]?.unmeasured, true, `${id} with ${link}`);
+      }
+      assert.match(withLink['openapi-spec']?.evidence ?? '', /Link header/);
     }
   });
 
@@ -219,6 +224,9 @@ describe('OpenAPI discovery: common paths', () => {
       '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
       '/swagger.json': { chunks: ['{"swagger": "2.0", "paths": {'] },
     });
-    assert.equal(checksById(report)['openapi-spec']?.status, 'partial');
+    const checks = checksById(report);
+    assert.equal(checks['openapi-spec']?.status, 'partial');
+    // The document is unreadable, but it still shows that the site has an API.
+    assert.equal(checks['oauth-discovery']?.status, 'fail');
   });
 });

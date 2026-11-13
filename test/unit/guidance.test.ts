@@ -42,6 +42,10 @@ describe('guidance catalog', () => {
       }
       assert.ok(entry.meaning.length > 40, `${check.id} needs a meaning paragraph`);
       assert.ok(entry.steps.length >= 2, `${check.id} needs at least two fix steps`);
+      assert.ok(
+        entry.steps.every((step) => step.trim() !== ''),
+        `${check.id} has an empty fix step`,
+      );
       assert.ok(Array.isArray(entry.standards), `${check.id} needs a standards array`);
       for (const sample of [entry.good, entry.bad]) {
         if (sample !== undefined) {
