@@ -37,6 +37,12 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- **Breaking:** the CLI has one exit code for each failure. Before, exit code 2 meant a
+  wrong argument and also a site that the scanner could not reach. Now 2 is a wrong
+  argument only, 20 is a site that gave no answer, 21 is a site that blocked the
+  scanner, and 22 is a scan that did not finish. 0 and 1 keep their meaning. A CI job
+  that reads exit code 2 as "scan failed" must read 20, 21 and 22 too. `--help` and the
+  README list the codes.
 - **Breaking:** the error class `UrlBlockedError` is now `UrlRefusedError`, and its
   `code` `URL_BLOCKED` is now `URL_REFUSED`. The `failure.kind` of a request that the
   URL policy refused is now `refused`, not `blocked`. The word "blocked" stays free for

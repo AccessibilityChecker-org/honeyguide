@@ -9,6 +9,7 @@ main(process.argv.slice(2)).then(
   },
   (error) => {
     console.error(`honeyguide: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 2;
+    // 22: the scan did not finish. `main` lists the codes in `--help`.
+    process.exitCode = 22;
   },
 );

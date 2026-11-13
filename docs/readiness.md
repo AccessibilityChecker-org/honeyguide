@@ -103,7 +103,7 @@ A block page is not the site, so the scanner does not score it. Each report has 
 
 When the homepage is `challenged` or `forbidden`, the scanner makes no other request
 and throws `TargetBlockedError`, with `access`, `status` and `vendor`. The CLI prints
-"could not scan" and no score. When one page of a site that answers is blocked
+"could not scan" and no score, and exits with code 21. When one page of a site that answers is blocked
 (`scanPage`), the checks of its content are `unmeasured`, the report has a warning with
 the status code, and `blockedBy` names the vendor. The two-thirds rule above then
 decides between a report and `TargetBlockedError`.
