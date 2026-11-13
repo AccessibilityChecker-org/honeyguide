@@ -184,20 +184,27 @@ describe('readiness: sites that fail the fundamentals', () => {
       '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
       '/robots.txt': { chunks: ['User-agent: *\nAllow: /\n'] },
     });
-    const wafFetch = (async (url: string, init: RequestInit) => {
-      const headers = (init.headers ?? {}) as Record<string, string>;
-      const userAgent = headers['user-agent'] ?? '';
-      if (PROBE_NAMES.test(userAgent)) {
-        return new Response('Forbidden', { status: 403 });
-      }
-      return routed(url, init);
-    }) as unknown as typeof fetch;
+    const wafFetch = (blocks: RegExp) =>
+      (async (url: string, init: RequestInit) => {
+        const headers = (init.headers ?? {}) as Record<string, string>;
+        const userAgent = headers['user-agent'] ?? '';
+        if (blocks.test(userAgent)) {
+          return new Response('Forbidden', { status: 403 });
+        }
+        return routed(url, init);
+      }) as unknown as typeof fetch;
 
-    const report = await scanWithFetch('https://waf.example', wafFetch);
+    const report = await scanWithFetch('https://waf.example', wafFetch(PROBE_NAMES));
     const checks = checksById(report);
     assert.equal(checks['ai-crawler-access']?.status, 'pass', 'robots.txt says allowed');
     assert.equal(checks['agent-ua-reachability']?.status, 'fail', 'the WAF says otherwise');
     assert.match(checks['agent-ua-reachability']?.evidence ?? '', /Claude-User/);
+
+    const one = await scanWithFetch('https://waf.example', wafFetch(/Claude-User/));
+    const reach = checksById(one)['agent-ua-reachability'];
+    assert.equal(reach?.status, 'partial', reach?.evidence);
+    assert.match(reach?.evidence ?? '', /^blocked for: Claude-User \(/);
+    assert.doesNotMatch(reach?.evidence ?? '', /ChatGPT-User/);
   });
 
   it('fails a meta-refresh stub and a noindex homepage', async () => {
@@ -1052,7 +1059,7 @@ describe('readiness: robots.txt bot groups', () => {
     const check = await accessWith(blockAll(TRAINING_CRAWLERS));
     assert.equal(check?.status, 'pass', check?.evidence);
     assert.match(check?.evidence ?? '', /training crawlers.*na.*not scored/);
-    assert.match(check?.evidence ?? '', /GPTBot/);
+    assert.match(check?.evidence ?? '', /9\/9 blocked: GPTBot, ClaudeBot, /);
   });
 
   it('scores a block of an assistant agent or a search crawler', async () => {
@@ -1060,6 +1067,7 @@ describe('readiness: robots.txt bot groups', () => {
       const check = await accessWith(blockAll([bot]));
       assert.equal(check?.status, 'partial', check?.evidence);
       assert.match(check?.evidence ?? '', new RegExp(bot));
+      assert.equal(check?.problem, 'robots.txt blocks 1 of 7 search crawlers and assistant agents');
     }
   });
 
@@ -1074,7 +1082,17 @@ describe('readiness: robots.txt bot groups', () => {
     ];
     const listed = await accessWith(blockAll(scored));
     assert.equal(listed?.status, 'fail', listed?.evidence);
-    assert.match(listed?.evidence ?? '', /Perplexity-User$/);
+    assert.match(listed?.evidence ?? '', /Claude-User, Perplexity-User$/);
+
+    // A site-wide block with a few bots let through fails on the rule, not the
+    // count, and lists only the bots that it blocks.
+    const allowed = scored
+      .slice(0, 5)
+      .map((bot) => `User-agent: ${bot}\nAllow: /\n`)
+      .join('\n');
+    const few = await accessWith(`User-agent: *\nDisallow: /\n\n${allowed}`);
+    assert.equal(few?.status, 'fail', few?.evidence);
+    assert.match(few?.evidence ?? '', /^blocks 2\/7 .*: Perplexity-User, DuckAssistBot; training/);
 
     const cut = await accessWith(blockAll([...scored, 'DuckAssistBot']));
     assert.equal(cut?.status, 'fail', cut?.evidence);
