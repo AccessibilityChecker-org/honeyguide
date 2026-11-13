@@ -1,12 +1,3 @@
-/**
- * The fields that make each well-known JSON document count as published.
- *
- * Several checks read the same document. Each case below serves a document
- * that carries one field only, and asserts that every check which reads the
- * document gives the same answer. A document without any of the fields must
- * count nowhere.
- */
-
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
@@ -135,7 +126,6 @@ const DOCUMENTS: readonly DocumentCase[] = [
     places: [{ passes: 'oauth-discovery', evidence: 'openid-configuration' }],
   },
   {
-    // RFC 9728 makes `resource` the one required member.
     name: 'OAuth protected resource metadata',
     path: '/.well-known/oauth-protected-resource',
     home: PLAIN_HOME,
@@ -237,8 +227,6 @@ describe('required fields: OAuth metadata follows RFC 9728 and RFC 8414', () => 
   }
 
   it('does not count `resource` as authorization server metadata', async () => {
-    // `resource` is a protected resource member. An authorization server
-    // document that carries only that field describes no server.
     const report = await scanWith(API_HOME, '/.well-known/oauth-authorization-server', {
       resource: 'https://bakery.example',
     });

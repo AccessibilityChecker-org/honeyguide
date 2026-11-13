@@ -4,13 +4,8 @@ const MCP_FIELDS = ['servers', 'remotes', 'url', 'endpoint', 'name'] as const;
 
 /**
  * The fields that make each well-known JSON document usable, keyed by resource.
- *
- * A generic route answering `200 {}` everywhere would otherwise earn every
- * discovery finding and every emerging point at once. A document counts only
- * when it carries at least one of the fields that a client actually reads.
- *
- * Every check that reads a document uses this one list, so two checks never
- * disagree about the same document.
+ * A document counts only with at least one of them, so a catch-all route that
+ * answers `200 {}` earns no finding.
  */
 export const REQUIRED_FIELDS = {
   mcpJson: MCP_FIELDS,
