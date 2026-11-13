@@ -188,6 +188,44 @@ describe('sitemap: XML details', () => {
   });
 });
 
+describe('sitemap: control characters in a loc', () => {
+  // A C0 or C1 control character, which a terminal can read as an escape sequence.
+  const hasControl = (text: string): boolean =>
+    Array.from({ length: text.length }, (_, index) => text.charCodeAt(index)).some(
+      (code) => code <= 0x1f || (code >= 0x7f && code <= 0x9f),
+    );
+
+  const evidenceOf = async (sitemap: string, routes: Routes = {}): Promise<string> => {
+    const { check } = await scan({
+      '/robots.txt': robots(`${SITE}/sitemap.xml`),
+      '/sitemap.xml': { headers: XML, chunks: [sitemap] },
+      '/one': PAGE('One'),
+      ...routes,
+    });
+    return check.evidence;
+  };
+
+  it('keeps a character reference to ESC out of the evidence', async () => {
+    const evidence = await evidenceOf(urlset([`${SITE}/one`, `${SITE}/red&#x1b;[31m&#x9b;0m`]));
+    assert.match(evidence, /red/);
+    assert.ok(!hasControl(evidence), JSON.stringify(evidence));
+  });
+
+  it('keeps a raw ESC in CDATA out of the evidence', async () => {
+    const evidence = await evidenceOf(
+      urlset([`${SITE}/one`, `<![CDATA[${SITE}/red\u001b[31m\u009b0m]]>`]),
+    );
+    assert.match(evidence, /red/);
+    assert.ok(!hasControl(evidence), JSON.stringify(evidence));
+  });
+
+  it('keeps a control character in a child sitemap URL out of the evidence', async () => {
+    const evidence = await evidenceOf(sitemapIndex([`${SITE}/red&#x1b;[31m.xml`]));
+    assert.match(evidence, /red/);
+    assert.ok(!hasControl(evidence), JSON.stringify(evidence));
+  });
+});
+
 describe('sitemap: bounds', () => {
   it('reads a bounded count of child sitemaps from a large index', async () => {
     const children = Array.from({ length: 20 }, (_, index) => `${SITE}/child-${index}.xml`);

@@ -191,7 +191,7 @@ async function readChildren(
 function onSite(urls: readonly string[], target: SitemapTarget, limit: number): string[] {
   const unique = new Set<string>();
   for (const url of urls) {
-    const origin = originOf(url);
+    const { origin } = new URL(url);
     if (origin === target.origin || origin === target.finalOrigin) unique.add(url);
     if (unique.size >= limit) break;
   }
@@ -246,7 +246,7 @@ function parseSitemapXml(body: string): ParsedSitemap {
   const prefix = root.name.includes(':') ? root.name.slice(0, root.name.indexOf(':') + 1) : '';
   return {
     kind: local === 'urlset' ? 'urlset' : 'index',
-    locs: textOf(body, `${prefix}loc`, root.end),
+    locs: urlsOf(body, `${prefix}loc`, root.end),
   };
 }
 
@@ -280,8 +280,11 @@ function startTag(body: string, open: number): { name: string; end: number } | n
   return end === -1 ? null : { name: match[0], end: end + 1 };
 }
 
-/** The decoded text of every `<tag>...</tag>` in the body, from `from` on. */
-function textOf(body: string, tag: string, from: number): string[] {
+/**
+ * The URL in every `<tag>...</tag>` in the body, from `from` on. The URL parser
+ * encodes or drops a control character, which a terminal can run as an escape.
+ */
+function urlsOf(body: string, tag: string, from: number): string[] {
   const open = `<${tag}>`;
   const close = `</${tag}>`;
   const values: string[] = [];
@@ -292,8 +295,8 @@ function textOf(body: string, tag: string, from: number): string[] {
     const contentStart = start + open.length;
     const end = body.indexOf(close, contentStart);
     if (end === -1) break;
-    const value = decodeXmlText(body.slice(contentStart, end)).trim();
-    if (value !== '') values.push(value);
+    const href = hrefOf(decodeXmlText(body.slice(contentStart, end)));
+    if (href !== null) values.push(href);
     index = end + close.length;
   }
   return values;
@@ -324,9 +327,9 @@ function decodeXmlText(raw: string): string {
 
 const MAX_CODE_POINT = 0x10ffff;
 
-function originOf(url: string): string | null {
+function hrefOf(url: string): string | null {
   try {
-    return new URL(url).origin;
+    return new URL(url).href;
   } catch {
     return null;
   }
