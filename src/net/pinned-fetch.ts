@@ -121,8 +121,8 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
           `refusing to connect to ${hostname}: no policy-approved address is pinned for it`,
         );
         // Reported on a later tick, as a real connect failure is. After a body
-        // is cancelled, undici 7 reconnects for the cancelled request once the
-        // pin is gone, and a refusal in the same call leaves `close()` pending.
+        // is cancelled, undici 7 connects again once the pin is gone. A refusal
+        // in the same call then leaves `close()` pending.
         queueMicrotask(() => {
           callback(refusal, null);
         });

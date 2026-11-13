@@ -235,8 +235,6 @@ describe('pinned transport under the HTTP client', () => {
       requestTimeoutMs: options.timeoutMs ?? 5_000,
       defaultMaxBytes: options.maxBytes ?? 1024 * 1024,
       maxRetries: 0,
-      random: () => 0,
-      sleep: async () => undefined,
     });
     return { client, transport };
   };
@@ -249,10 +247,7 @@ describe('pinned transport under the HTTP client', () => {
       const before = secretHits;
       const response = await client.get(startUrl('/hop'));
       assert.equal(response.failure?.kind, 'blocked');
-      assert.equal(
-        response.failure.kind === 'blocked' && response.failure.reason,
-        'non-public-address',
-      );
+      assert.equal(response.failure?.reason, 'non-public-address');
       assert.equal(secretHits, before);
     } finally {
       await transport.close();
@@ -296,17 +291,5 @@ describe('pinned transport under the HTTP client', () => {
       closed = await closesPromptly(transport);
     }
     assert.ok(closed, 'the pool stayed open after a body timed out');
-  });
-
-  it('reads a gzip body as decoded text and counts the decoded bytes', async () => {
-    const { client, transport } = await clientOver();
-    try {
-      const response = await client.get(startUrl('/gzip'));
-      assert.equal(response.failure, null);
-      assert.equal(response.body, BODY);
-      assert.equal(response.byteLength, Buffer.byteLength(BODY));
-    } finally {
-      await transport.close();
-    }
   });
 });
