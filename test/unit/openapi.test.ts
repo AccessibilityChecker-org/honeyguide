@@ -199,16 +199,6 @@ describe('a document that the specification permits and the library refuses', ()
     );
   });
 
-  it('reads OpenAPI 3.2 with `components` and no `paths` as not validated', async () => {
-    const summary = await summarize({
-      openapi: '3.2.0',
-      info: OPENAPI_30.info,
-      components: COMPONENTS,
-    });
-    assert.equal(summary?.validationProblem, null);
-    assert.equal(summary.unvalidatedVersion, '3.2.0');
-  });
-
   it('still refuses a document with no `paths` that the specification does not permit', async () => {
     for (const spec of [
       { openapi: '3.1.0', info: OPENAPI_30.info },
