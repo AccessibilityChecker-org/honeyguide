@@ -10,8 +10,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { afterAll, beforeAll, describe, it } from 'vitest';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, zstdCompressSync } from 'node:zlib';
 
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
@@ -34,6 +35,11 @@ beforeAll(async () => {
       case '/gzip': {
         response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
         response.end(gzipSync(BODY));
+        return;
+      }
+      case '/zstd': {
+        response.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'zstd' });
+        response.end(zstdCompressSync(BODY));
         return;
       }
       case '/reset-content': {
@@ -104,10 +110,13 @@ afterAll(async () => {
 });
 
 describe('pinned transport', () => {
-  it('returns decoded text for a gzip-encoded body', async () => {
-    const response = await pinned.fetch(`${origin}/gzip`, {});
-    assert.equal(response.status, 200);
-    assert.equal(await response.text(), BODY);
+  it('returns decoded text for a gzip-encoded and a zstd-encoded body', async () => {
+    // undici 8 asks HTTPS sites for zstd, so a scan can now receive a zstd body.
+    for (const path of ['/gzip', '/zstd']) {
+      const response = await pinned.fetch(`${origin}${path}`, {});
+      assert.equal(response.status, 200, path);
+      assert.equal(await response.text(), BODY, path);
+    }
   });
 
   it('survives a 205 and a 204 without a body', async () => {
@@ -200,6 +209,50 @@ describe('pinned transport: the connector itself', () => {
     const started = Date.now();
     await short.close();
     assert.ok(Date.now() - started < 1_000);
+  });
+
+  /**
+   * The TLS ClientHello that a fetch of `https://<host>:<port>/` sends. A plain
+   * TCP server reads the TLS record, which can arrive in more than one chunk,
+   * and then closes.
+   */
+  const clientHello = async (transport: PinnedFetch, host: string): Promise<Buffer> => {
+    let hello: Buffer = Buffer.alloc(0);
+    const tcp = createTcpServer((socket) => {
+      socket.on('data', (chunk: Buffer) => {
+        hello = Buffer.concat([hello, chunk]);
+        if (hello.length >= 5 && hello.length >= 5 + hello.readUInt16BE(3)) socket.destroy();
+      });
+    });
+    await new Promise<void>((resolve) => tcp.listen(0, '127.0.0.1', resolve));
+    const address = tcp.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    try {
+      await transport.fetch(`https://${host}:${address.port}/`, {}).catch(() => null);
+    } finally {
+      await new Promise<void>((resolve) => {
+        tcp.close(() => {
+          resolve();
+        });
+      });
+    }
+    return hello;
+  };
+
+  it('offers only HTTP/1.1 in the TLS handshake, and names the host', async () => {
+    const named = await createPinnedFetch({
+      policy: new UrlPolicy({ allowPrivateAddresses: true, resolve: async () => ['127.0.0.1'] }),
+    });
+    try {
+      const hello = await clientHello(named, 'hello.test');
+      // The ALPN entries are length-prefixed: `\x08http/1.1`, and `\x02h2`
+      // when HTTP/2 is offered.
+      assert.ok(hello.includes('\x08http/1.1'), 'no ClientHello with an ALPN list arrived');
+      assert.ok(!hello.includes('\x02h2'), 'the ClientHello offered HTTP/2');
+      assert.ok(hello.includes('hello.test'), 'the ClientHello did not name the host');
+    } finally {
+      await named.close();
+    }
   });
 });
 

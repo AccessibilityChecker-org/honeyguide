@@ -36,6 +36,8 @@ carries its own format version, and any calibration change is listed here.
   content-security-policy-parser, undici and swagger-parser replace the hand-written
   HTML, robots.txt, accessible-name, CSP and OpenAPI code and the raw-Node transport.
   DNS pinning is the default transport on Node.
+- The pinned transport uses undici 8. Over HTTPS, a scan now also accepts zstd
+  compression. The scan stays on HTTP/1.1.
 
 ## 1.0.0
 

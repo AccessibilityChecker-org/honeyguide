@@ -109,7 +109,9 @@ class PinTable {
 export async function createPinnedFetch(options: PinnedFetchOptions): Promise<PinnedFetch> {
   const { Agent, buildConnector, fetch: undiciFetch } = await loadUndici();
   const pins = new PinTable();
-  const plainConnector = buildConnector({});
+  // undici 8 offers HTTP/2 by default. The scan keeps HTTP/1.1, so a site
+  // sees the same requests as before the upgrade.
+  const plainConnector = buildConnector({ allowH2: false });
 
   const agent = new Agent({
     connect: (connectOptions, callback) => {
@@ -120,9 +122,9 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
         const refusal = new UnsupportedEnvironmentError(
           `refusing to connect to ${hostname}: no policy-approved address is pinned for it`,
         );
-        // Reported on a later tick, as a real connect failure is. After a body
-        // is cancelled, undici 7 connects again once the pin is gone. A refusal
-        // in the same call then leaves `close()` pending.
+        // Reported on a later tick, as a real connect failure is. undici 8 also
+        // closes after a refusal in the same call, but undici 7 then left
+        // `close()` pending after a cancelled body.
         queueMicrotask(() => {
           callback(refusal, null);
         });
