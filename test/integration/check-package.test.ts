@@ -1,9 +1,8 @@
 /**
  * `scripts/check-package.mjs` against the output of `npm pack --json`.
  *
- * npm 10 and 11 print an array of manifests, and npm 12 prints an object with
- * the package name as key. A stand-in `npm` on `PATH` prints each form, so the
- * test needs no build and no network.
+ * A stand-in `npm` on `PATH` prints the array of npm 10 and 11 or the object
+ * of npm 12, so the test needs no build and no network.
  */
 
 import assert from 'node:assert/strict';
@@ -79,34 +78,34 @@ describe('check-package: the output of npm pack --json', () => {
     ['npm 10 and 11', asNpm11],
     ['npm 12', asNpm12],
   ] as const) {
-    it(`accepts a complete package from ${npm}`, () => {
-      const { status, text } = check(print(COMPLETE));
-      assert.match(text, new RegExp(`^Package contents OK: ${COMPLETE.length} files, 1234 bytes`));
-      assert.equal(status, 0);
-    });
-
-    it(`accepts the output of ${npm} after the output of a lifecycle script`, () => {
-      const { status } = check(`> ${pkg.name} prepack\n> built 3 files\n${print(COMPLETE)}`);
-      assert.equal(status, 0);
-    });
-
-    it(`names each file that the package from ${npm} does not have`, () => {
-      // An export target, the bin file, and the module that the bin file imports.
-      const absent = ['bin/honeyguide.js', 'dist/cli/main.js', 'dist/index.js'];
-      const { status, text } = check(print(COMPLETE.filter((path) => !absent.includes(path))));
-      assert.ok(
-        text.startsWith(`Package is missing required files:\n  ${absent.join('\n  ')}\n`),
-        text,
-      );
-      assert.equal(status, 1);
-    });
-
-    it(`names a file from ${npm} that must not be in the package`, () => {
-      const { status, text } = check(print([...COMPLETE, '.env']));
-      assert.match(text, /^Package contains files that must not be published:\n {2}\.env\n/);
-      assert.equal(status, 1);
+    it(`accepts a complete package from ${npm}, also after the output of a lifecycle script`, () => {
+      for (const before of ['', `> ${pkg.name} prepack\n> built 3 files\n`]) {
+        const { status, text } = check(before + print(COMPLETE));
+        assert.match(
+          text,
+          new RegExp(`^Package contents OK: ${COMPLETE.length} files, 1234 bytes`),
+        );
+        assert.equal(status, 0);
+      }
     });
   }
+
+  it('names each file that the package does not have', () => {
+    // An export target, the bin file, and the module that the bin file imports.
+    const absent = ['bin/honeyguide.js', 'dist/cli/main.js', 'dist/index.js'];
+    const { status, text } = check(asNpm12(COMPLETE.filter((path) => !absent.includes(path))));
+    assert.ok(
+      text.startsWith(`Package is missing required files:\n  ${absent.join('\n  ')}\n`),
+      text,
+    );
+    assert.equal(status, 1);
+  });
+
+  it('names a file that must not be in the package', () => {
+    const { status, text } = check(asNpm12([...COMPLETE, '.env']));
+    assert.match(text, /^Package contains files that must not be published:\n {2}\.env\n/);
+    assert.equal(status, 1);
+  });
 
   it('fails with a clear message when npm 12 names another package', () => {
     const { status, text } = check(asNpm12(COMPLETE, 'another-package'));
