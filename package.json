@@ -116,6 +116,7 @@
     "esbuild": "^0.28.2",
     "fallow": "3.41.0",
     "jsdom": "^25.0.0",
+    "oxc-parser": "^0.158.0",
     "oxfmt": "0.78.0",
     "oxlint": "^1.92.0",
     "oxlint-tsgolint": "^7.0.2005",

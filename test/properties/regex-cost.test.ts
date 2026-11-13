@@ -9,7 +9,7 @@
  * converges: a new regex is covered the moment it is written, whether or not
  * anyone thinks to check it.
  *
- * The patterns are read out of the source with the TypeScript parser rather
+ * The patterns are read out of the source with the Oxc parser rather
  * than a regex, because finding regex literals with a regex is exactly the kind
  * of approximation this suite keeps getting wrong.
  */
@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, it } from 'vitest';
-import ts from 'typescript';
+import { Visitor, parseSync } from 'oxc-parser';
 
 /** Input size every pattern is measured at. Large enough that O(n²) is obvious. */
 const STRESS_CHARS = 150_000;
@@ -54,24 +54,20 @@ function collectPatterns(repoRoot: string): FoundPattern[] {
 
   for (const file of sourceFiles(join(repoRoot, 'src'))) {
     const text = readFileSync(file, 'utf8');
-    const parsed = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true);
-
-    const visit = (node: ts.Node): void => {
-      if (ts.isRegularExpressionLiteral(node)) {
-        const { line } = parsed.getLineAndCharacterOfPosition(node.getStart(parsed));
-        const compiled = compile(node.text);
-        if (compiled !== null) {
-          patterns.push({
-            file: relative(repoRoot, file),
-            line: line + 1,
-            source: node.text,
-            regex: compiled,
-          });
-        }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(parsed);
+    const parsed = parseSync(file, text);
+    new Visitor({
+      Literal(node) {
+        if (!('regex' in node) || node.raw === null) return;
+        const compiled = compile(node.raw);
+        if (compiled === null) return;
+        patterns.push({
+          file: relative(repoRoot, file),
+          line: text.slice(0, node.start).split('\n').length,
+          source: node.raw,
+          regex: compiled,
+        });
+      },
+    }).visit(parsed.program);
   }
   return patterns;
 }
