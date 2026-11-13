@@ -591,9 +591,8 @@ async function fetchFixedPages(
  * Where to look for one trust page, in order: the page the homepage links to,
  * the fixed root paths, then the primary path under the homepage's locale.
  *
- * The link comes first because it is what the site itself calls that page. A
- * site such as MDN keeps its about page at `/en-US/about`, which no fixed root
- * path reaches.
+ * The link comes first because it is the URL that the site itself uses. No
+ * fixed root path reaches an about page at `/en-US/about`.
  */
 function trustPageUrls(
   kind: TrustKind,
@@ -679,13 +678,10 @@ function localePrefix(homeLinks: HomeLinks): string | null {
 }
 
 /**
- * The first of these URLs that answers with a real page, trying the next only
- * when one does not.
- *
- * Most sites answer the first URL, so a sequential search costs one request
- * where a parallel one costs the whole list. A stub or a copy of the homepage
- * does not stop the search: a linked stub must not hide a real `/about`. When
- * no URL gives a real page, the check judges the first that answered.
+ * The first of these URLs that gives a real page, tried in sequence because
+ * most sites answer the first URL. A stub or a copy of the homepage does not
+ * stop the search. When no URL gives a real page, the check judges the first
+ * that answered.
  */
 async function firstRealPage(
   getPage: PageGetter,
