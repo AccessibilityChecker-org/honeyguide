@@ -481,8 +481,6 @@ describe('depth guard', () => {
   });
 
   it('keeps every row of a long table that has no end tags', () => {
-    // A guard that counted tags did not know that `<tr>` closes the open row.
-    // It counted about 500 open elements and cut the cells of the later rows.
     const table = `<table>${'<tr><td>cell'.repeat(2_000)}</table>`;
     const doc = HtmlDocument.parse(table);
 
@@ -491,8 +489,7 @@ describe('depth guard', () => {
     assert.equal(capNestingDepth(table), table);
   });
 
-  // Each form hides an end tag from an HTML parser, so the elements nest. A
-  // guard that matched tags in the source counted each end tag as real.
+  // Each form hides an end tag from an HTML parser, so the elements nest.
   const HIDDEN_END_TAGS: readonly { readonly what: string; readonly unit: string }[] = [
     { what: 'a comment', unit: '<div><!-- </div> -->' },
     { what: 'a CDATA section', unit: '<div><![CDATA[</div>]]>' },
@@ -517,14 +514,12 @@ describe('depth guard', () => {
     // `<title>` holds text in HTML and elements in SVG.
     { what: 'an SVG title', html: `<svg><title>${'<g>'.repeat(3_000)}x` },
   ];
-  for (const { what, html } of DEEP_SHAPES) {
-    it(`limits the depth of nested ${what}`, () => {
-      const doc = HtmlDocument.parse(html);
-
-      assert.equal(deepest(doc), MAX_TREE_DEPTH);
-      assert.equal(deepest(HtmlDocument.parse(capNestingDepth(html))), MAX_TREE_DEPTH);
-    });
-  }
+  it('limits the depth of each kind of nested element', () => {
+    for (const { what, html } of DEEP_SHAPES) {
+      assert.equal(deepest(HtmlDocument.parse(html)), MAX_TREE_DEPTH, what);
+      assert.equal(deepest(HtmlDocument.parse(capNestingDepth(html))), MAX_TREE_DEPTH, what);
+    }
+  });
 
   it('takes a lower limit for a reader that needs one', () => {
     const capped = capNestingDepth('<p>a<b>b<i>c</i></b></p>', 3);

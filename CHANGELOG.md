@@ -50,9 +50,9 @@ carries its own format version, and any calibration change is listed here.
   them as text.
 - `HtmlDocument.parse` takes the nesting depth from the parsed tree. A page that hid each
   end tag in a comment, a CDATA section, a `<?` body or an attribute value nested without
-  a limit, and a scan of such a page took more than 6 seconds. A table of more than about
-  500 rows without `</tr>` end tags lost the cells of the later rows.
-  The limit of 512 levels now counts `<html>` and `<body>`.
+  a limit. A scan of such a page took more than 6 seconds. A table of more than about 500
+  rows without `</tr>` end tags lost the cells of the later rows. The limit of 512 levels
+  now counts `<html>` and `<body>`.
 
 ## 1.0.0
 

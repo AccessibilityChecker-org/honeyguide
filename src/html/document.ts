@@ -86,9 +86,8 @@ export const MAX_TREE_DEPTH = 512;
 
 /**
  * A fetch-based agent runs no JavaScript, so it sees what a browser with
- * scripting off sees: `<noscript>` contents are markup, not text. That is also
- * what jsdom parses by default, which is what the parity property test compares
- * against.
+ * scripting off sees: `<noscript>` contents are markup, not text. jsdom parses
+ * the same way by default, and the parity property test compares against it.
  */
 const WITHOUT_SCRIPTING = { scriptingEnabled: false } as const;
 
@@ -108,22 +107,22 @@ export function capNestingDepth(source: string, cap = MAX_TREE_DEPTH): string {
 /**
  * Remove each element below depth `cap`, and say whether the tree changed.
  *
- * A reader that walks the ancestors of each element costs elements x depth,
- * and parse5 has no depth limit: 100,000 nested tags made one such reader run
- * for 45 seconds. Blink keeps the deeper elements as siblings. This removes
- * them and keeps their text, because the cost in jsdom grows with each element
- * that stays below a deep ancestor.
+ * parse5 has no depth limit, and a reader that walks the ancestors of each
+ * element costs elements x depth. Blink keeps the deeper elements as siblings.
+ * This removes them and keeps their text, because the cost in jsdom grows
+ * with each element that stays below a deep ancestor.
  */
 function limitDepth(document: ParsedDocument, cap: number): boolean {
   let changed = false;
-  // `depth` is the depth of the children of `holder`.
-  const stack: { holder: ParsedParent; depth: number }[] = [{ holder: document, depth: 1 }];
+  const stack: { holder: ParsedParent; childDepth: number }[] = [
+    { holder: document, childDepth: 1 },
+  ];
   for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
     for (const child of frame.holder.childNodes) {
       if (!isElement(child)) continue;
       const holder = 'content' in child ? child.content : child;
-      if (frame.depth < cap) {
-        stack.push({ holder, depth: frame.depth + 1 });
+      if (frame.childDepth < cap) {
+        stack.push({ holder, childDepth: frame.childDepth + 1 });
       } else if (holder.childNodes.some(isElement)) {
         // A new node, because the serializer does not escape the text of a
         // parent such as `<xmp>`, and a text node knows its first parent.
