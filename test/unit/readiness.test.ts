@@ -1164,28 +1164,91 @@ describe('readiness: trust pages that the homepage links to', () => {
     assert.equal(count(urls, '/about'), 0, 'the root path was tried although the link answered');
   });
 
-  it('does not take a deeper link on its slug alone, or a link whose text only starts with "About"', async () => {
+  it('takes a link by its slug alone one level down, or by its text alone', async () => {
+    const footers = [
+      '<a href="/about_us">Who we are</a> <a href="/contact_us">Get in touch</a> ' +
+        '<a href="/privacy-notice">Your data</a>',
+      '<a href="/team">About us</a> <a href="/get-in-touch">Contact   us</a> ' +
+        '<a href="/legal/data">Privacy statement</a>',
+    ];
+    for (const footer of footers) {
+      const anchors = [...footer.matchAll(/href="([^"]+)">([^<]+)</g)];
+      const { trust } = await scan('https://plain.example', {
+        '/': { headers: html, chunks: [home(footer)] },
+        ...Object.fromEntries(anchors.map(([, path, text]) => [path, trustPage(text ?? '')])),
+      });
+      assert.equal(trust.status, 'pass', `${footer}: ${trust.evidence}`);
+    }
+  });
+
+  it('does not take a deeper link on its slug alone, or a link whose name is only part of its text or slug', async () => {
+    const links: readonly (readonly [string, string])[] = [
+      ['/blog/privacy', 'Why privacy matters'],
+      ['/cookies', 'About cookies'],
+      ['/blog/what-we-care-about', 'What we care about'],
+      ['/blog/stay-in-contact', 'Stay in contact'],
+      ['/blog/your-privacy', 'Your privacy'],
+      ['/sales', 'Contact sales'],
+      ['/cookie-choices', 'Privacy choices'],
+      ['/about-cookies', 'Cookies'],
+      ['/faq-about', 'FAQ'],
+      ['/contact-sales', 'Sales'],
+      ['/sales-contact', 'Talk to sales'],
+      ['/privacy-settings', 'Settings'],
+      ['/cookie-privacy', 'Cookie use'],
+    ];
+    const footer = links.map(([path, text]) => `<a href="${path}">${text}</a>`).join(' ');
     const { trust } = await scan('https://plain.example', {
-      '/': {
-        headers: html,
-        chunks: [
-          home(
-            '<a href="/blog/privacy">Why privacy matters</a> <a href="/cookies">About cookies</a>',
-          ),
-        ],
-      },
-      '/blog/privacy': trustPage('Why privacy matters'),
-      '/cookies': trustPage('About cookies'),
+      '/': { headers: html, chunks: [home(footer)] },
+      ...Object.fromEntries(links.map(([path, text]) => [path, trustPage(text)])),
     });
     assert.equal(trust.status, 'fail', trust.evidence);
   });
 
   it('treats a first path segment as a locale only when the page language agrees', async () => {
+    // "my" is not the language of the page; "enterprise" and "garden" only
+    // start or end with the code of that language.
+    for (const prefix of ['/my/', '/enterprise/', '/garden/']) {
+      const { urls } = await scan('https://plain.example', {
+        '/': { status: 302, headers: { location: prefix }, chunks: [] },
+        [prefix]: { headers: html, chunks: [home('')] },
+      });
+      assert.equal(count(urls, `${prefix}about`), 0, prefix);
+    }
+  });
+
+  it('tries only the root paths on a homepage that has no language and no locale', async () => {
     const { urls } = await scan('https://plain.example', {
-      '/': { status: 302, headers: { location: '/my/' }, chunks: [] },
-      '/my/': { headers: html, chunks: [home('')] },
+      '/': {
+        headers: html,
+        chunks: [`<html><body><main>${copy('Boots, made by hand. ')}</main></body></html>`],
+      },
     });
-    assert.equal(count(urls, '/my/about'), 0, '"my" is not the language of the page');
+    const aboutPaths = urls
+      .map((url) => new URL(url).pathname)
+      .filter((path) => path.includes('about'));
+    assert.deepEqual(aboutPaths, ['/about', '/about-us']);
+  });
+
+  it('finds the trust pages at the second root path when the homepage links to none', async () => {
+    const { trust } = await scan('https://plain.example', {
+      '/': { headers: html, chunks: [home('')] },
+      '/about-us': trustPage('About us'),
+      '/contact-us': trustPage('Contact us'),
+      '/privacy-policy': trustPage('Privacy policy'),
+    });
+    assert.equal(trust.status, 'pass', trust.evidence);
+  });
+
+  it('takes a page with exactly the minimum text when the first URL fails', async () => {
+    const { trust } = await scan('https://plain.example', {
+      '/': { headers: html, chunks: [home('')] },
+      '/about-us': {
+        headers: html,
+        chunks: [`<html lang="en"><body><main><p>${'a'.repeat(200)}</p></main></body></html>`],
+      },
+    });
+    assert.match(trust.evidence, /^about verified/);
   });
 
   it('tries the root path when the linked page is a stub or an error page', async () => {
