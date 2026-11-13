@@ -20,6 +20,8 @@ import {
   isCutOpenApi,
   isUsefulJsonDocument,
   looksLikeOpenApi,
+  openApiResponses,
+  startsAsJsonObject,
   scopesFromDiscovery,
   storefrontMcp,
 } from '../support.js';
@@ -46,8 +48,7 @@ const PROBE_CAP = 256 * 1024;
 
 /** The result of both OpenAPI checks when the byte cap cut the document. */
 function tooLargeToCheck(context: ScanContext): CheckResult | null {
-  const { openapi, openapiWellKnown } = context.resources;
-  const cut = [openapi, openapiWellKnown].find(isCutOpenApi);
+  const cut = openApiResponses(context.resources).find(isCutOpenApi);
   if (cut === undefined) return null;
   return {
     status: 'na',
@@ -74,9 +75,10 @@ function openapiSpec(context: ScanContext): CheckResult {
   }
   const tooLarge = tooLargeToCheck(context);
   if (tooLarge !== null) return tooLarge;
-  const { openapi, openapiWellKnown } = context.resources;
-  if (looksLikeOpenApi(openapi) || looksLikeOpenApi(openapiWellKnown)) {
-    return { status: 'partial', evidence: 'OpenAPI spec found but not parseable JSON' };
+  const found = openApiResponses(context.resources).find(looksLikeOpenApi);
+  if (found !== undefined) {
+    const syntax = startsAsJsonObject(found.body) ? 'JSON' : 'YAML';
+    return { status: 'partial', evidence: `OpenAPI spec found but not parseable ${syntax}` };
   }
   if (!hasApiSurface(context)) {
     return { status: 'na', evidence: 'no API surface detected: check not applicable' };

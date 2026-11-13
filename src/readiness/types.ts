@@ -259,6 +259,7 @@ export const RESOURCE_PATHS = {
   agentsMd: '/AGENTS.md',
   openapi: '/openapi.json',
   openapiWellKnown: '/.well-known/openapi.json',
+  openapiYaml: '/openapi.yaml',
   mcpJson: '/.well-known/mcp.json',
   mcpCard: '/.well-known/mcp/server-card.json',
   a2aCard: '/.well-known/agent-card.json',

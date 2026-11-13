@@ -17,7 +17,7 @@ import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
 import { stubResolver } from '../support/net.js';
-import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
+import { APP_SHELL, GOOD_ROUTES, OPENAPI_GOOD_YAML, RICH_HOME } from '../support/fixtures.js';
 import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
 
 describe('readiness: a well-built store', () => {
@@ -231,6 +231,23 @@ describe('readiness: sites that fail the fundamentals', () => {
     assert.equal(checks['openapi-spec']?.status, 'pass');
     assert.equal(checks['openapi-quality']?.status, 'fail');
     assert.equal(checks['scoped-permissions']?.status, 'fail');
+  });
+
+  it('passes the OpenAPI checks for a YAML spec at /openapi.yaml', async () => {
+    const report = await scanRoutes('https://api.example', {
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
+      '/openapi.yaml': {
+        headers: { 'content-type': 'application/yaml' },
+        chunks: [OPENAPI_GOOD_YAML],
+      },
+    });
+    const checks = checksById(report);
+    assert.equal(checks['openapi-spec']?.evidence, 'OpenAPI spec published (2 operations)');
+    assert.equal(
+      checks['openapi-quality']?.evidence,
+      '2 operations: 100% operationId (unique), 100% described, 100% with schema-typed errors',
+    );
+    assert.match(checks['scoped-permissions']?.evidence ?? '', /orders:write/);
   });
 
   it('refuses to report on a homepage it never reached', async () => {
@@ -677,6 +694,7 @@ describe('readiness: regexes over site-controlled documents', () => {
         mcpCard: llms,
         openapi: llms,
         openapiWellKnown: llms,
+        openapiYaml: llms,
         apiCatalog: llms,
         oauthProtectedResource: llms,
         oauthAuthorizationServer: llms,

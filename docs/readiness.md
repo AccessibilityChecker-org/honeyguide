@@ -210,7 +210,7 @@ agents" rather than as unassigned.
 | `content-freshness`       | 1   | Last-Modified, modified-time meta, `dateModified`, or `<time datetime>`.                                                         | always                             |
 | `context-budget`          | 1   | Every measured page's extracted text ≤100K chars (~25K tokens).                                                                  | always                             |
 | `interior-pages-render`   | 2   | Samples up to 4 same-origin pages linked from the homepage (redirect-aware) and verifies each is server-rendered.                | only if interior links exist       |
-| `openapi-spec`            | 3   | OpenAPI at `/openapi.json` or `/.well-known/openapi.json`.                                                                       | only if an API surface is detected |
+| `openapi-spec`            | 3   | OpenAPI, JSON or YAML, at `/openapi.json`, `/.well-known/openapi.json` or `/openapi.yaml`.                                       | only if an API surface is detected |
 | `openapi-quality`         | 2   | Spec is agent-callable: operationId ≥90%, descriptions ≥80%, documented 4xx/5xx ≥50%.                                            | only if a parseable spec found     |
 | `oauth-discovery`         | 2   | RFC 8414 / OIDC / RFC 9728 metadata at well-known paths.                                                                         | only if API surface                |
 | `scoped-permissions`      | 2   | Named OAuth scopes in the spec's security schemes or `scopes_supported` in discovery metadata.                                   | only if API surface                |

@@ -361,6 +361,202 @@ describe('a $ref out of the document', () => {
     });
     assert.equal(hits, 0);
   });
+
+  for (const kind of ['http', 'file', 'path'] as const) {
+    it(`does not read a ${kind} target that a YAML document names`, async () => {
+      const hits = await withTargets(async (targets) => {
+        const body = YAML_30.replace('#/components/responses/NotFound', targets[kind]);
+        const summary = await summarizeText(body);
+        assert.equal(summary?.operationCount, 1);
+        assert.equal(summary.typedErrorPercent, 0);
+      });
+      assert.equal(hits, 0);
+    });
+  }
+});
+
+/** The YAML form of `OPENAPI_30` with the 404 response behind a `$ref`, as a person writes it. */
+const YAML_30 = `# The catalog API
+info:
+  title: Items
+  version: "1.0.0"
+"openapi": 3.0.3
+paths:
+  /items:
+    get:
+      operationId: listItems
+      description: >-
+        List the items
+        in the catalog.
+      responses:
+        "200":
+          description: The items
+        404:
+          $ref: '#/components/responses/NotFound'
+components:
+  responses:
+    NotFound:
+      description: The request failed
+      content:
+        application/json:
+          schema: { type: object }
+`;
+
+const summarizeText = (body: string): ReturnType<typeof parseOpenApi> =>
+  parseOpenApi({ ok: true, status: 200, body, truncated: false } as unknown as HttpResponse);
+
+describe('a YAML document', () => {
+  it('gets the summary that the same document gets as JSON', async () => {
+    assert.deepEqual(await summarizeText(YAML_30), VALID_SUMMARY);
+    assert.deepEqual(await summarizeText(`\n\n${YAML_30}`), VALID_SUMMARY);
+    const swagger =
+      "swagger: '2.0'\ninfo: { title: Items, version: '1.0.0' }\npaths:\n  /items:\n    get:\n" +
+      '      operationId: listItems\n      description: List the items in the catalog.\n' +
+      '      responses: { "200": { description: The items } }\n';
+    assert.deepEqual(await summarizeText(swagger), { ...VALID_SUMMARY, typedErrorPercent: 0 });
+  });
+
+  it('keeps the validation problem and the version note of the library', async () => {
+    const invalid = await summarizeText(YAML_30.replace('  title: Items\n', ''));
+    assert.equal(invalid?.validationProblem, "/info must have required property 'title'");
+
+    const later = await summarizeText(YAML_30.replace('3.0.3', '3.2.0'));
+    assert.deepEqual(later, { ...VALID_SUMMARY, unvalidatedVersion: '3.2.0' });
+
+    const numeric = await summarizeText(YAML_30.replace('"1.0.0"', '1.0'));
+    assert.equal(numeric?.operationCount, 1);
+    assert.equal(
+      numeric.validationProblem,
+      'API version number must be a string (e.g. "1.0.0") not a number.',
+    );
+  });
+
+  it('reads a value that an alias names', async () => {
+    const body = YAML_30.replace('description: The items', 'description: &text The items').replace(
+      'description: The request failed',
+      'description: *text',
+    );
+    assert.deepEqual(await summarizeText(body), VALID_SUMMARY);
+  });
+
+  it('keeps a `__proto__` key as a key', async () => {
+    const summary = await summarizeText(`${YAML_30}__proto__:\n  polluted: true\n`);
+    assert.equal(summary?.validationProblem, 'document must NOT have additional properties');
+    assert.equal(({} as { polluted?: unknown }).polluted, undefined);
+  });
+
+  it('is not a document when it is not a YAML mapping', async () => {
+    for (const body of [
+      'openapi: 3.0.3\ninfo: [unclosed\n',
+      'openapi: 3.0.3\nopenapi: 3.1.0\npaths: {}\n',
+      'openapi: 3.0.3\npaths:\n\t/items: {}\n',
+    ]) {
+      assert.equal(await summarizeText(body), null, body);
+    }
+  });
+
+  it('is read at a JSON path', async () => {
+    for (const path of ['/openapi.json', '/.well-known/openapi.json']) {
+      const report = await scanRoutes('https://api.example', {
+        '/': HOME,
+        [path]: { headers: { 'content-type': 'application/yaml' }, chunks: [YAML_30] },
+      });
+      const checks = checksById(report);
+      assert.equal(checks['openapi-spec']?.evidence, 'OpenAPI spec published (1 operations)', path);
+      assert.equal(checks['openapi-quality']?.status, 'pass', path);
+    }
+  });
+
+  it('says which syntax a document that does not parse has', async () => {
+    const report = await scanRoutes('https://api.example', {
+      '/': HOME,
+      '/openapi.yaml': { chunks: ['openapi: 3.0.3\ninfo: [unclosed\n'] },
+    });
+    const spec = checksById(report)['openapi-spec'];
+    assert.equal(spec?.status, 'partial');
+    assert.equal(spec.evidence, 'OpenAPI spec found but not parseable YAML');
+  });
+
+  it('prefers a JSON document to the YAML document', async () => {
+    const report = await scanRoutes('https://api.example', {
+      '/': HOME,
+      '/openapi.yaml': { chunks: [YAML_30] },
+      '/.well-known/openapi.json': { chunks: [JSON.stringify(SWAGGER_20)] },
+    });
+    assert.equal(checksById(report)['openapi-quality']?.status, 'partial');
+  });
+
+  it('does not measure a YAML document that the byte cap cuts', async () => {
+    const paths = Array.from({ length: 4000 }, (_, index) => `  /items/${index}: {}\n`).join('');
+    const report = await scanRoutes(
+      'https://api.example',
+      { '/': HOME, '/openapi.yaml': { chunks: [`openapi: 3.0.3\npaths:\n${paths}`] } },
+      { maxResponseBytes: 16 * 1024 },
+    );
+    const spec = checksById(report)['openapi-spec'];
+    assert.equal(spec?.unmeasured, true);
+    assert.match(spec.evidence, /too large to check/);
+  });
+
+  it('does not take text or HTML that names the key for a document', async () => {
+    for (const body of [
+      'The file openapi: 3.0.3 is not here.\n',
+      '<html><body><pre>\nopenapi: 3.0.3\npaths: {}\n</pre></body></html>',
+      '# Not found\n  openapi: 3.0.3\n',
+    ]) {
+      const report = await scanRoutes('https://api.example', {
+        '/': HOME,
+        '/openapi.yaml': { chunks: [body] },
+      });
+      assert.equal(
+        checksById(report)['openapi-spec']?.evidence,
+        'no API surface detected: check not applicable',
+        body,
+      );
+    }
+  });
+});
+
+describe('a hostile YAML document', () => {
+  // No test here measures time. A document that expands reaches no validator:
+  // a validator that walks the 9^30 values of the first document never ends.
+  it('is not a document when aliases multiply its values', async () => {
+    const lines = ['a0: &a0 [lol, lol, lol, lol, lol, lol, lol, lol, lol]'];
+    for (let level = 1; level <= 30; level += 1) {
+      const alias = `*a${level - 1}`;
+      lines.push(`a${level}: &a${level} [${Array.from({ length: 9 }, () => alias).join(', ')}]`);
+    }
+    const body = `openapi: 3.0.3\ninfo: { title: Items, version: "1" }\npaths: {}\n${lines.join('\n')}\n`;
+    assert.equal(await summarizeText(body), null);
+  });
+
+  it('is not a document when an alias makes a cycle', async () => {
+    assert.equal(await summarizeText('openapi: 3.0.3\npaths: &paths\n  /items: *paths\n'), null);
+  });
+
+  it('is not a document when it is deeper than the parser permits', async () => {
+    const depth = 50_000;
+    const flow = `openapi: 3.0.3\npaths: ${'['.repeat(depth)}${']'.repeat(depth)}\n`;
+    assert.equal(await summarizeText(flow), null);
+    const block = Array.from({ length: 2000 }, (_, level) => `${' '.repeat(level)}a:`).join('\n');
+    assert.equal(await summarizeText(`openapi: 3.0.3\n${block}\n`), null);
+  });
+
+  it('reads each operation of a 2 MiB document', async () => {
+    const operation =
+      '    get:\n      operationId: listItems@\n      description: List the items in the catalog.\n' +
+      '      responses:\n        "200":\n          description: The items\n';
+    const count = Math.ceil((2 * 1024 * 1024) / operation.length);
+    const paths = Array.from(
+      { length: count },
+      (_, index) => `  /items/${index}:\n${operation.replace('@', String(index))}`,
+    ).join('');
+    const body = `openapi: 3.0.3\ninfo: { title: Items, version: "1" }\npaths:\n${paths}`;
+    assert.ok(body.length >= 2 * 1024 * 1024);
+    const summary = await summarizeText(body);
+    assert.equal(summary?.operationCount, count);
+    assert.equal(summary.validationProblem, null);
+  });
 });
 
 /**

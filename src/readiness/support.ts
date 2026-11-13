@@ -25,7 +25,7 @@ import {
   recordValues,
   stringsOf,
 } from '../validate.js';
-import type { JsonLdSummary, OpenApiSummary, ScanContext } from './types.js';
+import type { JsonLdSummary, OpenApiSummary, ResourceMap, ScanContext } from './types.js';
 
 /** AI crawlers whose access the robots.txt check reports on. */
 export const AI_BOTS: readonly string[] = [
@@ -368,15 +368,34 @@ export function hasPlausibleDateDeep(node: unknown, key: string): boolean {
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const;
 
+/** The responses that can hold the OpenAPI document of the site, in the order of preference. */
+export function openApiResponses(resources: ResourceMap): HttpResponse[] {
+  return [resources.openapi, resources.openapiWellKnown, resources.openapiYaml];
+}
+
+export function startsAsJsonObject(body: string): boolean {
+  return /^\s*\{/.test(body);
+}
+
+function startsAsMarkup(body: string): boolean {
+  return /^\s*</.test(body);
+}
+
+/** The version key of a YAML document: a key of the top mapping, which starts a line. */
+const YAML_VERSION_KEY = /^["']?(?:openapi|swagger)["']?[ \t]*:/m;
+
 /**
  * True when a body looks like an OpenAPI or Swagger document at all.
  *
  * The version key can be anywhere: a document with sorted keys has megabytes
- * of `components` before it. The body must start as a JSON object, because a
- * site that answers every path with one HTML page can name the key in a script.
+ * of `components` before it. A body that starts as markup is not a document,
+ * because a site that answers every path with one HTML page can name the key.
  */
 export function looksLikeOpenApi(response: HttpResponse): boolean {
-  return response.ok && /^\s*\{/.test(response.body) && /"(?:openapi|swagger)"/.test(response.body);
+  if (!response.ok) return false;
+  const { body } = response;
+  if (startsAsJsonObject(body)) return /"(?:openapi|swagger)"/.test(body);
+  return !startsAsMarkup(body) && YAML_VERSION_KEY.test(body);
 }
 
 /**
@@ -386,7 +405,7 @@ export function looksLikeOpenApi(response: HttpResponse): boolean {
  * it is valid. An HTML page is not a document.
  */
 export function isCutOpenApi(response: HttpResponse): boolean {
-  return response.ok && response.truncated && !/^\s*</.test(response.body);
+  return response.ok && response.truncated && !startsAsMarkup(response.body);
 }
 
 /**
@@ -413,6 +432,48 @@ const OFFLINE_PARSE = {
 /** A 3.x version after 3.1, for which the library has no schema. */
 const LATER_MINOR_VERSION = /^3\.(?:[2-9]|\d{2,})\.\d+$/;
 const RESOLVABLE_VERSION = '3.1.2';
+
+/** Selects the YAML parser of the library by its extension. No code reads the URL. */
+const YAML_DOCUMENT_URL = 'https://document.invalid/openapi.yaml';
+
+/**
+ * Parse a YAML document with the parser that swagger-parser has.
+ *
+ * The library takes a URL, not text, so a resolver gives it the body and the
+ * other resolvers stay off. YAML from a site is hostile input. The parser
+ * stops at a depth of 100. An alias costs the parser nothing, because it names
+ * a value that exists, but a validator walks that value once per alias. So a
+ * document with more values than characters is refused: only aliases, or a
+ * cycle of them, can make one.
+ */
+async function parseYamlObject(body: string): Promise<Readonly<Record<string, unknown>> | null> {
+  const parser = new SwaggerParser();
+  try {
+    await parser.parse(YAML_DOCUMENT_URL, {
+      resolve: { ...OFFLINE_PARSE.resolve, body: { order: 1, canRead: true, read: () => body } },
+    });
+  } catch {
+    // `parse` also rejects a version that it does not know and a document
+    // with no `paths`. `api` has the document then, and `validateDocument`
+    // names the problem. After a YAML error, `api` is null.
+  }
+  const document = asRecord(parser.api);
+  if (document === undefined || hasMoreValuesThan(document, body.length)) return null;
+  return document;
+}
+
+function hasMoreValuesThan(root: object, limit: number): boolean {
+  let count = 0;
+  const pending: object[] = [root];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const value of Object.values(node) as unknown[]) {
+      count += 1;
+      if (count > limit) return true;
+      if (typeof value === 'object' && value !== null) pending.push(value);
+    }
+  }
+  return false;
+}
 
 interface ValidatedDocument {
   /** The document with its references resolved, where the library resolved them. */
@@ -486,7 +547,9 @@ export async function parseOpenApi(
   response: HttpResponse | undefined,
 ): Promise<OpenApiSummary | null> {
   if (response === undefined || !looksLikeOpenApi(response)) return null;
-  const spec = parseJsonObject(response.body);
+  const spec = startsAsJsonObject(response.body)
+    ? parseJsonObject(response.body)
+    : await parseYamlObject(response.body);
   if (spec === null) return null;
 
   const { result, validationProblem, unvalidatedVersion } = await validateDocument(spec);
@@ -778,9 +841,7 @@ function mentionsApiSurface(body: string): boolean {
 export function hasApiSurface(context: ScanContext): boolean {
   if (context.openapi !== null) return true;
   const { resources } = context;
-  if (looksLikeOpenApi(resources.openapi) || looksLikeOpenApi(resources.openapiWellKnown)) {
-    return true;
-  }
+  if (openApiResponses(resources).some(looksLikeOpenApi)) return true;
   // `{}` at a well-known path is a catch-all answering JSON, not an API. Each
   // document has to carry at least one of the fields its specification names.
   if (

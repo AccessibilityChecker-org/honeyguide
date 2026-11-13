@@ -45,6 +45,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     'llms',
     'openapi',
     'openapiWellKnown',
+    'openapiYaml',
     'apiCatalog',
     'oauthProtectedResource',
     'oauthAuthorizationServer',

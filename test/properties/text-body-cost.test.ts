@@ -93,6 +93,7 @@ function contextFor(body: string): ScanContext {
       'agentsMd',
       'openapi',
       'openapiWellKnown',
+      'openapiYaml',
       'apiCatalog',
       'oauthProtectedResource',
       'oauthAuthorizationServer',

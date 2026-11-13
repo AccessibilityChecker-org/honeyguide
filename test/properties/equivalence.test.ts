@@ -57,6 +57,7 @@ function contextFor(body: string): ScanContext {
       agentsMd: absent,
       openapi: absent,
       openapiWellKnown: absent,
+      openapiYaml: absent,
       apiCatalog: absent,
       oauthProtectedResource: absent,
       oauthAuthorizationServer: absent,

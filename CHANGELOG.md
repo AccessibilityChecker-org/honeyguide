@@ -20,6 +20,12 @@ carries its own format version, and any calibration change is listed here.
   the declared tools, `mcp-discovery` credits the declared endpoint as partial evidence,
   and `--probe` tries it. Every Shopify store previously read as having neither.
 
+- YAML OpenAPI documents. The scan also fetches `/openapi.yaml`, and it reads a YAML
+  document at each OpenAPI path. `openapi-spec` and `openapi-quality` grade it as they
+  grade a JSON document. This is one more request per scan. A document in which aliases
+  multiply the values, or that is deeper than 100 levels, reads as "found but not
+  parseable YAML". The package has no new dependency.
+
 ### Changed
 
 - Breaking: Honeyguide now needs Node 24 or later. Node 18 and 20 are past their end
