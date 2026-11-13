@@ -295,3 +295,93 @@ describe('the anti-flicker root does not hide the page', () => {
     }
   });
 });
+
+describe('a scan reads the page again', () => {
+  // The rules keep answers about ancestors and descendants while one scan
+  // runs. A page changes between two scans, so no answer may reach the next.
+  function eachFinding(doc: Document, rule: string): string[] {
+    const results = scan(doc, { rules: [rule] });
+    return [...results.violations, ...results.incomplete, ...results.passes]
+      .flatMap((finding) => finding.nodes)
+      .map((node) => `${node.target.join(' ')} ${JSON.stringify(node.data)}`);
+  }
+
+  function withPage(body: string, work: (doc: Document) => void): void {
+    const dom = new JSDOM(`<!doctype html><html lang="en"><body>${body}</body></html>`, {
+      pretendToBeVisual: true,
+    });
+    try {
+      work(dom.window.document as unknown as Document);
+    } finally {
+      dom.window.close();
+    }
+  }
+
+  it('after an ancestor became a control, and after it stopped', () => {
+    withPage('<div id="wrap"><span onclick="buy()">Buy</span></div>', (doc) => {
+      const wrap = doc.querySelector('#wrap');
+      assert.ok(wrap !== null);
+      assert.equal(eachFinding(doc, 'nonsemantic-control').length, 1);
+      wrap.setAttribute('role', 'button');
+      assert.deepEqual(eachFinding(doc, 'nonsemantic-control'), []);
+      wrap.removeAttribute('role');
+      assert.equal(eachFinding(doc, 'nonsemantic-control').length, 1);
+    });
+  });
+
+  it('after a stylesheet gave an element a pointer cursor', () => {
+    withPage('<div class="card">Open</div>', (doc) => {
+      assert.deepEqual(eachFinding(doc, 'nonsemantic-control'), []);
+      const style = doc.createElement('style');
+      style.textContent = '.card { cursor: pointer }';
+      doc.head.append(style);
+      assert.deepEqual(eachFinding(doc, 'nonsemantic-control'), [
+        'div.card {"name":"Open","via":"cursor-pointer","wrapsControl":false}',
+      ]);
+      style.remove();
+      assert.deepEqual(eachFinding(doc, 'nonsemantic-control'), []);
+    });
+  });
+
+  it('after a control appeared in an element with a handler', () => {
+    withPage('<div onclick="open()"><p>Chair</p></div>', (doc) => {
+      const wrapsControl = (): boolean =>
+        eachFinding(doc, 'nonsemantic-control').join().includes('"wrapsControl":true');
+      assert.equal(wrapsControl(), false);
+      doc.querySelector('p')?.insertAdjacentHTML('afterend', '<a href="/chair">Chair</a>');
+      assert.equal(wrapsControl(), true);
+      doc.querySelector('a')?.remove();
+      assert.equal(wrapsControl(), false);
+    });
+  });
+
+  it('after a form got its third identity field, and after a field moved into it', () => {
+    withPage(
+      '<form><input name="email"><input name="phone"></form><input id="out" name="postcode">',
+      (doc) => {
+        const inCheckoutForm = (): number =>
+          eachFinding(doc, 'input-missing-autocomplete').filter((finding) =>
+            finding.includes('"inCheckoutForm":true'),
+          ).length;
+        const form = doc.querySelector('form');
+        const outside = doc.querySelector('#out');
+        assert.ok(form !== null && outside !== null);
+        assert.equal(inCheckoutForm(), 0);
+        form.insertAdjacentHTML('beforeend', '<input name="first_name">');
+        assert.equal(inCheckoutForm(), 3);
+        form.append(outside);
+        assert.equal(inCheckoutForm(), 4);
+      },
+    );
+  });
+
+  it('after a label came around a field', () => {
+    withPage('<input id="field"><label id="label">Phone </label>', (doc) => {
+      const field = doc.querySelector('#field');
+      assert.ok(field !== null);
+      assert.deepEqual(eachFinding(doc, 'input-missing-autocomplete'), []);
+      doc.querySelector('#label')?.append(field);
+      assert.equal(eachFinding(doc, 'input-missing-autocomplete').length, 1);
+    });
+  });
+});

@@ -53,6 +53,12 @@ carries its own format version, and any calibration change is listed here.
   a limit. A scan of such a page took more than 6 seconds. A table of more than about 500
   rows without `</tr>` end tags lost the cells of the later rows. The limit of 512 levels
   now counts `<html>` and `<body>`.
+- `scan()` and `honeyguide --dom` took too long on a deep page, on a long form and on a
+  long row of sibling elements. The cost of the DOM rules now grows in proportion to the
+  page, and the findings are the same. With jsdom 31, a page of 20,000 elements below 500
+  levels takes about 1 second in the rules, not 3.7 seconds. With jsdom 25, the same page
+  takes about 10 seconds, not 18 seconds: jsdom 25 reads the whole page for each button
+  and all the ancestors for each computed style.
 
 ## 1.0.0
 
