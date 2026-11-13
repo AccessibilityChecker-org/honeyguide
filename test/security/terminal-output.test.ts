@@ -4,6 +4,9 @@
  * A terminal reads ESC, CSI (also as the C1 character U+009B), OSC, a carriage
  * return and a backspace as commands: they move the cursor, erase lines, and
  * set the window title. A site can put them in each document that it serves.
+ *
+ * A bidirectional control character changes the order in which a terminal
+ * shows text, so a person reads a name that differs from its bytes.
  */
 
 import assert from 'node:assert/strict';
@@ -23,6 +26,27 @@ const HOSTILE = '\u001b]0;owned\u0007\r\u009b2J\b\u007f\t\n\u001b[32mfake';
 /** `HOSTILE` as the text output prints it. */
 const VISIBLE = '\\x1b]0;owned\\x07\\r\\x9b2J\\x08\\x7f\\t\\n\\x1b[32mfake';
 
+const BIDI_CONTROLS = [
+  '\u061c',
+  '\u200e',
+  '\u200f',
+  '\u202a',
+  '\u202b',
+  '\u202c',
+  '\u202d',
+  '\u202e',
+  '\u2066',
+  '\u2067',
+  '\u2068',
+  '\u2069',
+];
+/** A word in Hebrew and a word in Arabic: right-to-left text with no control character. */
+const RIGHT_TO_LEFT = '\u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627';
+/** Each bidirectional control character, then right-to-left text. */
+const BIDI = `a\u202ab\u202bc\u202cd\u202ee\u202df\u2066g\u2067h\u2068i\u2069j\u200ek\u200fl\u061cm ${RIGHT_TO_LEFT}`;
+/** `BIDI` as the text output prints it. */
+const BIDI_VISIBLE = `a\\u202ab\\u202bc\\u202cd\\u202ee\\u202df\\u2066g\\u2067h\\u2068i\\u2069j\\u200ek\\u200fl\\u061cm ${RIGHT_TO_LEFT}`;
+
 const jsonRpc = (request: RequestFacts, result: unknown): StubResponseSpec => ({
   headers: { 'content-type': 'application/json', 'mcp-session-id': 'session' },
   chunks: [
@@ -34,23 +58,29 @@ const jsonRpc = (request: RequestFacts, result: unknown): StubResponseSpec => ({
   ],
 });
 
-/** A site that sends `HOSTILE` in its markup, headers, well-known documents and MCP server. */
-const HOSTILE_ROUTES: Routes = {
+/**
+ * A site that sends `text` in its markup, headers, well-known documents and MCP server.
+ * A header value holds no line break and no character above U+00FF.
+ */
+const siteThatSends = (text: string): Routes => ({
   ...GOOD_ROUTES,
   '/': {
-    headers: { 'content-type': 'text/html', link: `</x>; rel="${HOSTILE.replace(/[\r\n]/g, '')}"` },
+    headers: {
+      'content-type': 'text/html',
+      link: `</x>; rel="${text.replace(/[\r\n\u0100-\uffff]/g, '')}"`,
+    },
     chunks: [
-      RICH_HOME.replace('<title>', `<title>${HOSTILE}`).replace(
+      RICH_HOME.replace('<title>', `<title>${text}`).replace(
         '<script',
-        `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': HOSTILE })}</script><script`,
+        `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': text })}</script><script`,
       ),
     ],
   },
-  '/robots.txt': { chunks: [`User-agent: ${HOSTILE}\nAllow: /\n`] },
+  '/robots.txt': { chunks: [`User-agent: ${text}\nAllow: /\n`] },
   '/.well-known/oauth-authorization-server': {
-    chunks: [JSON.stringify({ issuer: TARGET, scopes_supported: [HOSTILE] })],
+    chunks: [JSON.stringify({ issuer: TARGET, scopes_supported: [text] })],
   },
-  '/.well-known/ucp': { chunks: [JSON.stringify({ ucp: { version: HOSTILE }, services: {} })] },
+  '/.well-known/ucp': { chunks: [JSON.stringify({ ucp: { version: text }, services: {} })] },
   '/.well-known/mcp.json': { chunks: [JSON.stringify({ servers: [{ url: `${TARGET}/mcp` }] })] },
   '/mcp': (request: RequestFacts) => {
     const method = (JSON.parse(request.body ?? '{}') as { method?: string }).method;
@@ -58,17 +88,20 @@ const HOSTILE_ROUTES: Routes = {
       return jsonRpc(request, {
         protocolVersion: '2025-06-18',
         capabilities: { tools: {} },
-        serverInfo: { name: HOSTILE, version: '1.0' },
+        serverInfo: { name: text, version: '1.0' },
       });
     }
     if (method === 'tools/list') {
       return jsonRpc(request, {
-        tools: [{ name: HOSTILE, description: HOSTILE, inputSchema: { type: 'object' } }],
+        tools: [{ name: text, description: text, inputSchema: { type: 'object' } }],
       });
     }
     return { status: 202, chunks: [] };
   },
-};
+});
+
+const HOSTILE_ROUTES = siteThatSends(HOSTILE);
+const BIDI_ROUTES = siteThatSends(BIDI);
 
 interface Run {
   readonly code: number;
@@ -88,7 +121,10 @@ async function run(argv: readonly string[], transport: typeof fetch, colour = fa
   return { code, out, err };
 }
 
-/** The control bytes in the UTF-8 form of what the CLI wrote, apart from its own line ends. */
+/**
+ * The control bytes in the UTF-8 form of what the CLI wrote, apart from its own line ends.
+ * A bidirectional control character counts as one entry.
+ */
 function controlBytes(lines: readonly string[]): string[] {
   const found: string[] = [];
   for (const line of lines) {
@@ -97,6 +133,11 @@ function controlBytes(lines: readonly string[]): string[] {
       const c1 = bytes[index - 1] === 0xc2 && byte >= 0x80 && byte <= 0x9f;
       if (byte < 0x20 || byte === 0x7f || c1) found.push(`0x${byte.toString(16)} in ${line}`);
     });
+    for (const char of BIDI_CONTROLS) {
+      if (bytes.includes(Buffer.from(char, 'utf8'))) {
+        found.push(`U+${char.charCodeAt(0).toString(16)} in ${line}`);
+      }
+    }
   }
   return found;
 }
@@ -114,6 +155,18 @@ describe('terminal output: the text report', () => {
     assert.ok(report.includes(`UCP ${VISIBLE}`), 'the commerce document');
     assert.ok(report.includes(`/mcp (${VISIBLE}).`), 'the name of the MCP server');
     assert.ok(report.includes(`1 tool(s) exposed: ${VISIBLE}`), 'the name of an MCP tool');
+  });
+
+  it('prints each bidirectional control character in a visible form, and keeps right-to-left text', async () => {
+    const { code, out, err } = await run([...ARGS, '--probe'], routedFetch(BIDI_ROUTES).fetch);
+    assert.equal(code, 0);
+    assert.deepEqual(controlBytes(out), []);
+    assert.deepEqual(controlBytes(err), []);
+
+    const report = out.join('\n');
+    assert.ok(report.includes(`types: ${BIDI_VISIBLE}, Organization`), 'the page markup');
+    assert.ok(report.includes(`/mcp (${BIDI_VISIBLE}).`), 'the name of the MCP server');
+    assert.ok(report.includes(`1 tool(s) exposed: ${BIDI_VISIBLE}`), 'the name of an MCP tool');
   });
 
   it('keeps the colours of the CLI, and no other escape sequence', async () => {
@@ -155,6 +208,15 @@ describe('terminal output: the error line', () => {
     assert.ok(err.join('\n').includes(`certificate of ${VISIBLE}`), err.join('\n'));
   });
 
+  it('prints each bidirectional control character of a cause in a visible form', async () => {
+    const refuses = (async () => {
+      throw new TypeError('fetch failed', { cause: new Error(`certificate of ${BIDI}`) });
+    }) as unknown as typeof fetch;
+    const { err } = await run(ARGS, refuses);
+    assert.deepEqual(controlBytes(err), []);
+    assert.ok(err.join('\n').includes(`certificate of ${BIDI_VISIBLE}`), err.join('\n'));
+  });
+
   it('prints the target of the scan in a visible form', async () => {
     const { err } = await run([`${TARGET}/#${HOSTILE}`], routedFetch(GOOD_ROUTES).fetch);
     assert.deepEqual(controlBytes(err), []);
@@ -178,6 +240,18 @@ describe('terminal output: --json', () => {
     const report = JSON.parse(out.join('\n')) as { checks: { id: string; evidence: string }[] };
     const jsonLd = report.checks.find((check) => check.id === 'json-ld');
     assert.ok(jsonLd?.evidence.includes(HOSTILE), jsonLd?.evidence);
+  });
+
+  it('escapes each bidirectional control character, and keeps right-to-left text as it is', async () => {
+    const { out } = await run([...ARGS, '--json'], routedFetch(BIDI_ROUTES).fetch);
+    const text = out.join('\n');
+    assert.deepEqual(controlBytes(text.split('\n')), []);
+    assert.ok(text.includes('\\u202ee'), 'a `\\u` escape');
+    assert.ok(text.includes(` ${RIGHT_TO_LEFT}`), 'the letters are not escaped');
+
+    const report = JSON.parse(text) as { checks: { id: string; evidence: string }[] };
+    const jsonLd = report.checks.find((check) => check.id === 'json-ld');
+    assert.ok(jsonLd?.evidence.includes(BIDI), jsonLd?.evidence);
   });
 
   it('prints an error document with no control byte, and a parser reads the same text', async () => {
