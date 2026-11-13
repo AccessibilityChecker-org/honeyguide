@@ -50,7 +50,7 @@ origin's requests plus its own, so cost is never understated.
 | `maxResponseBytes`  | 2 MB    | One response. Well-known JSON and text documents get tighter caps. |
 | `maxConcurrent`     | 6       | Requests in flight.                                                |
 | `interiorPageLimit` | 4       | Interior pages sampled.                                            |
-| `signal`            | none    | An `AbortSignal` that cancels the scan.                            |
+| `signal`            | none    | An `AbortSignal`. An abort rejects the scan with `AbortedError`.   |
 | `allowedHosts`      | none    | Restrict every request to these hosts. Use this when embedding.    |
 | `probePage`         | none    | A hook for a caller that already runs a browser.                   |
 
@@ -85,9 +85,13 @@ import { TargetUnreachableError, UrlRefusedError } from 'honeyguide';
 | `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.          |
 
 `UrlRefusedError` also carries `reason`, a stable slug such as `non-public-address` or
-`dns-failure`. When the homepage request reaches its timeout or the caller aborts it,
-`checkReadiness` throws `TargetUnreachableError`, and `details.kind` is `timeout` or
-`aborted`. `details.access` is `unreachable`.
+`dns-failure`. When the homepage request reaches its timeout, `checkReadiness` throws
+`TargetUnreachableError`, `details.kind` is `timeout`, and `details.access` is
+`unreachable`.
+
+When the caller aborts `signal`, the scan rejects with `AbortedError`, whatever it was
+doing: a DNS lookup, a request, a wait before a retry, or the last check. It gives no
+partial report. A timeout and the deadline keep their own errors.
 
 ## When a site blocks the scanner
 

@@ -63,6 +63,8 @@ export const EXIT = {
   unreachable: 20,
   blocked: 21,
   incomplete: 22,
+  /** 128 + 2, the code of a process that SIGINT stops. */
+  interrupted: 130,
 } as const;
 
 export const USAGE = `usage: honeyguide <domain-or-url> [options]
@@ -89,7 +91,8 @@ exit codes:
   ${EXIT.usage}   a wrong argument, or a target that honeyguide does not scan
   ${EXIT.unreachable}  the site gave no answer (DNS, connection, timeout, HTTP 429)
   ${EXIT.blocked}  the site blocked the scanner (HTTP 401 or 403, or a bot challenge)
-  ${EXIT.incomplete}  the scan did not finish (deadline, budget, or an internal error)`;
+  ${EXIT.incomplete}  the scan did not finish (deadline, budget, or an internal error)
+  ${EXIT.interrupted} the user stopped the scan (Ctrl-C)`;
 
 /**
  * Parse argv.

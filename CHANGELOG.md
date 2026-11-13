@@ -44,6 +44,11 @@ carries its own format version, and any calibration change is listed here.
   is a site that blocked the scanner, and 22 is a scan that did not finish. A CI job
   that reads exit code 2 as "scan failed" must read 20, 21 and 22 too. `--help` and the
   README list the codes.
+- **Breaking:** a scan that the caller aborts with `signal` rejects with `AbortedError`
+  (`ABORTED`), at each phase of the scan. Before, it rejected with
+  `TargetUnreachableError` or `BudgetExceededError`, or gave a report with unmeasured
+  checks. The CLI stops a scan on Ctrl-C (SIGINT), prints `[ABORTED]` and exits with
+  code 130.
 - **Breaking:** the error class `UrlBlockedError` is now `UrlRefusedError`. Its `code`
   is `URL_REFUSED`, not `URL_BLOCKED`. The `failure.kind` of a request that the URL
   policy refused is `refused`, not `blocked`. The word "blocked" stays free for a site

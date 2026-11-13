@@ -14,7 +14,7 @@ import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
 import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
-import { UrlRefusedError, errorMessage, isHoneyguideError } from '../errors.js';
+import { AbortedError, UrlRefusedError, errorMessage, isHoneyguideError } from '../errors.js';
 import type { HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
@@ -74,6 +74,8 @@ export interface MainDependencies {
    * so a test or an embedder that wants a stub has to hand it in here.
    */
   readonly fetch?: FetchLike;
+  /** Stops the scan. The bin shim aborts it on SIGINT. */
+  readonly signal?: AbortSignal;
 }
 
 export async function main(
@@ -98,7 +100,7 @@ export async function main(
   }
 
   try {
-    return await runScan(args, { output, paint }, dependencies.fetch);
+    return await runScan(args, { output, paint }, dependencies);
   } catch (error) {
     const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
     output.error(`honeyguide: ${errorMessage(error)}${code}`);
@@ -118,7 +120,7 @@ const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
   RESPONSE_TOO_LARGE: EXIT.incomplete,
   BUDGET_EXCEEDED: EXIT.incomplete,
   DEADLINE_EXCEEDED: EXIT.incomplete,
-  ABORTED: EXIT.incomplete,
+  ABORTED: EXIT.interrupted,
   UNSUPPORTED_ENVIRONMENT: EXIT.incomplete,
 };
 
@@ -128,9 +130,11 @@ function exitCodeFor(error: unknown): number {
   return EXIT_BY_ERROR[error.code];
 }
 
-function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): ReadinessOptions {
+function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): ReadinessOptions {
+  const { fetch: transport, signal } = dependencies;
   return {
     ...(transport === undefined ? {} : { fetch: transport as typeof fetch }),
+    ...(signal === undefined ? {} : { signal }),
     probe: args.probe,
     probeAllowCrossOrigin: args.probeAllowCrossOrigin,
     probeCallUnknownTool: args.probeCallUnknownTool,
@@ -144,7 +148,7 @@ function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): Re
 async function runScan(
   args: ParsedArgs,
   renderer: Renderer,
-  transport: FetchLike | undefined,
+  dependencies: MainDependencies,
 ): Promise<number> {
   const { output, paint } = renderer;
   if (!args.json) {
@@ -157,8 +161,10 @@ async function runScan(
     );
   }
 
-  const report = await checkReadiness(args.target, scanOptionsFrom(args, transport));
-  const dom = args.dom ? await domPhase(args, report, transport) : null;
+  const report = await checkReadiness(args.target, scanOptionsFrom(args, dependencies));
+  const dom = args.dom ? await domPhase(args, report, dependencies) : null;
+  // The DOM phase reports each failure in its summary, so an abort needs this.
+  if (dependencies.signal?.aborted === true) throw new AbortedError();
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
@@ -379,7 +385,7 @@ function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): v
 async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
-  transport: FetchLike | undefined,
+  { fetch: transport, signal }: MainDependencies,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;
@@ -397,6 +403,7 @@ async function domPhase(
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
       timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      signal,
     });
   } finally {
     await chosen.close();
@@ -428,6 +435,7 @@ interface DomScanOptions {
   /** The same wall-clock limit the banner promised, not a second hidden one. */
   readonly deadlineMs: number;
   readonly timeoutMs: number;
+  readonly signal: AbortSignal | undefined;
 }
 
 async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
@@ -444,6 +452,7 @@ async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
       deadlineMs: options.deadlineMs,
       maxTotalBytes: DOM_HTML_CAP,
       maxRequests: 4,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     const client = new HttpClient({
       fetchImpl: options.fetchImpl,

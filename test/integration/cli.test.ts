@@ -134,8 +134,9 @@ describe('CLI: end to end', () => {
     assert.equal(code, 0);
     const parsed: unknown = JSON.parse(sink.out.join('\n'));
     assert.equal(typeof parsed, 'object');
-    const report = parsed as { version: number; checks: unknown[]; site: string };
+    const report = parsed as { version: number; checks: unknown[]; site: string; dom: unknown };
     assert.equal(report.version, 1);
+    assert.equal(report.dom, null, 'no DOM phase without --dom');
     assert.equal(report.site, TARGET);
     assert.equal(report.checks.length, 37);
   });
@@ -286,8 +287,8 @@ describe('CLI: end to end', () => {
     const sink = collector();
     await main(['--help'], dependenciesFor(sink));
     const help = sink.err.join('\n');
-    for (const code of [0, 1, 2, 20, 21, 22]) {
-      assert.match(help, new RegExp(`^\\s+${code}\\s{2,}\\S`, 'm'), `exit code ${code}`);
+    for (const code of [0, 1, 2, 20, 21, 22, 130]) {
+      assert.match(help, new RegExp(`^\\s+${code}\\s+\\S`, 'm'), `exit code ${code}`);
     }
   });
 
@@ -307,6 +308,50 @@ describe('CLI: end to end', () => {
   it('prints usage and exits 2 when given nothing', async () => {
     const sink = collector();
     assert.equal(await main([], dependenciesFor(sink)), 2);
+  });
+});
+
+describe('CLI: an abort (SIGINT)', () => {
+  /** Run `main` with a transport that aborts the scan when `at` matches a request. */
+  async function abortedRun(
+    argv: readonly string[],
+    at: (userAgent: string) => boolean,
+  ): Promise<{ code: number; sink: ReturnType<typeof collector>; sentAfterAbort: number }> {
+    const controller = new AbortController();
+    const routed = routedFetch(ROUTES).fetch;
+    let sentAfterAbort = 0;
+    currentFetch = (async (url: string, init: RequestInit) => {
+      const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
+      if (controller.signal.aborted) sentAfterAbort += 1;
+      if (at(agent)) controller.abort();
+      return routed(url, init);
+    }) as unknown as typeof fetch;
+    const sink = collector();
+    const code = await main([TARGET, '--allow-private-addresses', '--no-ua-probes', ...argv], {
+      ...dependenciesFor(sink),
+      signal: controller.signal,
+    });
+    return { code, sink, sentAfterAbort };
+  }
+
+  it('exits 130 and prints no report when the audit is aborted', async () => {
+    const { code, sink, sentAfterAbort } = await abortedRun(['--json'], () => true);
+    assert.equal(code, 130);
+    assert.equal(sentAfterAbort, 0, 'the audit sends no request after the abort');
+    assert.deepEqual(sink.out, []);
+    assert.match(
+      sink.err.join('\n'),
+      /honeyguide: the scan was aborted by its caller \[ABORTED\]$/,
+    );
+  });
+
+  it('exits 130 and prints no report when the DOM phase is aborted', async () => {
+    const { code, sink } = await abortedRun(['--dom'], (agent) =>
+      agent.startsWith('Honeyguide-DOM'),
+    );
+    assert.equal(code, 130);
+    assert.deepEqual(sink.out, []);
+    assert.match(sink.err.join('\n'), /\[ABORTED\]$/);
   });
 });
 

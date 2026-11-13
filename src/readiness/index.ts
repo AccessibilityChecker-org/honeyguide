@@ -25,6 +25,7 @@
  */
 
 import {
+  AbortedError,
   BudgetExceededError,
   InvalidArgumentError,
   TargetBlockedError,
@@ -270,7 +271,7 @@ export interface ReadinessOptions {
   maxResponseBytes?: number;
   /** Interior pages to sample. Default 4. */
   interiorPageLimit?: number;
-  /** Cancel the scan. Checks that did not run are reported as unmeasured. */
+  /** Cancel the scan. The scan then rejects with `AbortedError`, at each phase. */
   signal?: AbortSignal;
   /** Permit non-public addresses. Only for scanning a host you control. */
   allowPrivateAddresses?: boolean;
@@ -508,6 +509,7 @@ export function normalizeSite(site: unknown): string {
  * @throws {TargetUnreachableError} the homepage could not be fetched at all
  * @throws {TargetBlockedError}     the site answered the scanner with a block or a bot challenge
  * @throws {UrlRefusedError}        the target itself is not a permitted destination
+ * @throws {AbortedError}           the caller aborted the scan with `options.signal`
  */
 export async function checkReadiness(
   site: string,
@@ -636,6 +638,11 @@ function pageOn(url: unknown, origin: string): string {
  * Build the transport, budget and client for one call, and close the transport
  * however the call ends, so a rejected scan does not leave sockets holding the
  * process open.
+ *
+ * An abort leaves requests unsent, so the work fails as an unreachable site or
+ * a spent budget, or returns a report of what is left. The caller's signal
+ * decides the outcome here, not the failure of one request: a transport can
+ * hide the abort reason.
  */
 async function withTransport<T>(
   validated: ValidatedOptions,
@@ -658,11 +665,15 @@ async function withTransport<T>(
     maxConcurrent: resolved.maxConcurrent,
     defaultMaxBytes: resolved.maxResponseBytes,
   });
-  try {
-    return await work(http);
-  } finally {
-    await pinned?.close();
-  }
+  const outcome = await work(http).then(
+    (data) => ({ ok: true as const, data }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+  const aborted = budget.aborted;
+  await pinned?.close();
+  if (aborted) throw new AbortedError();
+  if (!outcome.ok) throw outcome.error;
+  return outcome.data;
 }
 
 /** The origin fan-out, plus the MCP probe when asked for: everything a page scan reuses. */

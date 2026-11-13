@@ -67,8 +67,11 @@ scanner could not read:
 | 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.   |
 | 21   | The site blocked the scanner: HTTP 401 or 403, or a bot challenge. No score.      |
 | 22   | The scan did not finish: the deadline, a budget, or an internal error.            |
+| 130  | The user stopped the scan with Ctrl-C (SIGINT).                                   |
 
-Codes 20 to 22 print the reason and the error code on stderr, and print no report.
+Codes 20 to 22 and 130 print the reason and the error code on stderr, and print no
+report. 130 is 128 plus the signal number, the code that a shell gives for a command
+that SIGINT stops.
 
 **Scoring.** One score, 0-100, three parts. Core (75 pts) is what every public site needs
 for agents to reach and read it. Extended (25 pts) is agent-specific surfaces: llms.txt,
