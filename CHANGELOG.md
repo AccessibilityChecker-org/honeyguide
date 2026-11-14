@@ -211,14 +211,10 @@ carries its own format version, and any calibration change is listed here.
   `remediation` or `guidance`. The report gave fix steps for things the scanner did not
   see.
 
-### Fixed
-
 - A host that does not answer now fails after two request timeouts (the request and its
   retry), not after a 10-second connect timeout for each of its addresses.
   `--timeout=3000` stopped after 24 seconds and now stops after about 7. The message
   gives the number of attempts, for example "request exceeded 3000ms; 2 attempts".
-
-### Fixed
 
 - The CLI prints each control character in text from the scanned site in a visible
   form, such as `\x1b`. Before, a site could send terminal escape sequences in a
@@ -248,8 +244,6 @@ carries its own format version, and any calibration change is listed here.
   and the advice to raise `maxTotalBytes`. It now stops the scan with
   `TARGET_UNREACHABLE`.
 
-### Fixed
-
 - `trust-pages` finds the about, contact and privacy pages that the homepage links to on
   the same origin. When no link names a page, the scan tries the fixed root paths, and
   then the primary path under the locale prefix of the homepage URL. MDN keeps its about
@@ -261,8 +255,6 @@ carries its own format version, and any calibration change is listed here.
 - On a page scan, `pricing-discoverable` and `cart-reachable` compare `/pricing` and
   `/cart` with the origin homepage, not with the scanned page. A page scan credited a
   copy of the homepage at these paths. A homepage scan of the same site did not.
-
-### Fixed
 
 - On Node 26, a scan of an `https://` URL with an IP address as the host failed before
   the TLS handshake. The transport now sends no server name for an IP address.
@@ -279,8 +271,6 @@ carries its own format version, and any calibration change is listed here.
   levels takes about 1 second in the rules, not 3.7 seconds. With jsdom 25, the same page
   takes about 10 seconds, not 18 seconds. jsdom 25 reads the whole page for each button
   and all the ancestors for each computed style.
-
-### Fixed
 
 - `--dom` stops at 512 levels of nesting, where an HTML parser in a browser stops. The
   cost of the DOM scan is quadratic in nesting depth. A 60 KB page of nested elements
