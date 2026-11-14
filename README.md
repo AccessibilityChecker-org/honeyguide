@@ -318,6 +318,8 @@ The final test is a real agent that does the tasks of your site.
 - [docs/readiness.md](./docs/readiness.md): each check, the scoring model, the options
   and the errors.
 - [docs/requests.md](./docs/requests.md): each request that the scanner sends.
+- [docs/server-config.md](./docs/server-config.md): config examples for Nginx, Apache,
+  Caddy, Vercel, Netlify, Cloudflare and Shopify.
 - [docs/rules/](./docs/rules/README.md): the reference of the DOM rules.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md): the layout of the code and the design
   choices.

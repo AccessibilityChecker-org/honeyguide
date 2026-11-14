@@ -194,6 +194,9 @@ Each check in the report has the same fields:
 | `remediation` | The correction in one line. Only a `fail` and a `partial` have it.                                                                                                                                                  |
 | `guidance`    | The long form: `meaning`, `steps` in order, and `good`, `bad` and `docs` where they help. Only a `fail` and a `partial` have it.                                                                                    |
 
+When the correction is a header or a file, [server-config.md](./server-config.md) shows
+the config for Nginx, Apache, Caddy, Vercel, Netlify, Cloudflare and Shopify.
+
 You can import the full guidance catalog without a scan, for example to build a reference
 table:
 
