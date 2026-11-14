@@ -94,6 +94,9 @@ contains.
 
 ## Adding a readiness check
 
+[docs/adding-a-check.md](docs/adding-a-check.md) gives each step with an example. In
+short:
+
 A readiness check needs three things: one entry in the applicable
 `src/readiness/checks/*.ts` file, a `GUIDANCE` entry in `src/readiness/guidance.ts` (a test
 fails without one), and a test. The core weights must sum to 75. A new core check thus
@@ -127,10 +130,16 @@ The maintainers in the repo list manage Honeyguide. A decision follows the evide
 keeps the spec neutral. Propose a large change (a new rule category, or a change to the
 severity model) as an issue first. See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 
-## Reporting a false positive
+## Reporting a wrong result
 
-A false positive has the highest priority. Open an issue with a minimal HTML fixture and
-the environment (browser or jsdom). A good report often becomes a new test case.
+A wrong result has the highest priority. The repo has an issue template for each kind:
+
+- A DOM rule that reports a false positive, or that misses a barrier: give a minimal HTML
+  fixture and the environment (browser or jsdom).
+- A readiness check with a wrong status, score or guidance: give the URL and the JSON
+  report.
+
+A good report often becomes a new test case.
 
 ## Sign-off (DCO)
 

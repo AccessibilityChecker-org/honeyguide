@@ -324,11 +324,13 @@ The final test is a real agent that does the tasks of your site.
 - [docs/BENCHMARK.md](./docs/BENCHMARK.md): a comparison with the Agentic Browsing
   category of Lighthouse, and what Honeyguide does not test.
 - [SPEC.md](./SPEC.md): the specification of the rules.
+- [docs/adding-a-check.md](./docs/adding-a-check.md): the steps for a new readiness
+  check.
 
 ## Contributing
 
 Rule proposals, reports of a false positive and new readiness checks are welcome. Give a
-URL with a false positive report; the maintainers reproduce each one. See
+URL with a report of a wrong result; the maintainers reproduce each one. See
 [CONTRIBUTING.md](./CONTRIBUTING.md): a new check or rule is one small PR. The roadmap is
 in [ROADMAP.md](./ROADMAP.md).
 
