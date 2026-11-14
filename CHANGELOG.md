@@ -61,6 +61,9 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- `scanDom()` and `scanSerializable()` of `honeyguide/browser` throw `InvalidArgumentError`
+  when no global `document` exists, as `scanDom()` of `honeyguide` does. Before, they threw
+  `ReferenceError`.
 - The new type `CheckId` is the union of the check ids. `ReadinessCheck.id` and the keys of
   `GUIDANCE` have this type, not `string`. A TypeScript caller that indexes `GUIDANCE` with a
   plain `string` gets a type error: use the `id` of a check, or narrow the value to `CheckId`.

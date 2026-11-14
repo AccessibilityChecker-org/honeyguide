@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { describe, it } from 'vitest';
 
+import * as browserEntry from '../../src/browser.js';
 import { InvalidArgumentError } from '../../src/errors.js';
 import { enrich, getRule, meta, rules, scanDom } from '../../src/index.js';
 import { runRules } from '../../src/core/engine.js';
@@ -79,6 +80,12 @@ describe('scan input validation', () => {
     for (const value of [42, [], true, Symbol('x')]) {
       assert.throws(() => scanDom(value as unknown as Document), InvalidArgumentError);
     }
+  });
+
+  it('gives the same error from the browser entry point when no global document exists', () => {
+    const noDocument = /^InvalidArgumentError: scanDom\(\) found no global document\./;
+    assert.throws(() => browserEntry.scanDom(), noDocument);
+    assert.throws(() => browserEntry.scanSerializable(), noDocument);
   });
 
   it('names `scanDom` in each error about the root', () => {

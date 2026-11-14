@@ -61,7 +61,7 @@ export function scanSerializable(
   root?: Document | Element,
   options?: DomScanOptions,
 ): SerializableResults {
-  const results = enrich(engineScan(root ?? document, options));
+  const results = enrich(engineScan(root, options));
   return {
     url: typeof location === 'undefined' ? '' : location.href,
     violations: flatten(results.violations),
@@ -74,7 +74,7 @@ export function scanSerializable(
 
 /** Scan a Document or Element. The same as `scanDom` of the Node entry point. */
 export function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults {
-  return enrich(engineScan(root ?? document, options));
+  return enrich(engineScan(root, options));
 }
 
 /** The metadata of a rule by id, with or without the `honeyguide-` prefix. */

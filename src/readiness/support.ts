@@ -43,8 +43,7 @@ export function isSameSite(first: string, second: string): boolean {
 }
 
 export function parseRobots(body: string, origin = 'https://robots.invalid'): RobotsPolicy {
-  const text = typeof body === 'string' ? body : '';
-  const parsed = robotsParser(`${origin}/robots.txt`, text);
+  const parsed = robotsParser(`${origin}/robots.txt`, body);
   const root = `${origin}/`;
   return {
     isRootDisallowed: (bot) => parsed.isDisallowed(root, bot) === true,

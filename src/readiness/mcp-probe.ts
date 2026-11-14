@@ -143,12 +143,8 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
   add(`${base}/api/mcp`, 'origin-derived');
   add(`${base}/mcp`, 'origin-derived');
   // The `mcp.<domain>` convention, derived from the probe origin.
-  try {
-    const host = new URL(base).hostname.replace(/^www\./, '');
-    if (!host.startsWith('mcp.')) add(`https://mcp.${host}`, 'origin-derived');
-  } catch {
-    // A malformed origin never reaches here; the scan validated it already.
-  }
+  const host = new URL(base).hostname.replace(/^www\./, '');
+  if (!host.startsWith('mcp.')) add(`https://mcp.${host}`, 'origin-derived');
 
   return [...found.values()];
 }

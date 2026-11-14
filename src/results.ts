@@ -178,11 +178,7 @@ function tally(findings: readonly EnrichedFinding[]): {
   const counts = emptyTally();
   const levels: (AgentImpact | null)[] = [];
   for (const finding of findings) {
-    // `enrich` accepts each object shaped like a results object, so the level is
-    // caller data.
-    const level = isAgentImpact(finding.honeyguide.agentImpact)
-      ? finding.honeyguide.agentImpact
-      : null;
+    const level = finding.honeyguide.agentImpact;
     levels.push(level);
     if (level !== null) counts[level] += 1;
   }

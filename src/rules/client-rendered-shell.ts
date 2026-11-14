@@ -23,9 +23,6 @@ export const clientRenderedShell = defineRule({
   agentImpact: AGENT_IMPACT.SERIOUS,
   selector: 'html',
   includeHidden: true,
-  matches(): boolean {
-    return true;
-  },
   evaluate(node: Element) {
     const doc = node.ownerDocument;
     const textLength = visibleTextLength(doc);
