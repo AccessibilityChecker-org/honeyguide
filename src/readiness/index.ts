@@ -49,6 +49,7 @@ import { securityChecks } from './checks/security.js';
 import { classifyAccess, describeBlock } from './bot-protection.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
+import { DEFAULT_MAX_RESPONSE_BYTES, TIER_MINIMUM_SCORE } from './limits.js';
 import { probeMcpQuality, probeOrigin } from './mcp-probe.js';
 import { nowIso } from './support.js';
 import type {
@@ -107,9 +108,9 @@ const NOT_READY: TierBand = { minimum: 0, id: 'not-ready', label: 'Not agent-rea
 
 /** Score to named tier, best first. Thresholds are Honeyguide's own calibration. */
 export const TIERS: readonly TierBand[] = [
-  { minimum: 85, id: 'agent-ready', label: 'Agent-ready' },
-  { minimum: 65, id: 'operable', label: 'Operable with friction' },
-  { minimum: 40, id: 'struggling', label: 'Agents will struggle' },
+  { minimum: TIER_MINIMUM_SCORE['agent-ready'], id: 'agent-ready', label: 'Agent-ready' },
+  { minimum: TIER_MINIMUM_SCORE.operable, id: 'operable', label: 'Operable with friction' },
+  { minimum: TIER_MINIMUM_SCORE.struggling, id: 'struggling', label: 'Agents will struggle' },
   NOT_READY,
 ];
 
@@ -271,7 +272,7 @@ const LIMITS = {
   maxTotalBytes: { fallback: 32 * 1024 * 1024, min: 64 * 1024, max: 512 * 1024 * 1024 },
   maxRequests: { fallback: 250, min: 1, max: 5_000 },
   maxConcurrent: { fallback: 6, min: 1, max: 32 },
-  maxResponseBytes: { fallback: 2 * 1024 * 1024, min: 1024, max: 64 * 1024 * 1024 },
+  maxResponseBytes: { fallback: DEFAULT_MAX_RESPONSE_BYTES, min: 1024, max: 64 * 1024 * 1024 },
   interiorPageLimit: { fallback: 4, min: 0, max: 20 },
 } as const satisfies Record<string, NumberBounds>;
 

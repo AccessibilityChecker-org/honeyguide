@@ -5,6 +5,7 @@
  */
 
 import { parseJsonObject } from '../../validate.js';
+import { PROTOCOL_PROBE_BYTES } from '../limits.js';
 import { probeOrigin } from '../mcp-probe.js';
 import { defineChecks } from '../types.js';
 import type { CheckResult, OpenApiSummary, ScanContext } from '../types.js';
@@ -26,8 +27,6 @@ import { REQUIRED_FIELDS } from '../required-fields.js';
 const OPERATION_ID_TARGET = 90;
 const DESCRIPTION_TARGET = 80;
 const TYPED_ERROR_TARGET = 50;
-/** The error probe needs only sufficient body to tell JSON from HTML. */
-const PROBE_CAP = 256 * 1024;
 
 function tooLargeToCheck(context: ScanContext): CheckResult | null {
   const cut = openApiCandidates(context).find(isCutOpenApi);
@@ -186,7 +185,7 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
     `${context.finalOrigin}/api/honeyguide-missing-${Date.now().toString(36)}`,
     {
       headers: { accept: 'application/json' },
-      maxBytes: Math.min(PROBE_CAP, context.options.maxResponseBytes),
+      maxBytes: Math.min(PROTOCOL_PROBE_BYTES, context.options.maxResponseBytes),
     },
   );
   const response = await probes.apiError;
@@ -254,7 +253,7 @@ async function answersJsonRpc(context: ScanContext): Promise<boolean> {
   probes.jsonRpc ??= context.http.postJson(
     `${probeOrigin(context)}/api/mcp`,
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-    { maxBytes: 256 * 1024, noRetry: true },
+    { maxBytes: PROTOCOL_PROBE_BYTES, noRetry: true },
   );
   // The memo keeps the response, not the verdict, so each page scan records a rate-limited or
   // refused probe on its own recorder.

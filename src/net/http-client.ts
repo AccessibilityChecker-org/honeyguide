@@ -5,6 +5,7 @@
  */
 
 import { errorMessage, isHoneyguideError } from '../errors.js';
+import { DEFAULT_MAX_RESPONSE_BYTES } from '../readiness/limits.js';
 import type { ScanBudget } from './budget.js';
 import type { UrlPolicy } from './url-policy.js';
 import { UrlRefusedError } from '../errors.js';
@@ -160,7 +161,7 @@ export class HttpClient {
       maxConcurrent: options.maxConcurrent ?? 6,
       maxRedirects: options.maxRedirects ?? 5,
       maxRetries: options.maxRetries ?? 1,
-      defaultMaxBytes: options.defaultMaxBytes ?? 2 * 1024 * 1024,
+      defaultMaxBytes: options.defaultMaxBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
       circuitBreakerThreshold: options.circuitBreakerThreshold ?? 5,
       random: options.random ?? Math.random,
       sleep: options.sleep ?? defaultSleep,

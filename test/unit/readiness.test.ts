@@ -13,6 +13,7 @@ import {
   checkReadiness,
   scanOrigin,
   scanPage,
+  tierForScore,
 } from '../../src/readiness/index.js';
 import { isChallengePage } from '../../src/readiness/bot-protection.js';
 import { hasApiSurface, parseRobots } from '../../src/readiness/support.js';
@@ -1185,6 +1186,20 @@ describe('readiness: registry integrity', () => {
       CORE_POINTS,
       `core weights must sum to ${CORE_POINTS}, got ${coreSum}: rebalance the check you touched`,
     );
+  });
+
+  it('starts each tier at its documented score', () => {
+    const tierOf = (score: number): string => tierForScore(score).id;
+    assert.deepEqual([100, 85, 84.9, 65, 64.9, 40, 39.9, 0].map(tierOf), [
+      'agent-ready',
+      'agent-ready',
+      'operable',
+      'operable',
+      'struggling',
+      'struggling',
+      'not-ready',
+      'not-ready',
+    ]);
   });
 
   it('has unique ids and complete definitions', () => {

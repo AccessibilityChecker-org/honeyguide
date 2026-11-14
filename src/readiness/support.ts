@@ -23,6 +23,7 @@ import type {
   ResourceMap,
   ScanContext,
 } from './types.js';
+import { MAX_TOOLS_ARRAY_CHARS, PAGE_TEXT_SAMPLE_CHARS } from './limits.js';
 import { REQUIRED_FIELDS } from './required-fields.js';
 
 /**
@@ -481,7 +482,7 @@ export function scopesFromDiscovery(response: HttpResponse | undefined): string[
 
 /** Normalised page text, to tell one page from another. */
 export function normalisedText(response: HttpResponse): string {
-  return pageDocument(response).mainText.slice(0, 2000);
+  return pageDocument(response).mainText.slice(0, PAGE_TEXT_SAMPLE_CHARS);
 }
 
 const parsedPages = new WeakMap<HttpResponse, HtmlDocument>();
@@ -570,7 +571,11 @@ function declaredToolNames(body: string): string[] {
 function matchingBracket(text: string, start: number): number {
   let depth = 0;
   let inString = false;
-  for (let index = start; index < text.length && index < start + 1_000_000; index += 1) {
+  for (
+    let index = start;
+    index < text.length && index < start + MAX_TOOLS_ARRAY_CHARS;
+    index += 1
+  ) {
     const char = text.charAt(index);
     if (inString) {
       if (char === '\\') index += 1;
