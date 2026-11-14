@@ -254,6 +254,22 @@ export interface ReadinessReport {
   readonly mcp?: McpReport;
 }
 
+/**
+ * The step that a scan starts. `homepage`: the request for the homepage.
+ * `site`: the requests for the other files of the site. `probe`: the MCP
+ * session of the `probe` option. `check`: one check.
+ */
+export type ScanProgress =
+  | { readonly phase: 'homepage' | 'site' | 'probe' }
+  | {
+      readonly phase: 'check';
+      readonly id: string;
+      readonly name: string;
+      /** The place of the check in the report. The first check has 1. */
+      readonly index: number;
+      readonly total: number;
+    };
+
 /** The tools that the `probePage` hook of the caller found after the page scripts ran. */
 export interface PageProbeResult {
   readonly tools?: readonly { readonly name?: string; readonly description?: string }[];
@@ -431,6 +447,8 @@ export interface ResolvedReadinessOptions {
   readonly maxConcurrent: number;
   readonly maxResponseBytes: number;
   readonly interiorPageLimit: number;
+  /** The `onProgress` callback of the caller, or a function that does nothing. It never throws. */
+  readonly onProgress: (progress: ScanProgress) => void;
   readonly probePage:
     | ((
         url: string,

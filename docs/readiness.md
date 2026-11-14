@@ -54,6 +54,7 @@ origin's requests plus its own, so cost is never understated.
 | `signal`            | none    | An `AbortSignal`. An abort rejects the scan with `AbortedError`.   |
 | `allowedHosts`      | none    | Restrict every request to these hosts. Use this when embedding.    |
 | `probePage`         | none    | A hook for a caller that already runs a browser.                   |
+| `onProgress`        | none    | A function that the scan calls when it starts a step.              |
 
 A check that could not be run reports `status: 'na'` with `unmeasured: true` and an
 evidence string explaining why, and the reason is repeated in `report.warnings`. It is
@@ -64,6 +65,36 @@ scan that measured less report a higher score, which is the wrong direction to b
 in. Each bucket reports how many checks were `unmeasured` and how many were
 `notApplicable`, and a scan that measured less than two thirds of the applicable weight
 throws instead of returning a number.
+
+## Progress
+
+A scan takes some seconds. `onProgress` tells the caller which step the scan starts, so
+that a page or a terminal can show it:
+
+```js
+const report = await checkReadiness('https://store.example', {
+  onProgress: (progress) => {
+    if (progress.phase === 'check') console.log(progress.index, progress.total, progress.name);
+    else console.log(progress.phase);
+  },
+});
+```
+
+| `phase`    | The scan starts                                           | Other fields                   |
+| ---------- | --------------------------------------------------------- | ------------------------------ |
+| `homepage` | the request for the homepage                              | none                           |
+| `site`     | the requests for the other files of the site, in one wave | none                           |
+| `probe`    | the MCP session, only with `probe: true`                  | none                           |
+| `check`    | one check, in the order of `report.checks`                | `id`, `name`, `index`, `total` |
+
+`index` starts at 1. Most of the time of a scan is in the `site` phase: the checks read
+what that phase fetched, and all of them together take a moment. `scanOrigin` gives
+`homepage`, `site` and `probe`, and `scanPage` gives the checks. A scan that stops gives
+no later step: a blocked homepage gives `homepage` only. The scan does not wait for the
+function, and an error that the function throws does not change the report.
+
+The CLI shows the step on one line of stderr when stderr is a terminal, and erases the
+line before the report. A pipe or a log file gets no such line.
 
 ## Errors
 

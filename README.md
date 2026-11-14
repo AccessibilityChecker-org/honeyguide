@@ -56,6 +56,12 @@ npx honeyguide yoursite.com --baseline=main.json  # exit 1 when the score is low
 npx honeyguide --help                             # every flag
 ```
 
+During a scan, the CLI shows the current step on one line of the terminal: the homepage,
+the other files of the site, then each check by name. The line goes to stderr and only
+when stderr is a terminal, so a pipe, a log file and the `--json` document stay as they
+are. A program gets the same steps from the `onProgress` option of `checkReadiness`
+([docs/readiness.md](./docs/readiness.md#progress)).
+
 The CI gate compares the tier the report actually shows, including the readable floor
 below, so `--fail-on=struggling` never fails a report the tool itself called `operable`.
 Pass a number instead of a tier name for a score threshold.

@@ -6,6 +6,7 @@
  */
 
 import { main } from '../../src/cli/main.js';
+import type { MainDependencies } from '../../src/cli/main.js';
 import { RICH_HOME } from './fixtures.js';
 import { routedFetch } from './readiness.js';
 import type { Routes } from './readiness.js';
@@ -15,7 +16,7 @@ const CLI_TARGET = 'http://127.0.0.1:8080';
 /** The options that each run against `CLI_TARGET` needs. */
 export const CLI_SCAN_ARGS = [CLI_TARGET, '--allow-private-addresses', '--no-ua-probes'];
 
-const CLI_ROUTES: Routes = {
+export const CLI_ROUTES: Routes = {
   '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
   '/robots.txt': {
     chunks: ['User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:8080/sitemap.xml\n'],
@@ -36,6 +37,7 @@ export interface CliRun {
 export async function runCli(
   argv: readonly string[],
   routes: Routes = CLI_ROUTES,
+  dependencies: Pick<MainDependencies, 'progress'> = {},
 ): Promise<CliRun> {
   const out: string[] = [];
   const err: string[] = [];
@@ -44,6 +46,7 @@ export async function runCli(
     output: { log: (message) => out.push(message), error: (message) => err.push(message) },
     colour: false,
     fetch: routed.fetch,
+    ...dependencies,
   });
   return { code, out, err, requests: routed.requests.map((request) => request.url) };
 }

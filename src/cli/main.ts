@@ -30,6 +30,7 @@ import type {
   Impact,
   ReadinessCheck,
   ReadinessReport,
+  ScanProgress,
 } from '../readiness/types.js';
 import { EXIT, USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
@@ -86,8 +87,19 @@ export interface OutputStream {
   error(message: string): void;
 }
 
+/** Where the progress line goes. `write` adds no line end. */
+export interface ProgressWriter {
+  write(text: string): void;
+}
+
 export interface MainDependencies {
   readonly output?: OutputStream;
+  /**
+   * The terminal for the progress line, or `null` for no progress line. The
+   * default is stderr when stderr is a terminal. A log file gets no line,
+   * because each step would add a line to it.
+   */
+  readonly progress?: ProgressWriter | null;
   readonly colour?: boolean;
   /**
    * A transport to use instead of the default.
@@ -221,8 +233,7 @@ async function runScan(
   const baseline = args.baseline === undefined ? null : await readBaseline(args.baseline);
   if (!args.json) output.error(paint(DIM, banner(args)));
 
-  const report = await checkReadiness(args.target, scanOptionsFrom(args, dependencies));
-  const dom = args.dom ? await domPhase(args, report, dependencies, output) : null;
+  const { report, dom } = await scanWithProgress(args, dependencies, output);
   // The DOM phase reports each failure in its summary, so an abort needs this.
   if (dependencies.signal?.aborted === true) throw new AbortedError();
   const change = baseline === null ? null : compareWithBaseline(report, baseline);
@@ -235,6 +246,60 @@ async function runScan(
     for (const failure of failures) output.error(paint(RED, `  gate failed: ${failure}`));
   }
   return exitCodeOf(failures.length > 0, dom);
+}
+
+/** Carriage return, then the escape sequence that erases the line. */
+const ERASE_LINE = '\r\u001b[2K';
+
+const PHASE_TEXT: Readonly<Record<Exclude<ScanProgress['phase'], 'check'>, string>> = {
+  homepage: 'reading the homepage',
+  site: 'reading the files of the site',
+  probe: 'opening the MCP session',
+};
+
+function progressText(progress: ScanProgress): string {
+  if (progress.phase !== 'check') return PHASE_TEXT[progress.phase];
+  return `check ${progress.index}/${progress.total}: ${progress.name}`;
+}
+
+/** The audit and the DOM phase, with the current step on one line of the terminal. */
+async function scanWithProgress(
+  args: ParsedArgs,
+  dependencies: MainDependencies,
+  output: OutputStream,
+): Promise<{ report: ReadinessReport; dom: DomSummary | null }> {
+  const terminal =
+    dependencies.progress === undefined
+      ? process.stderr.isTTY
+        ? process.stderr
+        : null
+      : dependencies.progress;
+  const show = (text: string): void => {
+    terminal?.write(`${ERASE_LINE}  ${text}`);
+  };
+  const erase = (): void => {
+    terminal?.write(ERASE_LINE);
+  };
+  try {
+    const report = await checkReadiness(args.target, {
+      ...scanOptionsFrom(args, dependencies),
+      onProgress: (progress) => {
+        show(progressText(progress));
+      },
+    });
+    if (!args.dom) return { report, dom: null };
+    show('running the DOM rules');
+    // jsdom can print during this phase. Its text must not start on the progress line.
+    const below = {
+      error: (message: string): void => {
+        erase();
+        output.error(message);
+      },
+    };
+    return { report, dom: await domPhase(args, report, dependencies, below) };
+  } finally {
+    erase();
+  }
 }
 
 /** Each reason for exit code 1: the `--fail-on` gate, and a score below the baseline score. */
@@ -523,7 +588,7 @@ async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
   dependencies: MainDependencies,
-  output: OutputStream,
+  output: Pick<OutputStream, 'error'>,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;

@@ -89,6 +89,7 @@ import type {
   ResolvedReadinessOptions,
   ScanCoverage,
   ScanContext,
+  ScanProgress,
   Tier,
 } from './types.js';
 
@@ -301,6 +302,13 @@ export interface ReadinessOptions {
   /** User-Agent for the scanner's own requests. */
   userAgent?: string;
   /**
+   * The scan calls this function when it starts a step: the homepage, the
+   * other files of the site, the MCP session of `probe`, and each check. The
+   * scan does not wait for the function, and an error from it does not stop
+   * the scan.
+   */
+  onProgress?: (progress: ScanProgress) => void;
+  /**
    * Hook for a caller that already runs a browser. Honeyguide never launches
    * one. Supply this and runtime-registered WebMCP tools appear in the
    * evidence; omit it and the evidence says that blind spot out loud.
@@ -337,6 +345,7 @@ const KNOWN_OPTIONS = [
   'requireDns',
   'pinResolvedAddress',
   'userAgent',
+  'onProgress',
   'probePage',
 ] as const;
 
@@ -435,6 +444,25 @@ function resolveFetch(options: JsonRecord): typeof fetch {
   return chosen;
 }
 
+/**
+ * The `onProgress` callback behind a function that never throws. The display
+ * of the caller is not a part of the scan, so its failure must not change the
+ * report. The `catch` on the result is for a callback that returns a promise.
+ */
+function progressCallback(options: JsonRecord): (progress: ScanProgress) => void {
+  const callback = options['onProgress'];
+  if (callback === undefined) return () => undefined;
+  assertFunction(callback, 'checkReadiness(options).onProgress');
+  const notify = callback as (progress: ScanProgress) => unknown;
+  return (progress) => {
+    try {
+      Promise.resolve(notify(progress)).catch(() => undefined);
+    } catch {
+      // See above.
+    }
+  };
+}
+
 function validateOptions(input: unknown): ValidatedOptions {
   const options = optionsObject(input, 'checkReadiness(options)');
   assertKnownKeys(options, KNOWN_OPTIONS, 'checkReadiness(options)');
@@ -488,6 +516,7 @@ function validateOptions(input: unknown): ValidatedOptions {
       maxConcurrent: concurrent,
       maxResponseBytes: affordableResponseCap(responseBytes, totalBytes, concurrent),
       interiorPageLimit: readNumber(options, 'interiorPageLimit', LIMITS.interiorPageLimit),
+      onProgress: progressCallback(options),
       probePage: (probePage ?? null) as ResolvedReadinessOptions['probePage'],
     },
   };
@@ -691,6 +720,7 @@ async function originPhase(
   origin: string,
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
+  resolved.onProgress({ phase: 'homepage' });
   const context = await buildOriginContext(http, origin, resolved);
   if ('reached' in context) {
     if (context.gate !== undefined) throw gateError(origin, context.home, context.gate);
@@ -741,6 +771,7 @@ async function runOriginProbes(
   }
   // The MCP suite is score-neutral except for the single mcp-quality emerging
   // signal, so a scan scores the same with and without --probe.
+  resolved.onProgress({ phase: 'probe' });
   try {
     context.mcpReport = await probeMcpQuality(homepage);
   } catch (error) {
@@ -1029,7 +1060,14 @@ function isCheckResult(value: unknown): value is CheckResult {
 
 async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
   const results: ReadinessCheck[] = [];
-  for (const definition of CHECKS) {
+  for (const [position, definition] of CHECKS.entries()) {
+    context.options.onProgress({
+      phase: 'check',
+      id: definition.id,
+      name: definition.name,
+      index: position + 1,
+      total: CHECKS.length,
+    });
     results.push(await runOneCheck(context, definition));
   }
   return results;
