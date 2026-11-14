@@ -260,6 +260,18 @@ describe('terminal output: the error line', () => {
     assert.deepEqual(controlBytes(err), []);
     assert.ok(err.join('\n').includes(`unknown option --${VISIBLE}`), err.join('\n'));
   });
+
+  it('prints the usage text of an unknown option on lines of its own', async () => {
+    const { code, err } = await run([TARGET, '--nonsense'], routedFetch(GOOD_ROUTES).fetch);
+    assert.equal(code, 2);
+    assert.deepEqual(err.slice(0, 3), [
+      'honeyguide: unknown option --nonsense.',
+      '',
+      'usage: honeyguide <domain-or-url> [options]',
+    ]);
+    assert.ok(err.includes('exit codes:'), err.join('\n'));
+    assert.deepEqual(controlBytes(err), []);
+  });
 });
 
 describe('terminal output: --json', () => {

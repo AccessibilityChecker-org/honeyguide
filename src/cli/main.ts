@@ -116,7 +116,7 @@ export async function main(
   try {
     args = parseArgs(argv);
   } catch (error) {
-    output.error(`honeyguide: ${printable(errorMessage(error))}`);
+    printArgumentError(error, output);
     // The arguments did not parse, so the token is the only sign that the
     // caller reads stdout as JSON.
     if (argv.includes('--json')) output.log(errorDocument(error));
@@ -128,6 +128,19 @@ export async function main(
   } catch (error) {
     return scanFailure(error, output, args.json);
   }
+}
+
+/**
+ * The message of an unknown option ends with the usage text. That text is the
+ * CLI's own, so it keeps its lines. The part before it has text of the user.
+ */
+function printArgumentError(error: unknown, output: OutputStream): void {
+  const message = errorMessage(error);
+  const usage = message.endsWith(USAGE) ? USAGE : '';
+  const text = message.slice(0, message.length - usage.length).trimEnd();
+  output.error(`honeyguide: ${printable(text)}`);
+  if (usage === '') return;
+  for (const line of ['', ...usage.split('\n')]) output.error(line);
 }
 
 /** The text of a failed scan for a person on stderr, the document for `--json` on stdout. */
