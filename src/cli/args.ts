@@ -95,8 +95,10 @@ exit codes:
   ${EXIT.gateFailed}   the --fail-on gate failed
   ${EXIT.usage}   a wrong argument, or a target that honeyguide does not scan
   ${EXIT.unreachable}  the site gave no answer (DNS, connection, timeout, HTTP 429)
-  ${EXIT.blocked}  the site blocked the scanner (HTTP 401 or 403, or a bot challenge)
-  ${EXIT.incomplete}  the scan did not finish (deadline, budget, or an internal error)
+  ${EXIT.blocked}  the site blocked the scanner (HTTP 401 or 403, a bot challenge, or a
+      consent or login page on another site)
+  ${EXIT.incomplete}  the scan did not finish (deadline, budget, or an internal error), or a
+      limit stopped the --dom phase
   ${EXIT.interrupted} the user stopped the scan (Ctrl-C)`;
 
 /**
