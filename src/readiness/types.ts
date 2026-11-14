@@ -38,6 +38,11 @@ export interface CheckResult {
    * Set it when the cause is not the one that the guidance describes.
    */
   readonly problem?: string;
+  /**
+   * The check found something that it cannot grade. The report marks the
+   * check unmeasured, which a plain `na` does not.
+   */
+  readonly unmeasured?: true;
 }
 
 export interface CheckDefinition {
@@ -296,6 +301,7 @@ export const RESOURCE_PATHS = {
   agentsMd: '/AGENTS.md',
   openapi: '/openapi.json',
   openapiWellKnown: '/.well-known/openapi.json',
+  openapiYaml: '/openapi.yaml',
   swagger: '/swagger.json',
   apiDocs: '/api-docs',
   mcpJson: '/.well-known/mcp.json',
@@ -338,6 +344,8 @@ export interface OpenApiSummary {
   readonly scopes: readonly string[];
   /** The first error from the validator, or null when the document is valid. */
   readonly validationProblem: string | null;
+  /** The `openapi` version when the validator has no schema for it, else null. */
+  readonly unvalidatedVersion: string | null;
 }
 
 /**

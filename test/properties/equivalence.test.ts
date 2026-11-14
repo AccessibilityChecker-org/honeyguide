@@ -59,6 +59,7 @@ function contextFor(body: string): ScanContext {
       openapiWellKnown: absent,
       swagger: absent,
       apiDocs: absent,
+      openapiYaml: absent,
       apiCatalog: absent,
       oauthProtectedResource: absent,
       oauthAuthorizationServer: absent,

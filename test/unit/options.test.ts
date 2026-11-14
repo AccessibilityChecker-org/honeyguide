@@ -57,7 +57,7 @@ describe('options change what the scan does', () => {
     // called it "not agent-ready" — the exact verdict `na` exists to prevent.
     const full = await scanRoutes('https://store.example', GOOD_ROUTES, { uaProbes: false });
     const tight = await scanRoutes('https://store.example', GOOD_ROUTES, {
-      maxRequests: 25,
+      maxRequests: 26,
       uaProbes: false,
     });
 

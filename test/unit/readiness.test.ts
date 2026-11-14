@@ -906,6 +906,7 @@ describe('readiness: regexes over site-controlled documents', () => {
           mcpCard: llms,
           openapi: llms,
           openapiWellKnown: llms,
+          openapiYaml: llms,
           swagger: llms,
           apiDocs: llms,
           apiCatalog: llms,

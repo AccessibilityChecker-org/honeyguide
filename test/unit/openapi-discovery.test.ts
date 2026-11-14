@@ -27,6 +27,37 @@ const SWAGGER_2 = JSON.stringify({
   },
 });
 
+const YAML_SPEC = [
+  'openapi: 3.0.3',
+  'info:',
+  '  title: YAML API',
+  '  version: 1.0.0',
+  'paths:',
+  '  /items:',
+  '    get:',
+  '      operationId: listItems',
+  '      description: List every item in the store.',
+  '      responses:',
+  "        '200':",
+  '          description: The items',
+  '',
+].join('\n');
+
+/** Larger than the 512 KiB cap of a well-known JSON document, with the version key last. */
+const LARGE_SPEC = JSON.stringify({
+  info: { title: 'Large API', version: '1.0.0', description: 'x'.repeat(600 * 1024) },
+  paths: {
+    '/items': {
+      get: {
+        operationId: 'listItems',
+        description: 'List every item in the store.',
+        responses: { 200: { description: 'The items' } },
+      },
+    },
+  },
+  swagger: '2.0',
+});
+
 function homeWithLink(link: string): StubResponseSpec {
   return { headers: { 'content-type': 'text/html', link }, chunks: [RICH_HOME] };
 }
@@ -177,6 +208,59 @@ describe('OpenAPI discovery: the homepage Link header', () => {
     assert.equal(checksById(report)['openapi-spec']?.status, 'pass');
   });
 
+  it('does not request /openapi.yaml twice when the header names it', async () => {
+    const { fetch, requests } = routedFetch({
+      '/': homeWithLink('</openapi.yaml>; rel="service-desc"'),
+      '/openapi.yaml': { chunks: [YAML_SPEC] },
+    });
+    const report = await checkReadiness('https://api.example', {
+      fetch,
+      resolveDns: stubResolver({}),
+    });
+    const yaml = requests.filter((request) => new URL(request.url).pathname === '/openapi.yaml');
+    assert.equal(yaml.length, 1);
+    assert.match(checksById(report)['openapi-spec']?.evidence ?? '', /1 operations/);
+  });
+
+  it('reads a YAML document that the header names', async () => {
+    const report = await scanRoutes('https://api.example', {
+      '/': homeWithLink('</specs/main.yaml>; rel="service-desc"'),
+      '/specs/main.yaml': { chunks: [YAML_SPEC] },
+    });
+    const checks = checksById(report);
+    assert.equal(checks['openapi-spec']?.status, 'pass', checks['openapi-spec']?.evidence);
+    assert.match(checks['openapi-spec']?.evidence ?? '', /1 operations/);
+  });
+
+  it('reads a Link target above the cap of a well-known JSON document', async () => {
+    const report = await scanRoutes('https://api.example', {
+      '/': homeWithLink('</specs/large.json>; rel="service-desc"'),
+      '/specs/large.json': { chunks: [LARGE_SPEC] },
+    });
+    const checks = checksById(report);
+    assert.equal(checks['openapi-spec']?.status, 'pass', checks['openapi-spec']?.evidence);
+    assert.match(checks['openapi-spec']?.evidence ?? '', /1 operations/);
+  });
+
+  it('marks openapi-quality unmeasured when the byte cap cuts a Link target', async () => {
+    const report = await scanRoutes(
+      'https://api.example',
+      {
+        '/': homeWithLink('</specs/large.json>; rel="service-desc"'),
+        '/specs/large.json': {
+          headers: { 'content-type': 'application/json' },
+          chunks: [LARGE_SPEC],
+        },
+      },
+      { maxResponseBytes: 64 * 1024 },
+    );
+    const checks = checksById(report);
+    assert.equal(checks['openapi-spec']?.status, 'pass', checks['openapi-spec']?.evidence);
+    assert.match(checks['openapi-spec']?.evidence ?? '', /read the first 65536 bytes only/);
+    assert.equal(checks['openapi-quality']?.unmeasured, true);
+    assert.match(checks['openapi-quality']?.evidence ?? '', /too large to check/);
+  });
+
   it('does not request a fixed OpenAPI path twice after the homepage redirects', async () => {
     const stub = stubFetch((url) => {
       const { hostname, pathname } = new URL(url);
@@ -205,6 +289,16 @@ describe('OpenAPI discovery: common paths', () => {
     const report = await scanRoutes('https://api.example', {
       '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
       '/swagger.json': { chunks: [SWAGGER_2] },
+    });
+    const checks = checksById(report);
+    assert.equal(checks['openapi-spec']?.status, 'pass', checks['openapi-spec']?.evidence);
+    assert.match(checks['openapi-spec']?.evidence ?? '', /1 operations/);
+  });
+
+  it('reads a document at /swagger.json above the cap of a well-known JSON document', async () => {
+    const report = await scanRoutes('https://api.example', {
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
+      '/swagger.json': { chunks: [LARGE_SPEC] },
     });
     const checks = checksById(report);
     assert.equal(checks['openapi-spec']?.status, 'pass', checks['openapi-spec']?.evidence);

@@ -121,7 +121,7 @@ contact and privacy pages (the page the homepage links to first, then /about, /c
 and /privacy, then their `-us` / `-policy` variants, then /about, /contact or /privacy
 under the homepage locale such as `/en-US/about`, each only when the one before gives no
 page with content; a linked page that is also an interior sample is fetched once),
-/pricing, /cart, 21 well-known documents (llms.txt, AGENTS.md, OpenAPI, MCP, OAuth, UCP,
+/pricing, /cart, 22 well-known documents (llms.txt, AGENTS.md, OpenAPI, MCP, OAuth, UCP,
 and friends), and up to 3 API descriptions that the homepage names in a `Link` header
 with `rel="service-desc"` or `rel="describedby"`. A failed response is read to 256 KB at
 most, since nothing is graded on a 404 page's content. Everything goes out in one wave,

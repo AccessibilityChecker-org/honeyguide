@@ -47,6 +47,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     'openapiWellKnown',
     'swagger',
     'apiDocs',
+    'openapiYaml',
     'apiCatalog',
     'oauthProtectedResource',
     'oauthAuthorizationServer',

@@ -48,7 +48,7 @@ origin's requests plus its own, so cost is never understated.
 | `timeoutMs`         | 12000   | One request.                                                       |
 | `maxRequests`       | 250     | Outbound requests, redirect hops and retries included.             |
 | `maxTotalBytes`     | 32 MB   | Response bytes across the scan.                                    |
-| `maxResponseBytes`  | 2 MB    | One response. Well-known JSON and text documents get tighter caps. |
+| `maxResponseBytes`  | 2 MB    | One response. Well-known JSON and text get less, OpenAPI does not. |
 | `maxConcurrent`     | 6       | Requests in flight.                                                |
 | `interiorPageLimit` | 4       | Interior pages sampled.                                            |
 | `signal`            | none    | An `AbortSignal` that cancels the scan.                            |
@@ -251,30 +251,30 @@ agents" rather than as unassigned.
 
 ## Extended checks (25 pts, normalized over applicable)
 
-| id                        | w   | What it verifies                                                                                                                 | Applicability                      |
-| ------------------------- | --- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `llms-txt`                | 3   | `/llms.txt` with ≥100 chars of real content (SPA-shell responses rejected).                                                      | always                             |
-| `llms-quality`            | 2   | Navigation-index format (heading, markdown links, <30K chars, balanced code fences); up to 3 same-origin links actually resolve. | only if llms.txt present           |
-| `agents-md`               | 2   | `/AGENTS.md`.                                                                                                                    | always                             |
-| `markdown-negotiation`    | 2   | `Accept: text/markdown` honoured, `Vary: Accept`.                                                                                | always                             |
-| `json-ld`                 | 3   | Valid JSON-LD incl. Organization/WebSite.                                                                                        | always                             |
-| `high-value-schema`       | 2   | Product/Offer/Article/FAQPage/BreadcrumbList/HowTo/…                                                                             | always                             |
-| `org-schema-completeness` | 2   | Organization node carries contactPoint, address, sameAs.                                                                         | always                             |
-| `trust-pages`             | 2   | /about, /contact, /privacy (homepage link, fixed path or locale path) with ≥500 chars each.                                      | always                             |
-| `content-freshness`       | 1   | Last-Modified, modified-time meta, `dateModified`, or `<time datetime>`.                                                         | always                             |
-| `context-budget`          | 1   | Every measured page's extracted text ≤100K chars (~25K tokens).                                                                  | always                             |
-| `interior-pages-render`   | 2   | Samples up to 4 same-origin pages linked from the homepage (redirect-aware) and verifies each is server-rendered.                | only if interior links exist       |
-| `openapi-spec`            | 3   | A `Link` rel `service-desc`/`describedby` target, `/openapi.json`, `/.well-known/openapi.json`, `/swagger.json` or `/api-docs`.  | only if an API surface is detected |
-| `openapi-quality`         | 2   | Spec is agent-callable: operationId ≥90%, descriptions ≥80%, documented 4xx/5xx ≥50%.                                            | only if a parseable spec found     |
-| `oauth-discovery`         | 2   | RFC 8414 / OIDC / RFC 9728 metadata at well-known paths.                                                                         | only if API surface                |
-| `scoped-permissions`      | 2   | Named OAuth scopes in the spec's security schemes or `scopes_supported` in discovery metadata.                                   | only if API surface                |
-| `json-error-responses`    | 1   | An unknown `/api/…` path returns an HTTP error with a JSON body, not an HTML page.                                               | only if API surface                |
-| `mcp-discovery`           | 2   | `/.well-known/mcp.json`, MCP server card, or llms.txt reference.                                                                 | always                             |
-| `a2a-agent-card`          | 1   | `/.well-known/agent-card.json`.                                                                                                  | always                             |
-| `agents-json`             | 1   | `/.well-known/agents.json`.                                                                                                      | always                             |
-| `pricing-discoverable`    | 1   | `/pricing` page or Offer structured data.                                                                                        | only if API or commerce surface    |
-| `cart-reachable`          | 2   | `/cart` answers 200 with server-rendered content.                                                                                | only if commerce surface           |
-| `commerce-protocol`       | 2   | UCP (`/.well-known/ucp`) or ACP (`/.well-known/acp.json`).                                                                       | only if commerce surface           |
+| id                        | w   | What it verifies                                                                                                                                                           | Applicability                      |
+| ------------------------- | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `llms-txt`                | 3   | `/llms.txt` with ≥100 chars of real content (SPA-shell responses rejected).                                                                                                | always                             |
+| `llms-quality`            | 2   | Navigation-index format (heading, markdown links, <30K chars, balanced code fences); up to 3 same-origin links actually resolve.                                           | only if llms.txt present           |
+| `agents-md`               | 2   | `/AGENTS.md`.                                                                                                                                                              | always                             |
+| `markdown-negotiation`    | 2   | `Accept: text/markdown` honoured, `Vary: Accept`.                                                                                                                          | always                             |
+| `json-ld`                 | 3   | Valid JSON-LD incl. Organization/WebSite.                                                                                                                                  | always                             |
+| `high-value-schema`       | 2   | Product/Offer/Article/FAQPage/BreadcrumbList/HowTo/…                                                                                                                       | always                             |
+| `org-schema-completeness` | 2   | Organization node carries contactPoint, address, sameAs.                                                                                                                   | always                             |
+| `trust-pages`             | 2   | /about, /contact, /privacy (homepage link, fixed path or locale path) with ≥500 chars each.                                                                                | always                             |
+| `content-freshness`       | 1   | Last-Modified, modified-time meta, `dateModified`, or `<time datetime>`.                                                                                                   | always                             |
+| `context-budget`          | 1   | Every measured page's extracted text ≤100K chars (~25K tokens).                                                                                                            | always                             |
+| `interior-pages-render`   | 2   | Samples up to 4 same-origin pages linked from the homepage (redirect-aware) and verifies each is server-rendered.                                                          | only if interior links exist       |
+| `openapi-spec`            | 3   | OpenAPI, JSON or YAML, at a `Link` rel `service-desc`/`describedby` target, `/openapi.json`, `/.well-known/openapi.json`, `/openapi.yaml`, `/swagger.json` or `/api-docs`. | only if an API surface is detected |
+| `openapi-quality`         | 2   | Spec is agent-callable: operationId ≥90%, descriptions ≥80%, documented 4xx/5xx ≥50%.                                                                                      | only if a parseable spec found     |
+| `oauth-discovery`         | 2   | RFC 8414 / OIDC / RFC 9728 metadata at well-known paths.                                                                                                                   | only if API surface                |
+| `scoped-permissions`      | 2   | Named OAuth scopes in the spec's security schemes or `scopes_supported` in discovery metadata.                                                                             | only if API surface                |
+| `json-error-responses`    | 1   | An unknown `/api/…` path returns an HTTP error with a JSON body, not an HTML page.                                                                                         | only if API surface                |
+| `mcp-discovery`           | 2   | `/.well-known/mcp.json`, MCP server card, or llms.txt reference.                                                                                                           | always                             |
+| `a2a-agent-card`          | 1   | `/.well-known/agent-card.json`.                                                                                                                                            | always                             |
+| `agents-json`             | 1   | `/.well-known/agents.json`.                                                                                                                                                | always                             |
+| `pricing-discoverable`    | 1   | `/pricing` page or Offer structured data.                                                                                                                                  | only if API or commerce surface    |
+| `cart-reachable`          | 2   | `/cart` answers 200 with server-rendered content.                                                                                                                          | only if commerce surface           |
+| `commerce-protocol`       | 2   | UCP (`/.well-known/ucp`) or ACP (`/.well-known/acp.json`).                                                                                                                 | only if commerce surface           |
 
 ## Emerging signals (+1 each, capped at +5)
 

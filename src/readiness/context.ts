@@ -37,6 +37,7 @@ import { fetchSitemap } from './sitemap.js';
 import {
   OPENAPI_KEYS,
   TRUST_PAGE_MIN_CHARS,
+  isCutOpenApi,
   isSameSite,
   normalisedText,
   okDocument,
@@ -54,16 +55,18 @@ export const DEFAULT_USER_AGENT =
  * Per-response byte caps by document kind.
  *
  * A well-known JSON document has no business being megabytes, so capping by
- * kind bounds a scan far more tightly than one global limit would. All three
+ * kind bounds a scan far more tightly than one global limit would. All caps
  * derive from `maxResponseBytes`, so lowering that option genuinely lowers
  * every cap rather than being quietly overridden here.
  */
-type DocumentKind = 'html' | 'text' | 'json';
+type DocumentKind = 'html' | 'text' | 'json' | 'openapi';
 
 const KIND_CEILINGS: Readonly<Record<DocumentKind, number>> = {
   html: Number.POSITIVE_INFINITY,
   text: 1024 * 1024,
   json: 512 * 1024,
+  // The OpenAPI document of a public API can be megabytes.
+  openapi: Number.POSITIVE_INFINITY,
 };
 
 function capsFor(options: ResolvedReadinessOptions): Readonly<Record<DocumentKind, number>> {
@@ -72,6 +75,7 @@ function capsFor(options: ResolvedReadinessOptions): Readonly<Record<DocumentKin
     html: pageCap,
     text: Math.min(pageCap, KIND_CEILINGS.text),
     json: Math.min(pageCap, KIND_CEILINGS.json),
+    openapi: pageCap,
   };
 }
 
@@ -80,10 +84,11 @@ const RESOURCE_KINDS: Readonly<Record<ResourceKey, DocumentKind>> = {
   llms: 'text',
   llmsFull: 'text',
   agentsMd: 'text',
-  openapi: 'json',
-  openapiWellKnown: 'json',
-  swagger: 'json',
-  apiDocs: 'json',
+  openapi: 'openapi',
+  openapiWellKnown: 'openapi',
+  openapiYaml: 'openapi',
+  swagger: 'openapi',
+  apiDocs: 'openapi',
   mcpJson: 'json',
   mcpCard: 'json',
   a2aCard: 'json',
@@ -341,7 +346,7 @@ export async function buildOriginContext(
   const [resources, linkedApiDescriptions, { fixedPages, trustPagesVerified }, uaProbes, sampled] =
     await Promise.all([
       fetchWellKnownResources(http, finalOrigin, caps),
-      fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.json),
+      fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.openapi),
       fetchFixedPages(http, { origin, finalOrigin, finalUrl: home.url }, caps, {
         getPage,
         homeLinks,
@@ -930,6 +935,12 @@ async function boundedOpenApi(
   warnings: string[],
 ): Promise<OpenApiSummary | null> {
   for (const response of candidates) {
+    if (isCutOpenApi(response)) {
+      warnings.push(
+        `${response.url} was larger than the response cap, so the OpenAPI checks did not read it`,
+      );
+      continue;
+    }
     try {
       const parsed = await http.budget.race(parseOpenApi(response), 'OpenAPI parse', timeoutMs);
       if (parsed !== null) return parsed;

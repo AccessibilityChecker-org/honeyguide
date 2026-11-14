@@ -317,6 +317,7 @@ const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'
 export const OPENAPI_KEYS: readonly ResourceKey[] = [
   'openapi',
   'openapiWellKnown',
+  'openapiYaml',
   'swagger',
   'apiDocs',
 ];
@@ -333,16 +334,52 @@ export function openApiResponses(
   return [...linked, ...OPENAPI_KEYS.map((key) => resources[key])];
 }
 
-/** Does any candidate response look like an OpenAPI or Swagger document? */
-export function publishesOpenApi(context: ScanContext): boolean {
-  return openApiResponses(context.resources, context.linkedApiDescriptions).some((response) =>
-    looksLikeOpenApi(response),
-  );
+/** The responses that can hold the OpenAPI document of the scanned site. */
+export function openApiCandidates(context: ScanContext): HttpResponse[] {
+  return openApiResponses(context.resources, context.linkedApiDescriptions);
 }
 
-/** True when a body looks like an OpenAPI or Swagger document at all. */
-function looksLikeOpenApi(response: HttpResponse): boolean {
-  return response.ok && /"openapi"|"swagger"/.test(response.body.slice(0, 2000));
+export function startsAsJsonObject(body: string): boolean {
+  return /^\s*\{/.test(body);
+}
+
+function startsAsMarkup(body: string): boolean {
+  return /^\s*</.test(body);
+}
+
+/** The version key of a YAML document: a key of the top mapping, which starts a line. */
+const YAML_VERSION_KEY = /^["']?(?:openapi|swagger)["']?[ \t]*:/m;
+
+/**
+ * True when a body looks like an OpenAPI or Swagger document at all.
+ *
+ * A document with sorted keys has megabytes of `components` before the version
+ * key. An HTML page that answers every path can name the key.
+ */
+export function looksLikeOpenApi(response: HttpResponse): boolean {
+  if (!response.ok) return false;
+  const { body } = response;
+  if (startsAsJsonObject(body)) return /"(?:openapi|swagger)"/.test(body);
+  return !startsAsMarkup(body) && YAML_VERSION_KEY.test(body);
+}
+
+/**
+ * True when the byte cap cut the body at an OpenAPI path, and the body is not
+ * an HTML page.
+ */
+export function isCutOpenApi(response: HttpResponse): boolean {
+  return response.ok && response.truncated && !startsAsMarkup(response.body);
+}
+
+/**
+ * True when the part of a cut body that arrived is the start of an OpenAPI
+ * document: it names the version key, or it is a JSON object that the server
+ * sent as JSON. A document with sorted keys has the version key after the cap.
+ */
+export function isCutOpenApiDocument(response: HttpResponse): boolean {
+  if (!response.ok || !response.truncated) return false;
+  if (looksLikeOpenApi(response)) return true;
+  return startsAsJsonObject(response.body) && /json/i.test(response.headers.text('content-type'));
 }
 
 /**
@@ -366,6 +403,104 @@ const OFFLINE_PARSE = {
   dereference: { circular: 'ignore' },
 } as const;
 
+/** A 3.x version after 3.1, for which the library has no schema. */
+const LATER_MINOR_VERSION = /^3\.(?:[2-9]|\d{2,})\.\d+$/;
+const RESOLVABLE_VERSION = '3.1.2';
+
+/** Selects the YAML parser of the library by its extension. No code reads the URL. */
+const YAML_DOCUMENT_URL = 'https://document.invalid/openapi.yaml';
+
+/**
+ * Parse a YAML document with the parser that swagger-parser has.
+ *
+ * The library takes a URL, not text, so a resolver gives it the body. The
+ * parser stops at a depth of 100. A validator walks an aliased value once per
+ * alias, so a document with more values than characters is refused: only
+ * aliases, or a cycle of them, can make one.
+ */
+async function parseYamlObject(body: string): Promise<Readonly<Record<string, unknown>> | null> {
+  const parser = new SwaggerParser();
+  try {
+    await parser.parse(YAML_DOCUMENT_URL, {
+      resolve: { ...OFFLINE_PARSE.resolve, body: { order: 1, canRead: true, read: () => body } },
+    });
+  } catch {
+    // `parse` also rejects a version that it does not know and a document
+    // with no `paths`. `api` has the document then, and `validateDocument`
+    // names the problem. After a YAML error, `api` is null.
+  }
+  const document = asRecord(parser.api);
+  if (document === undefined || hasMoreValuesThan(document, body.length)) return null;
+  return document;
+}
+
+function hasMoreValuesThan(root: object, limit: number): boolean {
+  let count = 0;
+  const pending: object[] = [root];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const value of Object.values(node) as unknown[]) {
+      count += 1;
+      if (count > limit) return true;
+      if (typeof value === 'object' && value !== null) pending.push(value);
+    }
+  }
+  return false;
+}
+
+interface ValidatedDocument {
+  /** The document with its references resolved, where the library resolved them. */
+  readonly result: unknown;
+  readonly validationProblem: string | null;
+  readonly unvalidatedVersion: string | null;
+}
+
+/**
+ * OpenAPI 3.1 and later permit `components` with no `paths`. The library
+ * accepts a document with no `paths` only when it has `webhooks`.
+ */
+function needsWebhooks(spec: Readonly<Record<string, unknown>>): boolean {
+  return (
+    spec['paths'] === undefined &&
+    spec['webhooks'] === undefined &&
+    asRecord(spec['components']) !== undefined
+  );
+}
+
+async function validateDocument(
+  spec: Readonly<Record<string, unknown>>,
+): Promise<ValidatedDocument> {
+  const version = asString(spec['openapi']) ?? '';
+  const source = needsWebhooks(spec) ? { ...spec, webhooks: {} } : spec;
+  // The library types its result as an OpenAPI document; the checks read it
+  // as the untrusted record it still is, so the value is re-checked, not cast.
+  try {
+    const result: unknown = await SwaggerParser.validate(
+      structuredClone(source) as never,
+      OFFLINE_PARSE,
+    );
+    return { result, validationProblem: null, unvalidatedVersion: null };
+  } catch (error) {
+    // The library refuses to resolve the references of a later 3.x version.
+    // A `$ref` resolves the same way in each 3.x version.
+    const later = LATER_MINOR_VERSION.test(version);
+    const resolvable = later ? { ...source, openapi: RESOLVABLE_VERSION } : source;
+    let result: unknown;
+    try {
+      result = await SwaggerParser.dereference(structuredClone(resolvable) as never, OFFLINE_PARSE);
+    } catch {
+      // A reference that points nowhere stops dereferencing, but the document
+      // is still a published spec: summarise what was written, with every
+      // `$ref` left bare and therefore uncredited.
+      result = spec;
+    }
+    return {
+      result,
+      validationProblem: later ? null : describeValidationError(error),
+      unvalidatedVersion: later ? version : null,
+    };
+  }
+}
+
 /**
  * Parse an OpenAPI document into the quality stats the checks report on.
  *
@@ -383,26 +518,12 @@ export async function parseOpenApi(
   response: HttpResponse | undefined,
 ): Promise<OpenApiSummary | null> {
   if (response === undefined || !looksLikeOpenApi(response)) return null;
-  const spec = parseJsonObject(response.body);
+  const spec = startsAsJsonObject(response.body)
+    ? parseJsonObject(response.body)
+    : await parseYamlObject(response.body);
   if (spec === null) return null;
 
-  // The library types its result as an OpenAPI document; the checks read it
-  // as the untrusted record it still is, so the value is re-checked, not cast.
-  let result: unknown;
-  let validationProblem: string | null = null;
-  try {
-    result = await SwaggerParser.validate(structuredClone(spec) as never, OFFLINE_PARSE);
-  } catch (error) {
-    validationProblem = describeValidationError(error);
-    try {
-      result = await SwaggerParser.dereference(structuredClone(spec) as never, OFFLINE_PARSE);
-    } catch {
-      // A reference that points nowhere stops dereferencing, but the document
-      // is still a published spec: summarise what was written, with every
-      // `$ref` left bare and therefore uncredited.
-      result = spec;
-    }
-  }
+  const { result, validationProblem, unvalidatedVersion } = await validateDocument(spec);
   const document = asRecord(result);
   if (document === undefined) return null;
 
@@ -436,6 +557,7 @@ export async function parseOpenApi(
     typedErrorPercent: percent(withTypedErrors),
     scopes: collectOAuthScopes(document),
     validationProblem,
+    unvalidatedVersion,
   };
 }
 
@@ -720,7 +842,8 @@ function mentionsApiSurface(body: string): boolean {
 export function hasApiSurface(context: ScanContext): boolean {
   if (context.openapi !== null) return true;
   const { resources } = context;
-  if (publishesOpenApi(context)) return true;
+  if (openApiCandidates(context).some(looksLikeOpenApi)) return true;
+  if (openApiCandidates(context).some(isCutOpenApiDocument)) return true;
   // `{}` at a well-known path is a catch-all answering JSON, not an API. Each
   // document has to carry at least one of the fields its specification names.
   if (

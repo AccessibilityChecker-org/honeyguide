@@ -14,12 +14,16 @@
 
 import { parseJsonObject } from '../../validate.js';
 import { probeOrigin } from '../mcp-probe.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
+import type { CheckDefinition, CheckResult, OpenApiSummary, ScanContext } from '../types.js';
 import {
   describeStatus,
   hasApiSurface,
+  isCutOpenApi,
+  isCutOpenApiDocument,
   isUsefulJsonDocument,
-  publishesOpenApi,
+  looksLikeOpenApi,
+  openApiCandidates,
+  startsAsJsonObject,
   scopesFromDiscovery,
   storefrontMcp,
 } from '../support.js';
@@ -32,17 +36,46 @@ const TYPED_ERROR_TARGET = 50;
 /** The error probe only needs enough body to tell JSON from HTML. */
 const PROBE_CAP = 256 * 1024;
 
+/** The result of an OpenAPI check that cannot grade a document that the byte cap cut. */
+function tooLargeToCheck(context: ScanContext): CheckResult | null {
+  const cut = openApiCandidates(context).find(isCutOpenApi);
+  if (cut === undefined) return null;
+  return {
+    status: 'na',
+    evidence: `not measured: the OpenAPI document is too large to check (more than ${cut.byteLength} bytes; raise maxResponseBytes)`,
+    unmeasured: true,
+  };
+}
+
+/** Says that no schema check ran, so that a reader does not take silence for "valid". */
+function unvalidatedNote(spec: OpenApiSummary, separator: string): string {
+  if (spec.unvalidatedVersion === null) return '';
+  return `${separator}OpenAPI ${spec.unvalidatedVersion} is not validated`;
+}
+
 function openapiSpec(context: ScanContext): CheckResult {
   if (context.openapi !== null) {
     const validity =
       context.openapi.validationProblem === null ? '' : ', not valid against the OpenAPI schema';
+    const unvalidated = unvalidatedNote(context.openapi, ', ');
     return {
       status: 'pass',
-      evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity})`,
+      evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity}${unvalidated})`,
     };
   }
-  if (publishesOpenApi(context)) {
-    return { status: 'partial', evidence: 'OpenAPI spec found but not parseable JSON' };
+  const cut = openApiCandidates(context).find(isCutOpenApiDocument);
+  if (cut !== undefined) {
+    return {
+      status: 'pass',
+      evidence: `OpenAPI spec published (the scanner read the first ${cut.byteLength} bytes only; raise maxResponseBytes)`,
+    };
+  }
+  const tooLarge = tooLargeToCheck(context);
+  if (tooLarge !== null) return tooLarge;
+  const found = openApiCandidates(context).find(looksLikeOpenApi);
+  if (found !== undefined) {
+    const syntax = startsAsJsonObject(found.body) ? 'JSON' : 'YAML';
+    return { status: 'partial', evidence: `OpenAPI spec found but not parseable ${syntax}` };
   }
   if (!hasApiSurface(context)) {
     return { status: 'na', evidence: 'no API surface detected: check not applicable' };
@@ -56,12 +89,18 @@ function openapiSpec(context: ScanContext): CheckResult {
 function openapiQuality(context: ScanContext): CheckResult {
   const spec = context.openapi;
   if (spec === null) {
-    return { status: 'na', evidence: 'no parseable OpenAPI spec: check not applicable' };
+    return (
+      tooLargeToCheck(context) ?? {
+        status: 'na',
+        evidence: 'no parseable OpenAPI spec: check not applicable',
+      }
+    );
   }
   if (spec.operationCount === 0) {
     return { status: 'fail', evidence: 'spec has no operations' };
   }
 
+  const unvalidated = unvalidatedNote(spec, '; ');
   const problems: string[] = [];
   if (spec.validationProblem !== null) {
     // A generated client or an agent's tool loader will refuse it outright.
@@ -88,12 +127,12 @@ function openapiQuality(context: ScanContext): CheckResult {
   if (problems.length === 0) {
     return {
       status: 'pass',
-      evidence: `${spec.operationCount} operations: ${spec.operationIdPercent}% operationId (unique), ${spec.describedPercent}% described, ${spec.typedErrorPercent}% with schema-typed errors`,
+      evidence: `${spec.operationCount} operations: ${spec.operationIdPercent}% operationId (unique), ${spec.describedPercent}% described, ${spec.typedErrorPercent}% with schema-typed errors${unvalidated}`,
     };
   }
   return {
     status: problems.length === 1 ? 'partial' : 'fail',
-    evidence: problems.join('; '),
+    evidence: problems.join('; ') + unvalidated,
   };
 }
 

@@ -44,6 +44,12 @@ carries its own format version, and any calibration change is listed here.
   prints it under the site when it is not the URL that the user gave. A redirect to
   another path or domain can depend on the location of the scanner, so the report then
   carries a warning that says so. Compare `finalUrl` when two scans of one site differ.
+- YAML OpenAPI documents. The scan also fetches `/openapi.yaml`, and it reads a YAML
+  document at each OpenAPI path. `openapi-spec` and `openapi-quality` grade it as they
+  grade a JSON document. This is one more request per scan. A document in which aliases
+  multiply the values, or that is deeper than 100 levels, reads as "found but not
+  parseable YAML". A YAML document that the byte cap cuts passes `openapi-spec` when the
+  part that the scan read has the version key. The package has no new dependency.
 
 ### Changed
 
@@ -212,6 +218,20 @@ carries its own format version, and any calibration change is listed here.
 - `--dom` stops at 512 levels of nesting, where an HTML parser in a browser stops. The
   cost of the DOM scan is quadratic in nesting depth. A 60 KB page of nested elements
   with click handlers ended the DOM scan with a stack overflow.
+- The scan reads an OpenAPI document up to `maxResponseBytes` (2 MB by default). It read
+  512 KB. The scan finds the `openapi` key anywhere in the document.
+- When an OpenAPI document is larger than the cap, `openapi-spec` passes and its
+  evidence says that the scanner read the first part only. `openapi-quality` is
+  unmeasured with the evidence "too large to check". The two checks were "not parseable
+  JSON" or not applicable.
+- A cut body counts as an OpenAPI document when it starts as a JSON object, and it has
+  the `openapi` key or a JSON content type. For each other cut body, the two checks are
+  unmeasured.
+- An HTML page at an OpenAPI path is not a document.
+- An OpenAPI 3.2 document no longer reads as "not valid OpenAPI". The validator has no
+  schema for 3.2, so the evidence of `openapi-spec` and `openapi-quality` says
+  "OpenAPI 3.2.0 is not validated". The other measurements count.
+- An OpenAPI 3.1 document with `components` and no `paths` is valid.
 
 ## 1.0.0
 

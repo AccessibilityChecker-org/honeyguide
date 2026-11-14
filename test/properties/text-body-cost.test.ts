@@ -90,6 +90,7 @@ function contextFor(body: string): ScanContext {
       'openapiWellKnown',
       'swagger',
       'apiDocs',
+      'openapiYaml',
       'apiCatalog',
       'oauthProtectedResource',
       'oauthAuthorizationServer',
