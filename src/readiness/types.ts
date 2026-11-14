@@ -379,6 +379,11 @@ export interface ScanContext {
   readonly pageAccess: PageAccess;
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
+  /**
+   * The answer of the typed host to the missing path, when a trust page came
+   * from that host after a redirect to another site. Otherwise `notFound`.
+   */
+  readonly typedNotFound: HttpResponse;
   readonly markdown: HttpResponse;
   readonly sitemap: SitemapReport;
   readonly about: HttpResponse;

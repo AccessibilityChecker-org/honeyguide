@@ -62,14 +62,14 @@ Pass a number instead of a tier name for a score threshold.
 Each outcome has its own exit code, so a CI job can tell a low score from a site that the
 scanner could not read:
 
-| Code | Meaning                                                                           |
-| ---- | --------------------------------------------------------------------------------- |
-| 0    | The scan finished and the `--fail-on` gate passed.                                |
-| 1    | The `--fail-on` gate failed. Reserved also for a planned `--baseline` comparison. |
-| 2    | A wrong argument, or a target that Honeyguide does not scan (a private address).  |
-| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.   |
-| 21   | The site blocked the scanner: HTTP 401 or 403, or a bot challenge. No score.      |
-| 22   | The scan did not finish: the deadline, a budget, or an internal error.            |
+| Code | Meaning                                                                                                               |
+| ---- | --------------------------------------------------------------------------------------------------------------------- |
+| 0    | The scan finished and the `--fail-on` gate passed.                                                                    |
+| 1    | The `--fail-on` gate failed. Reserved also for a planned `--baseline` comparison.                                     |
+| 2    | A wrong argument, or a target that Honeyguide does not scan (a private address).                                      |
+| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.                                       |
+| 21   | The site blocked the scanner: HTTP 401 or 403, a bot challenge, or a consent or login page on another site. No score. |
+| 22   | The scan did not finish: the deadline, a budget, or an internal error.                                                |
 
 Codes 20 to 22 print the reason and the error code on stderr, and print no report.
 
@@ -115,7 +115,7 @@ in flight and retried once on a transient network error: the homepage (plus one
 content-negotiation variant and three fetches with real AI agent user-agent strings,
 each reading only enough to recognise a challenge page; disable those with
 `--no-ua-probes`), robots.txt, the sitemap (the first 3 that robots.txt declares, else
-/sitemap.xml, up to 3 child sitemaps of an index, and 3 of the listed URLs on the site),
+/sitemap.xml, up to 3 files below an index on 2 levels, and 3 of the listed URLs on the site),
 one deliberately nonexistent path (soft-404 probe), up to 4 interior pages, the about,
 contact and privacy pages (the page the homepage links to first, then /about, /contact
 and /privacy, then their `-us` / `-policy` variants, then /about, /contact or /privacy
@@ -134,6 +134,13 @@ gave. Under `--probe`, the MCP session follows a redirect to `www.` or to HTTPS 
 goes to another site only when you name that host. The report names the landing place
 as `finalUrl`, and the CLI prints it under the site. A redirect can depend on the
 location of the scanner: when two scans of one site differ, compare `finalUrl` first.
+
+Two results differ after a redirect to another site. A consent or login page gives no
+report: when the final URL carries a URL of your site as the place to return to, the
+scan stops with `TARGET_BLOCKED` and sends no more requests. When the final host has no
+`/about`, `/contact` or `/privacy` page with content, the scan asks the host in
+your URL for it (at most 7 more requests). A page counts when it stays on your host and
+is not the page that your host gives for a missing path.
 
 **Scanning many pages of one site?** Almost all of that is about the _origin_, not the
 page. Fetch it once and reuse it:

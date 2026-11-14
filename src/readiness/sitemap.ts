@@ -2,7 +2,7 @@
  * Fetch and read a site's XML sitemap.
  *
  * The sitemaps robots.txt declares come first, then `/sitemap.xml`. A sitemap
- * index is followed one level down. A sample of the listed pages is then
+ * index is followed two levels down. A sample of the listed pages is then
  * requested, because a sitemap that lists dead URLs tells an agent nothing.
  *
  * Every request goes through the scan's HTTP client, so the URL policy and the
@@ -17,7 +17,7 @@ import type { SitemapReport, SitemapSample } from './types.js';
 
 /** Declared sitemaps tried before `/sitemap.xml`. A site can declare hundreds. */
 const MAX_DECLARED_SITEMAPS = 3;
-/** Child sitemaps read from one index. Each one can be megabytes. */
+/** Files read below one index, on both levels together. Each one can be megabytes. */
 const MAX_CHILD_SITEMAPS = 3;
 /** Listed pages requested to verify that the sitemap points at live URLs. */
 const SAMPLED_URLS = 3;
@@ -72,13 +72,13 @@ export async function fetchSitemap(
   const tried = declared.slice(0, MAX_DECLARED_SITEMAPS);
   // Together, because a declared sitemap that hangs must not hold up the next one.
   const attempts = await Promise.all(tried.map(attempt));
-  const declaredSitemap = firstSitemap(attempts, findings);
+  const declaredSitemap = firstSitemap(attempts, target, findings);
   const sourceDeclared = declaredSitemap !== null;
   const fallback = `${target.finalOrigin}/sitemap.xml`;
   // A declared `/sitemap.xml` that failed does not need a second request.
   const chosen =
     declaredSitemap ??
-    (tried.includes(fallback) ? null : firstSitemap([await attempt(fallback)], findings));
+    (tried.includes(fallback) ? null : firstSitemap([await attempt(fallback)], target, findings));
   if (chosen?.parsed == null) {
     return {
       declared,
@@ -92,9 +92,10 @@ export async function fetchSitemap(
   }
 
   const isIndex = chosen.parsed.kind === 'index';
+  const { locs } = chosen.parsed;
   const urls = isIndex
-    ? await readChildren(onSite(chosen.parsed.locs, target, MAX_CHILD_SITEMAPS), attempt, findings)
-    : chosen.parsed.locs;
+    ? await readChildren({ url: chosen.url, locs }, { target, attempt, findings })
+    : locs;
   const samples = await samplePages(http, onSite(urls, target, SAMPLED_URLS), findings);
   return { declared, source: chosen.url, sourceDeclared, isIndex, urls, samples, ...findings };
 }
@@ -102,10 +103,23 @@ export async function fetchSitemap(
 const isSitemap = (parsed: ParsedSitemap | null): boolean =>
   parsed?.kind === 'urlset' || parsed?.kind === 'index';
 
-/** The first readable sitemap in order. Each attempt before it says why it failed. */
-function firstSitemap(attempts: readonly Attempt[], findings: Findings): Attempt | null {
+/**
+ * The first sitemap that lists a URL of the site, else the first readable one.
+ * Each attempt before it says why it failed.
+ *
+ * A site can declare a sitemap of another host first, and the order of the
+ * `Sitemap:` lines must not decide the grade.
+ */
+function firstSitemap(
+  attempts: readonly Attempt[],
+  target: SitemapTarget,
+  findings: Findings,
+): Attempt | null {
+  const readable = attempts.filter(({ parsed }) => isSitemap(parsed));
+  const chosen =
+    readable.find(({ parsed }) => onSite(parsed?.locs ?? [], target, 1).length > 0) ?? readable[0];
   for (const result of attempts) {
-    if (isSitemap(result.parsed)) return result;
+    if (result === chosen) return result;
     record(result, findings);
   }
   // A declared sitemap that was never requested could have been the one.
@@ -146,25 +160,77 @@ const KIND_PROBLEMS: Readonly<Record<Exclude<SitemapKind, 'urlset' | 'index'>, s
   'not-xml': 'not an XML sitemap (no <urlset> or <sitemapindex> root)',
 };
 
-/** Read child sitemaps one at a time, and stop once there are URLs to sample. */
+const TOO_DEEP = 'a sitemap index 2 levels below the first, which the scanner does not read';
+
+interface Child {
+  readonly url: string;
+  /** True for a file that a child index lists. */
+  readonly nested: boolean;
+}
+
+/** The files of an index that are on the site and not yet seen. Each one is then seen. */
+function unseenChildren(
+  locs: readonly string[],
+  target: SitemapTarget,
+  seen: Set<string>,
+  nested: boolean,
+): Child[] {
+  // The limit leaves room for the URLs that the filter removes.
+  const fresh = onSite(locs, target, MAX_CHILD_SITEMAPS + seen.size).filter(
+    (url) => !seen.has(url),
+  );
+  for (const url of fresh) seen.add(url);
+  return fresh.map((url) => ({ url, nested }));
+}
+
+interface IndexWalk {
+  readonly target: SitemapTarget;
+  readonly attempt: (url: string) => Promise<Attempt>;
+  readonly findings: Findings;
+  /** Each URL is requested once, so an index that lists itself costs nothing more. */
+  readonly seen: Set<string>;
+}
+
+/** Read one file below an index: its page URLs, or the files of a child index to read next. */
+async function readChild(
+  child: Child,
+  { target, attempt, findings, seen }: IndexWalk,
+): Promise<{ urls: readonly string[]; next: Child[]; refused: boolean }> {
+  const result = await attempt(child.url);
+  record(result, findings);
+  const { parsed } = result;
+  const file = { urls: [], next: [], refused: carriesNoEvidence(result.response.failure) };
+  if (parsed?.kind === 'urlset') return { ...file, urls: parsed.locs };
+  if (parsed?.kind !== 'index') return file;
+  if (!child.nested) return { ...file, next: unseenChildren(parsed.locs, target, seen, true) };
+  findings.problems.push(`${child.url}: ${TOO_DEEP}`);
+  return file;
+}
+
+/**
+ * Read the files below an index one at a time, and stop once there are URLs to sample.
+ *
+ * The protocol defines an index as a list of sitemap files, but large sites
+ * list an index in an index. The files of such a child come next, one level only.
+ */
 async function readChildren(
-  children: readonly string[],
-  attempt: (url: string) => Promise<Attempt>,
-  findings: Findings,
+  index: { readonly url: string; readonly locs: readonly string[] },
+  walk: Omit<IndexWalk, 'seen'>,
 ): Promise<string[]> {
   const urls: string[] = [];
+  const seen = new Set([index.url]);
+  const pending = unseenChildren(index.locs, walk.target, seen, false);
   let refused = false;
-  for (const child of children) {
-    const result = await attempt(child);
-    record(result, findings);
-    const { response, parsed } = result;
-    refused ||= carriesNoEvidence(response.failure);
-    // One level only: an index inside an index is not followed.
-    if (parsed?.kind === 'urlset') urls.push(...parsed.locs);
-    if (urls.length >= SAMPLED_URLS) break;
+  for (let read = 0; read < MAX_CHILD_SITEMAPS && urls.length < SAMPLED_URLS; read += 1) {
+    const child = pending.shift();
+    if (child === undefined) break;
+    const file = await readChild(child, { ...walk, seen });
+    urls.push(...file.urls);
+    pending.unshift(...file.next);
+    refused ||= file.refused;
   }
   // An index with no URLs says nothing when a child it needed was not requested.
-  if (urls.length === 0 && refused) findings.incomplete = true;
+  if (urls.length === 0 && refused) walk.findings.incomplete = true;
   return urls;
 }
 

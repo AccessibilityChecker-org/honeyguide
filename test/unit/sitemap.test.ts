@@ -1,6 +1,6 @@
 /**
  * The `sitemap` check reads the sitemap: the URLs robots.txt declares first,
- * then `/sitemap.xml`, one level of a sitemap index, and a sample of the
+ * then `/sitemap.xml`, two levels of a sitemap index, and a sample of the
  * listed pages.
  */
 
@@ -24,6 +24,10 @@ const PAGE = (title: string): { headers: Record<string, string>; chunks: string[
 });
 
 const XML = { 'content-type': 'application/xml' };
+const xml = (body: string): { headers: Record<string, string>; chunks: string[] } => ({
+  headers: XML,
+  chunks: [body],
+});
 
 const urlset = (urls: readonly string[]): string =>
   '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -562,5 +566,129 @@ describe('sitemap: child sitemaps of an index', () => {
     });
     assert.ok(!requested.some((url) => url.startsWith('https://other.example')));
     assert.ok(requested.includes(`${SITE}/pages.xml`));
+  });
+});
+
+/**
+ * The protocol defines an index as a list of sitemap files. Large sites put an
+ * index in an index, so the scan reads one level more.
+ */
+describe('sitemap: an index inside an index', () => {
+  const PAGES = { '/one': PAGE('One'), '/two': PAGE('Two'), '/three': PAGE('Three') };
+  const THREE = urlset([`${SITE}/one`, `${SITE}/two`, `${SITE}/three`]);
+
+  it('passes when the files one level lower list the URLs', async () => {
+    const { check, requested } = await scan({
+      '/robots.txt': robots(`${SITE}/index.xml`),
+      '/index.xml': xml(sitemapIndex([`${SITE}/albums.xml`, `${SITE}/artists.xml`])),
+      '/albums.xml': xml(sitemapIndex([`${SITE}/albums-1.xml`, `${SITE}/albums-2.xml`])),
+      '/artists.xml': xml(sitemapIndex([`${SITE}/artists-1.xml`])),
+      '/albums-1.xml': xml(THREE),
+      '/albums-2.xml': xml(THREE),
+      '/artists-1.xml': xml(THREE),
+      ...PAGES,
+    });
+    assert.equal(check.status, 'pass', check.evidence);
+    assert.deepEqual(
+      requested.filter((url) => /(albums|artists)/.test(url)),
+      [`${SITE}/albums.xml`, `${SITE}/albums-1.xml`],
+    );
+  });
+
+  it('reads at most 3 files below the first index, on both levels together', async () => {
+    const names = ['a', 'b', 'c', 'd'];
+    const { check, requested } = await scan({
+      '/robots.txt': robots(`${SITE}/index.xml`),
+      '/index.xml': xml(sitemapIndex([`${SITE}/nested.xml`, `${SITE}/flat.xml`])),
+      '/nested.xml': xml(sitemapIndex(names.map((name) => `${SITE}/empty-${name}.xml`))),
+      '/flat.xml': xml(THREE),
+      ...Object.fromEntries(names.map((name) => [`/empty-${name}.xml`, xml(urlset([]))])),
+      ...PAGES,
+    });
+    assert.deepEqual(
+      requested.filter((url) => /(nested|flat|empty)/.test(url)),
+      [`${SITE}/nested.xml`, `${SITE}/empty-a.xml`, `${SITE}/empty-b.xml`],
+    );
+    assert.equal(check.status, 'partial', check.evidence);
+    assert.match(check.evidence, /index\.xml \(a sitemap index\) lists no URLs$/);
+  });
+
+  it('requests each file once when the indexes list themselves and each other', async () => {
+    const all = ['index', 'loop', 'twice', 'last'].map((name) => `${SITE}/${name}.xml`);
+    const { check, requested } = await scan({
+      '/robots.txt': robots(`${SITE}/index.xml`),
+      '/index.xml': xml(sitemapIndex(all)),
+      '/loop.xml': xml(sitemapIndex([...all].reverse())),
+      '/twice.xml': xml(urlset([])),
+      '/last.xml': xml(THREE),
+      ...PAGES,
+    });
+    assert.deepEqual(
+      requested.filter((url) => url.endsWith('.xml')),
+      all,
+    );
+    // The index lists itself first, and that entry does not use one of the 3 places.
+    assert.equal(check.status, 'pass', check.evidence);
+  });
+
+  it('stops at the second level of a chain of indexes and says so', async () => {
+    const { check, requested } = await scan({
+      '/robots.txt': robots(`${SITE}/index.xml`),
+      '/index.xml': xml(sitemapIndex([`${SITE}/level-1.xml`])),
+      '/level-1.xml': xml(sitemapIndex([`${SITE}/level-2.xml`])),
+      '/level-2.xml': xml(sitemapIndex([`${SITE}/level-3.xml`])),
+      '/level-3.xml': xml(THREE),
+      ...PAGES,
+    });
+    assert.ok(requested.includes(`${SITE}/level-2.xml`));
+    assert.ok(!requested.includes(`${SITE}/level-3.xml`));
+    assert.equal(check.status, 'partial', check.evidence);
+    assert.match(
+      check.evidence,
+      /lists no URLs: \S+\/level-2\.xml: a sitemap index 2 levels below the first, which the scanner does not read$/,
+    );
+  });
+});
+
+/** The first declared sitemap can list URLs of another host only. */
+describe('sitemap: a declared sitemap without a URL of the site', () => {
+  const declared = ['old', 'older', 'good', 'more'].map((name) => `${SITE}/${name}.xml`);
+  const away = xml(urlset(['https://www.other.example/a', 'https://www.other.example/b']));
+
+  it('grades the first of the 3 that lists a URL of the site', async () => {
+    const { check, requested } = await scan({
+      '/robots.txt': robots(...declared),
+      '/old.xml': away,
+      '/older.xml': away,
+      '/good.xml': xml(urlset([`${SITE}/one`])),
+      '/more.xml': xml(urlset([`${SITE}/two`])),
+      '/one': PAGE('One'),
+    });
+    assert.equal(check.status, 'pass', check.evidence);
+    assert.match(check.evidence, /good\.xml, 1 of 1 sampled URLs answer$/);
+    assert.ok(!requested.includes(`${SITE}/more.xml`));
+  });
+
+  it('takes an index with a child on the site before a later sitemap', async () => {
+    const { check } = await scan({
+      '/robots.txt': robots(...declared),
+      '/old.xml': away,
+      '/older.xml': xml(sitemapIndex([`${SITE}/child.xml`])),
+      '/child.xml': xml(urlset([`${SITE}/one`])),
+      '/good.xml': xml(urlset([`${SITE}/two`])),
+      '/one': PAGE('One'),
+    });
+    assert.match(check.evidence, /older\.xml \(a sitemap index\), 1 of 1 sampled URLs answer$/);
+  });
+
+  it('grades the first sitemap when none of the 3 lists a URL of the site', async () => {
+    const { check } = await scan({
+      '/robots.txt': robots(...declared),
+      '/old.xml': away,
+      '/older.xml': away,
+      '/good.xml': away,
+    });
+    assert.equal(check.status, 'partial', check.evidence);
+    assert.match(check.evidence, /old\.xml lists no URLs on this site$/);
   });
 });

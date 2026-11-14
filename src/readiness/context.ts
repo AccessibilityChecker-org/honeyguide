@@ -290,14 +290,16 @@ function freshProbes(): OriginProbes {
 const UA_PROBE_BYTES = 64 * 1024;
 
 /**
- * An origin whose homepage gave nothing to build on: no answer, or a block.
- * The scan fetched nothing else.
+ * An origin whose homepage gave nothing to build on: no answer, a block, or a
+ * consent or login page on another site. The scan fetched nothing else.
  */
 export interface UnreachedOrigin {
   readonly reached: false;
   readonly home: HttpResponse;
   /** The block that the homepage answered with, or null when it did not answer. */
   readonly homeAccess: PageAccess | null;
+  /** The host of the consent or login page where the homepage landed. */
+  readonly gate?: string;
 }
 
 /** Fetch the origin-level half of a scan. Never throws; an unreachable homepage gives an `UnreachedOrigin`. */
@@ -314,6 +316,9 @@ export async function buildOriginContext(
   // limited. Everything below is a fan-out of some forty requests whose results
   // a caller will never see, because the scan is about to be rejected.
   if (home.failure !== null) return { reached: false, home, homeAccess: null };
+
+  const gate = gateHost(home);
+  if (gate !== null) return { reached: false, home, homeAccess: null, gate };
 
   const rateLimitedBefore = http.rateLimited;
   const finalOrigin = originOf(home.url) ?? origin;
@@ -472,6 +477,7 @@ export function buildPageContext(
     pageAccess,
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,
+    typedNotFound: fixedPages.typedNotFound,
     markdown: fixedPages.markdown,
     sitemap,
     about: fixedPages.about,
@@ -585,6 +591,7 @@ function recordLinkedReads(
 export interface FixedPages {
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
+  readonly typedNotFound: HttpResponse;
   readonly markdown: HttpResponse;
   readonly sitemap: SitemapReport;
   readonly about: HttpResponse;
@@ -677,10 +684,18 @@ async function fetchFixedPages(
   { getPage, homeLinks }: { readonly getPage: PageGetter; readonly homeLinks: HomeLinks },
 ): Promise<{ readonly fixedPages: FixedPages; readonly trustPagesVerified: TrustVerdicts }> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
-  const trustPage = (kind: TrustPageKind): Promise<TrustLookup> =>
-    firstRealPage(getPage, trustPageUrls(kind, origin, homeLinks), homeLinks.homeText);
   // A crawler that follows the homepage redirect reads the files on that host,
-  // so every request here goes to `finalOrigin`.
+  // so every request here goes to `finalOrigin`. The exception is a trust page
+  // that only the typed host has after a redirect to another site.
+  const movedSite = !isSameSite(origin, finalOrigin);
+  const trustPage = async (kind: TrustPageKind): Promise<TrustLookup> => {
+    const { homeText } = homeLinks;
+    const landed = await firstRealPage(getPage, trustPageUrls(kind, origin, homeLinks), homeText);
+    if (landed.real || !movedSite) return landed;
+    const kept = await firstRealPage(getPage, typedHostUrls(kind, origin), homeText);
+    // A redirect away from the typed host is not a page of the typed host.
+    return kept.real && isSameSite(origin, kept.response.url) ? kept : landed;
+  };
   const robotsRequest = http.get(`${finalOrigin}/robots.txt`, { maxBytes: caps.text });
   // The sitemap waits for robots.txt only, because the URLs it declares come first.
   const sitemapRequest = robotsRequest.then(async (robots) =>
@@ -701,14 +716,26 @@ async function fetchFixedPages(
     trustPage('privacy'),
   ]);
 
-  // A page that matches the soft-404 page is the site's fallback for any path.
-  const notFoundText = notFound.ok ? normalisedText(notFound) : null;
+  // The typed host has its own page for a missing path, so a trust page from
+  // that host needs that page as the reference.
+  const fromTypedHost = [about, contact, privacy].some(
+    (lookup) => movedSite && lookup.real && isSameSite(origin, lookup.response.url),
+  );
+  const typedNotFound = fromTypedHost
+    ? await http.get(`${origin}${probePath}`, { maxBytes: caps.html })
+    : notFound;
+
+  // A page that matches a soft-404 page is the fallback of its host for any path.
+  const fallbackTexts = [notFound, typedNotFound]
+    .filter((missing) => missing.ok)
+    .map((missing) => normalisedText(missing));
   const verified = (lookup: TrustLookup): boolean =>
-    lookup.real && normalisedText(lookup.response) !== notFoundText;
+    lookup.real && !fallbackTexts.includes(normalisedText(lookup.response));
   return {
     fixedPages: {
       robots,
       notFound,
+      typedNotFound,
       markdown,
       sitemap,
       about: about.response,
@@ -746,6 +773,12 @@ function trustPageUrls(
     linkedTrustPage(kind, origin, homeLinks, locale) ?? `${homeLinks.finalOrigin}${paths[0]}`;
   const rest = [...rooted, ...localized].filter((url) => url !== first);
   return [first, ...rest];
+}
+
+/** The fixed root paths of one trust page on the host that the user gave. */
+function typedHostUrls(kind: TrustPageKind, origin: string): readonly [string, ...string[]] {
+  const [primary, ...variants] = TRUST_PATTERNS[kind].paths;
+  return [`${origin}${primary}`, ...variants.map((path) => `${origin}${path}`)];
 }
 
 /** The first same-origin homepage link that names this trust page, if any. */
@@ -921,6 +954,25 @@ function internalPath(
   // the site never published: the resulting 404 was then reported as the
   // site's failure to render interior pages.
   return { url: url.origin + path + url.search, path };
+}
+
+/**
+ * The host of a consent or login page on another site, or null.
+ *
+ * Such a page must send the visitor back, so its URL carries a URL of a host
+ * that the redirect passed.
+ */
+function gateHost(home: HttpResponse): string | null {
+  if (isSameSite(home.requestedUrl, home.url)) return null;
+  const passed = [home.requestedUrl, ...home.redirectChain].filter(
+    (url) => !isSameSite(url, home.url),
+  );
+  const landed = new URL(home.url);
+  for (const value of landed.searchParams.values()) {
+    if (!URL.canParse(value) || !new URL(value).protocol.startsWith('http')) continue;
+    if (passed.some((url) => isSameSite(url, value))) return landed.host;
+  }
+  return null;
 }
 
 /** True when the homepage landed on another site or on another path. */

@@ -92,12 +92,13 @@ carries its own format version, and any calibration change is listed here.
   policy refused is `refused`, not `blocked`. The word "blocked" stays free for a site
   that blocks the scanner.
 - The `sitemap` check reads the sitemap. It requests the `Sitemap:` URLs in robots.txt,
-  then `/sitemap.xml` only when none of them is readable. It follows one level of a
-  sitemap index on the same site. It requests 3 of the listed URLs on the same site. An
-  HTML page at `/sitemap.xml` fails the check. A sitemap with dead URLs or no URLs is
-  partial. A scan reads at most 3 declared sitemaps, 3 child sitemaps and 512 KiB per
-  sitemap. The check reports a gzip `.xml.gz` file as found but not read. A default scan
-  makes about 45 requests.
+  then `/sitemap.xml` only when none of them is readable. Of the declared sitemaps, it
+  grades the first that lists a URL of the site. It follows two levels of a sitemap
+  index on the same site, because large sites list an index in an index. It requests 3
+  of the listed URLs on the same site. An HTML page at `/sitemap.xml` fails the check. A
+  sitemap with dead URLs or no URLs is partial. A scan reads at most 3 declared
+  sitemaps, 3 files below an index and 512 KiB per sitemap. The check reports a gzip
+  `.xml.gz` file as found but not read. A default scan makes about 45 requests.
 - The scan reads robots.txt, the sitemap and the soft-404 probe on the host where the
   homepage lands, because a crawler reads the files of that host. A site whose apex
   redirects to `www` is now graded on the `www` files. When that host is not the host in
@@ -109,6 +110,14 @@ carries its own format version, and any calibration change is listed here.
   follows the links of `llms.txt` on that host. A site that redirects costs fewer
   requests, because these requests skip the redirect. The three AI user-agent probes
   still start at the URL that the user gave.
+- A homepage that redirects to a consent or login page on another site gives no report.
+  The scan stops with `TARGET_BLOCKED` and exit code 21 when the final URL carries a
+  URL of the site as the place to return to. Before, the scan graded the files of the
+  consent host and gave a score.
+- After a redirect to another site, `trust-pages` asks the host in the URL for `/about`,
+  `/contact` or `/privacy` when the final host has no such page with content. A page counts
+  when it stays on that host and is not the page that the host gives for a missing path.
+  This costs at most 7 requests.
 - With `--probe`, the MCP probe follows a homepage redirect to `www.` or to HTTPS on the
   same host. After a redirect to another site, the probe stays on the host that the user
   gave and the report says so. Name the other host in `probeEndpointHosts`, or pass

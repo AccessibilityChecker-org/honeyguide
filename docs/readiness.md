@@ -74,16 +74,16 @@ entry point exports each class, so a caller can use `instanceof`:
 import { TargetUnreachableError, UrlRefusedError } from 'honeyguide';
 ```
 
-| Class                         | `code`                    | When                                                           |
-| ----------------------------- | ------------------------- | -------------------------------------------------------------- |
-| `InvalidArgumentError`        | `INVALID_ARGUMENT`        | An argument or an option has the wrong type or range.          |
-| `UrlRefusedError`             | `URL_REFUSED`             | The URL policy refused the target. No connection was made.     |
-| `TargetUnreachableError`      | `TARGET_UNREACHABLE`      | The homepage gave no answer, or too few requests got answers.  |
-| `TargetBlockedError`          | `TARGET_BLOCKED`          | The site answered the scanner with a block or a bot challenge. |
-| `BudgetExceededError`         | `BUDGET_EXCEEDED`         | The request or byte budget left too little to score.           |
-| `DeadlineExceededError`       | `DEADLINE_EXCEEDED`       | A step of the scan passed the deadline.                        |
-| `AbortedError`                | `ABORTED`                 | The caller aborted the scan with `signal`.                     |
-| `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.          |
+| Class                         | `code`                    | When                                                                                         |
+| ----------------------------- | ------------------------- | -------------------------------------------------------------------------------------------- |
+| `InvalidArgumentError`        | `INVALID_ARGUMENT`        | An argument or an option has the wrong type or range.                                        |
+| `UrlRefusedError`             | `URL_REFUSED`             | The URL policy refused the target. No connection was made.                                   |
+| `TargetUnreachableError`      | `TARGET_UNREACHABLE`      | The homepage gave no answer, or too few requests got answers.                                |
+| `TargetBlockedError`          | `TARGET_BLOCKED`          | The site answered with a block, a bot challenge, or a consent or login page on another site. |
+| `BudgetExceededError`         | `BUDGET_EXCEEDED`         | The request or byte budget left too little to score.                                         |
+| `DeadlineExceededError`       | `DEADLINE_EXCEEDED`       | A step of the scan passed the deadline.                                                      |
+| `AbortedError`                | `ABORTED`                 | The caller aborted the scan with `signal`.                                                   |
+| `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.                                        |
 
 `UrlRefusedError` also carries `reason`, a stable slug such as `non-public-address` or
 `dns-failure`. When the homepage request reaches its timeout or the caller aborts it,
@@ -237,7 +237,7 @@ agents" rather than as unassigned.
 | `meta-robots-indexable`   | 3   | No noindex in meta robots / X-Robots-Tag for all crawlers, a search crawler or an assistant agent.                                                     |
 | `agent-ua-reachability`   | 7   | **Behavioral**: fetches the homepage AS ChatGPT-User, Claude-User and Perplexity-User vs. the baseline: catches WAF blocks robots.txt can't reveal.    |
 | `ai-crawler-access`       | 5   | **Declared**: robots.txt lets search crawlers and assistant agents reach `/`; training crawlers are not scored. Specific-group precedence is honoured. |
-| `sitemap`                 | 4   | An XML sitemap that robots.txt declares parses, one index level is read, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.               |
+| `sitemap`                 | 4   | An XML sitemap that robots.txt declares parses, two index levels are read, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.             |
 | `agent-friendly-404`      | 4   | A nonexistent path returns a real 404: soft 404s (200) fail; recovery links noted in evidence.                                                         |
 | `redirect-hygiene`        | 3   | No meta-refresh or near-empty JavaScript-redirect stub pages.                                                                                          |
 | `server-rendered-content` | 13  | Raw HTML carries an H1 and ≥500 chars of visible text (SPA shells fail).                                                                               |

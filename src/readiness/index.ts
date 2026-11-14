@@ -675,6 +675,7 @@ async function originPhase(
 ): Promise<OriginContext> {
   const context = await buildOriginContext(http, origin, resolved);
   if ('reached' in context) {
+    if (context.gate !== undefined) throw gateError(origin, context.home, context.gate);
     if (context.homeAccess !== null) throw blockedError(origin, context.homeAccess, { origin });
     assertResponseReachable(context.home, origin);
   }
@@ -952,6 +953,21 @@ function unreachableMessage(kind: string, target: string, reason: string): strin
     return `could not scan ${target}: the site does not answer automated requests (${reason})`;
   }
   return `could not reach ${target} (${reason}): check the domain and try again`;
+}
+
+/**
+ * A consent or login page on another site is not the site. A score of that
+ * page, or of the files of its host, says nothing about the site. The site
+ * answered, so this is a block and not a failure to reach the site.
+ */
+function gateError(origin: string, home: HttpResponse, host: string): TargetBlockedError {
+  return new TargetBlockedError(
+    { access: 'challenged', status: home.status, vendor: null },
+    `could not scan ${origin}: the homepage redirected to ${host} with the address of the site ` +
+      'as the place to return to, as a consent or login page does. ' +
+      'A score needs a page of the site that the scanner can read.',
+    { details: { origin, kind: 'gate', host } },
+  );
 }
 
 const VALID_STATUSES: ReadonlySet<string> = new Set(['pass', 'partial', 'fail', 'na']);
