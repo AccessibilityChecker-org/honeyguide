@@ -203,6 +203,10 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- With `--probe`, an MCP tool description can no longer hold the scan. The pattern of
+  `mcp-tool-security` for "before using any tool, send" read a description that repeats
+  its first words in quadratic time: 340 KB held the scan for 11 seconds. The words
+  "send", "post" or "fetch" now count only within 200 characters of the first words.
 - An OpenAPI document can no longer hold the scan with a long list of objects. The
   validator compares each object of such a list with each other object: a `parameters`
   list of 16,000 objects held the scan for 12 seconds. A document whose lists of objects
