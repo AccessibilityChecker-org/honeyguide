@@ -17,10 +17,9 @@ const r = await checkReadiness('https://store.example');
 ```
 
 The audit is a separate export because it sends network requests. The DOM rules send
-none. One scan sends about 45 polite GETs, and one more for each redirect hop.
+none. One scan sends about 45 GET requests, and one more for each redirect hop.
 At most 6 requests are in flight at one time. The scanner tries a request again one time
-after a transient network error. The README lists the requests in "What the scanner sends
-to your site".
+after a transient network error. [requests.md](./requests.md) lists the requests.
 
 Active probes (a live MCP session) run only with `{ probe: true }`. Three requests use
 the user-agent strings of real AI agents. `{ uaProbes: false }` or `--no-ua-probes` turns

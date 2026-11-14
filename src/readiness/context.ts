@@ -7,7 +7,7 @@
  * then runs in parallel through the client's concurrency gate.
  *
  * Every fetch here is one line plus the check that reads it, and the full list
- * is documented in the README under "What the scanner sends to your site".
+ * is documented in docs/requests.md.
  * Adding a fetch means updating that list.
  */
 

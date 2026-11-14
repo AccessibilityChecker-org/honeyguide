@@ -47,6 +47,27 @@ src/
 `bin/honeyguide.js` calls `main()` and sets `process.exitCode`. A test can thus call the
 full command in the test process.
 
+## Design choices
+
+- **Six runtime dependencies, and a check that refuses a seventh.** Each one is the
+  reference implementation of a format that the scanner must read correctly: parse5,
+  robots-parser, dom-accessibility-api, content-security-policy-parser, undici, and
+  swagger-parser for OpenAPI. `scripts/check-package.mjs` fails the build if the list
+  changes.
+- **parse5 for HTML.** The next section gives the reason.
+- **One outbound path.** Each request of the readiness audit goes through one client.
+  The client validates the destination on each redirect hop, stops a body at a byte
+  limit, and uses a shared deadline and budget. A scanner that follows each redirect of
+  the target lets the target send requests to an internal address.
+- **Passive by default.** A tool that people run from CI must not send POST requests to
+  production endpoints unless the user asks for it. Active probes need `--probe`.
+  [requests.md](./requests.md) describes them.
+- **Types at the boundaries too.** TypeScript checks the code that it compiles. It
+  cannot check the value that a JavaScript caller passes, or the data that a server
+  returns. The public entry points validate their arguments and throw errors with stable
+  codes. The code narrows remote data and does not trust it. An unknown option is an
+  error, and the code does not ignore it.
+
 ## Why parse5 reads the HTML, and not a parser of our own
 
 The readiness checks read the raw HTML from the server. A pattern match on HTML gives a
@@ -176,7 +197,7 @@ function applies it, and a comment in that function gives the reason.
 **A readiness check**: one entry in the applicable `src/readiness/checks/*.ts` file, a
 `GUIDANCE` entry (a test fails without one), and a test. If the check needs a document
 that the scanner does not fetch yet, add one line to `RESOURCE_PATHS` in `types.ts`, and
-update "What the scanner sends to your site" in the README.
+update [requests.md](./requests.md).
 
 **Code that sends a request**: use `context.http`. Do not call `fetch` directly, because
 only the network layer applies the URL policy, the size limits and the scan budget.

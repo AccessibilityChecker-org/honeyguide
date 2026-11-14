@@ -201,6 +201,9 @@ carries its own format version, and any calibration change is listed here.
   reference in the `openapi-quality` evidence.
 - The HTML parser is parse5 8.1.1, which fixes crashes and slow parses on hostile markup.
 
+- The progress line of the CLI on stderr says "about 45 requests". Before, it said "about 45
+  polite requests".
+
 ### Fixed
 
 - A response body that a connection reset cuts short is now a `network` failure. Before,

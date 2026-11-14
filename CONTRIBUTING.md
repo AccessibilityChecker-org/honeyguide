@@ -99,7 +99,7 @@ A readiness check needs three things: one entry in the applicable
 fails without one), and a test. The core weights must sum to 75. A new core check thus
 needs a lower weight on another core check. If your check needs a document that the
 scanner does not fetch yet, add one line to `RESOURCE_PATHS` in `src/readiness/types.ts`.
-Then update "What the scanner sends to your site" in the README.
+Then update [docs/requests.md](docs/requests.md).
 
 Code that sends a request uses `context.http`. Do not call `fetch` directly. Only that
 client applies the URL policy, the size limits and the scan budget.
