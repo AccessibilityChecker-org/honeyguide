@@ -31,7 +31,7 @@ and the options that change them are below; what the scanner refuses to do is in
 `checkReadiness(site)` is two steps: `scanOrigin(site)`, which makes the forty-odd
 requests that are about the site, and `scanPage(url, origin)`, which fetches one page and
 reads it against that material. Call the first once per site and the second per page.
-Page-level checks (`html-lang`, `document-metadata`, `heading-hierarchy`,
+Page-level checks (`document-metadata`, `heading-hierarchy`,
 `semantic-landmarks`, `img-alt-coverage`, `link-text-quality`, `json-ld`,
 `high-value-schema`, `org-schema-completeness`, `server-rendered-content`,
 `meta-robots-indexable`, `redirect-hygiene`, `security-headers`, `https-transport`,
@@ -365,8 +365,9 @@ results (no extra fetches): `ai_search_visibility`, `browser_agent_usability`,
 
 - Fetch-only: JSON-LD injected by JavaScript is invisible (deliberate: the raw HTML _is_
   what budget-constrained agents see; rendered-DOM analysis belongs to the DOM rules).
-- Signal extraction uses regexes on raw HTML, not a parser: the failure mode of exotic
-  markup is a softer signal, never a crash, and evidence strings say what was measured.
+- The scanner parses the raw HTML with parse5, the parser that jsdom uses. It reads the
+  text bodies (`robots.txt`, `llms.txt`, `AGENTS.md`) with their own parsers or with bounded
+  scans. Evidence strings say what was measured.
 - Applicability detection (API surface, commerce) is heuristic; `na` evidence strings say
   what was and wasn't detected so you can audit the decision.
 - Results reflect live network behavior; a flaky CDN can move a borderline check between

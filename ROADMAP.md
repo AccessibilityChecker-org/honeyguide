@@ -6,11 +6,12 @@ most rules fastest.
 
 ## Shipped in 1.0
 
-- [x] axe-core plugin architecture, axe-instance-agnostic API (`configure` / `run`)
+- [x] A DOM rule engine of its own (`scanDom`), and an optional axe-core adapter (`configure` / `run`)
 - [x] Agent-impact severity model, distinct from WCAG conformance
 - [x] 8 original, additive rules (DOM-level agent barriers)
 - [x] Real axe + jsdom test suite; docs generated from the registry
 - [x] SPEC.md draft defining the rules normatively
+- [x] The CLI: `npx honeyguide <url>` gives a text report, or a JSON report with `--json`
 
 ## Next
 
@@ -25,7 +26,7 @@ most rules fastest.
 
 ## Later
 
-- [ ] `@honeyguide/cli`. `npx honeyguide <url>` (Playwright-driven) with JSON/SARIF/HTML output
+- [ ] SARIF and HTML output for the CLI
 - [ ] CI reporters (GitHub annotations, SARIF for code scanning)
 - [x] `honeyguide/readiness`: the companion infrastructure checker (shipped in 1.0): passive
       checks for `/.well-known/ucp` (Universal Commerce Protocol), Web Bot Auth key directory,

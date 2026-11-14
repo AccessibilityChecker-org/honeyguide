@@ -249,16 +249,16 @@ for (const v of results.violations) {
 }
 ```
 
-| Rule                                     | Agent impact    | What it catches                                                             |
-| ---------------------------------------- | --------------- | --------------------------------------------------------------------------- |
-| `honeyguide-nonsemantic-control`         | 🛑 blocker      | `<div onclick>` acting as a button, invisible as an action in the a11y tree |
-| `honeyguide-ambiguous-control-name`      | 🟠 serious      | "click here" / bare arrows: a name exists but says nothing                  |
-| `honeyguide-disclosure-missing-expanded` | 🟡 needs review | popup/menu triggers with no `aria-expanded`                                 |
-| `honeyguide-input-missing-autocomplete`  | 🟠 serious      | checkout/identity fields agents can't fill (no `autocomplete` token)        |
-| `honeyguide-canvas-no-fallback`          | 🟡 needs review | meaningful `<canvas>` with no DOM/ARIA fallback                             |
-| `honeyguide-pointer-only-interaction`    | 🟡 needs review | actions reachable only by hover or drag                                     |
-| `honeyguide-agent-blocking-captcha`      | 🟠 serious      | a CAPTCHA/bot-challenge widget on the task path                             |
-| `honeyguide-client-rendered-shell`       | 🟠 needs review | empty SPA shell, invisible to non-JS agents                                 |
+| Rule                                     | Agent impact | What it catches                                                             |
+| ---------------------------------------- | ------------ | --------------------------------------------------------------------------- |
+| `honeyguide-nonsemantic-control`         | 🛑 blocker   | `<div onclick>` acting as a button, invisible as an action in the a11y tree |
+| `honeyguide-ambiguous-control-name`      | 🟠 serious   | "click here" / bare arrows: a name exists but says nothing                  |
+| `honeyguide-disclosure-missing-expanded` | 🟡 moderate  | popup/menu triggers with no `aria-expanded`                                 |
+| `honeyguide-input-missing-autocomplete`  | 🟠 serious   | checkout/identity fields agents can't fill (no `autocomplete` token)        |
+| `honeyguide-canvas-no-fallback`          | 🟡 moderate  | meaningful `<canvas>` with no DOM/ARIA fallback                             |
+| `honeyguide-pointer-only-interaction`    | 🟡 moderate  | actions reachable only by hover or drag                                     |
+| `honeyguide-agent-blocking-captcha`      | 🟠 serious   | a CAPTCHA/bot-challenge widget on the task path                             |
+| `honeyguide-client-rendered-shell`       | 🟠 serious   | empty SPA shell, invisible to non-JS agents                                 |
 
 ### Running the rules in a real browser
 
@@ -346,7 +346,7 @@ Roadmap: [ROADMAP.md](./ROADMAP.md).
 
 ```bash
 npm ci
-npm run check   # typecheck, lint, format, tests
+npm run check   # typecheck, lint, format check, unused code, tests
 ```
 
 ## License

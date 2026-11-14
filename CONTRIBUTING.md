@@ -121,37 +121,6 @@ changes) are proposed as issues first. See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUC
 False positives are P1 bugs. Open an issue with a minimal HTML fixture and the environment
 (browser or jsdom). A good false-positive report often becomes a new test case.
 
-## Adding a readiness check (the site-level audit)
-
-Readiness checks live in `src/readiness/checks/<category>.js`: one file per category
-(discovery, content, security, machine-content, protocols, commerce). Each check is a
-plain object:
-
-```js
-{
-  id: 'my-check', name: 'Human-readable name', category: 'discovery',
-  bucket: 'core' | 'extended',   // core weights must sum to 75: a test enforces it
-  weight: 3,
-  remediation: 'What to do about it, copy-pastable into a ticket.',
-  run: (ctx) => ({ status: 'pass' | 'partial' | 'fail' | 'na', evidence: 'what was observed' }),
-}
-```
-
-1. If your check needs a new document fetched, add one line to the `RESOURCES` map in
-   `src/readiness/context.js` (it becomes `ctx.<key>`), and add the URL to the README's
-   "What the scanner sends to your site" list.
-2. `extended` checks that don't apply to every site must return `na` with evidence saying
-   what wasn't detected: inapplicable checks never penalize.
-3. Add fixtures to `test/readiness.test.js` (the mock-fetch routes make this fully
-   offline) covering at least pass and fail, plus `na` if applicable.
-4. Emerging signals (never-required standards adoption) are one entry in
-   `src/readiness/emerging.js`.
-5. `npm test`: the registry-integrity test will catch weight-sum and id mistakes.
-
-The bar for a new check is the same as for DOM rules: evidence that it reflects real
-agent behavior, not vibes. Say in the PR what an agent actually does differently when the
-check fails.
-
 ## Sign-off (DCO)
 
 By contributing, you certify the [Developer Certificate of Origin](https://developercertificate.org/):

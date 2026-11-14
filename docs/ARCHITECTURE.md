@@ -47,7 +47,7 @@ src/
 `bin/honeyguide.js` is a shim that calls `main()` and sets `process.exitCode`. Everything
 worth testing is therefore reachable in-process.
 
-## Why there is a hand-written HTML parser
+## Why parse5 reads the HTML, and not a parser of our own
 
 The readiness checks read raw server HTML, and the only honest way to read HTML is to
 parse it. Pattern matching is fine right up until it is not:
@@ -71,7 +71,9 @@ elements render text, which are chrome, what counts as the page's own copy — a
 `test/properties/browser-parity.test.ts` holds that reading to what a browser renders. The
 same reasoning picks `robots-parser` for robots.txt, `dom-accessibility-api` for accessible
 names, `content-security-policy-parser` for CSP, and undici for the transport: none of them
-has dependencies of its own, and every one replaces a class of bug this project had.
+has dependencies of its own, and every one replaces a class of bug this project had. The
+sixth runtime dependency, `@apidevtools/swagger-parser`, reads OpenAPI in JSON and YAML,
+and brings ajv and json-schema-ref-parser with it.
 
 The DOM rules do not use any of this. They run against a real document (browser, jsdom,
 Playwright) where real DOM semantics are available.
@@ -128,7 +130,7 @@ TypeScript checks the code that is compiled. It cannot check what a JavaScript c
 passes at runtime, what a network response contains, or what `JSON.parse` produced. Three
 rules follow from that:
 
-1. **Public entry points assert.** `scan`, `checkReadiness` and the axe adapter validate
+1. **Public entry points assert.** `scanDom`, `checkReadiness` and the axe adapter validate
    every argument and throw a typed error naming the parameter. Unknown option keys are an
    error, not a silent no-op, because a typo in a CI gate is a gate that does not gate.
 2. **Remote data narrows.** Anything that came off the network goes through the `as*` and
@@ -165,8 +167,8 @@ is the whole point of the network layer.
 
 ```bash
 npm ci
-npm run check     # typecheck, lint, format check, tests
-npm run build     # tsc to dist/
+npm run check     # typecheck, lint, format check, unused code, tests
+npm run build     # tsc to dist/, then the browser bundle
 npm test          # runs the TypeScript tests with Vitest
 ```
 

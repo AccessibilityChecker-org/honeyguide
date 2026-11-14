@@ -32,7 +32,7 @@ methodology is open.
      └───────────────────────────────────────────────────────────┘
 ```
 
-Run it: `npm run validate [path-to-agent-output]`. It writes `validation/validation.md`.
+Run it: `npm run validate -- [path-to-agent-output]`. It writes `validation/validation.md`.
 
 ## The one rule that keeps this honest
 
@@ -54,7 +54,7 @@ future agent runs should record the specific element at the stall point to sharp
 ## Precision at scale (corpus scan)
 
 Beyond the per-agent loop, Honeyguide is run across a **corpus of real store homepages**
-(`npm run scan:corpus <sites.csv>`) to catch rules that misfire at scale before they
+(`npm run scan:corpus -- <sites.csv>`) to catch rules that misfire at scale before they
 ever reach a user. On a first 108-store corpus (85 fetched; 23 blocked the fetch-agent: consistent with the ~30% fetch-discrimination seen in agent-readiness data), after cutting
 `duplicate-accessible-name` **no rule showed runaway per-store counts.** Prevalence (share
 of stores with ≥1 finding), homepages only:
