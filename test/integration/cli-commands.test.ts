@@ -42,6 +42,33 @@ describe('CLI: explain', () => {
     }
   });
 
+  it('names the fix, each example and the standards', async () => {
+    const withGood = (await runCli(['explain', 'sitemap'])).out;
+    assert.ok(withGood.includes('  Fix'));
+    assert.ok(withGood.includes('  Good: A sitemap entry with a freshness signal'));
+    assert.ok(withGood.includes('  Standards: sitemaps.org, robots.txt'));
+    assert.equal(
+      withGood.some((line) => line.startsWith('  Bad: ')),
+      false,
+    );
+
+    const sample = CHECKS.find((check) => GUIDANCE[check.id]?.bad !== undefined);
+    assert.ok(sample !== undefined, 'a check of the registry has a bad example');
+    const bad = GUIDANCE[sample.id]?.bad;
+    const withBad = (await runCli(['explain', sample.id])).out;
+    assert.ok(withBad.includes(`  Bad: ${bad?.label}`));
+    for (const line of (bad?.code ?? '').split('\n')) assert.ok(withBad.includes(`    ${line}`));
+  });
+
+  it('prints the name in bold and the facts in a dim style on a terminal', async () => {
+    const run = await runCli(['explain', 'sitemap'], CLI_ROUTES, { colour: true });
+    assert.equal(
+      run.out[1],
+      '  \u001b[1mXML sitemap discoverable\u001b[0m  \u001b[2msitemap\u001b[0m',
+    );
+    assert.equal(run.out[2], '  \u001b[2mdiscovery · core · weight 4 · medium impact\u001b[0m');
+  });
+
   it('prints each check of the registry', async () => {
     for (const check of CHECKS) {
       const run = await runCli(['explain', check.id]);
@@ -128,6 +155,44 @@ describe('CLI: verify', () => {
     assert.ok(llmsTxt !== undefined);
     const run = await verify('llms-txt', { ...CLI_ROUTES, '/llms.txt': llmsTxt });
     assert.equal(run.code, 0, run.out.join('\n'));
+  });
+
+  it('gives the status its colour on a terminal', async () => {
+    const lineOf = async (checkId: string): Promise<string> => {
+      const run = await runCli(['verify', CLI_TARGET, checkId, ...VERIFY_OPTIONS], CLI_ROUTES, {
+        colour: true,
+      });
+      return run.out[2] ?? '';
+    };
+    assert.ok((await lineOf('document-metadata')).startsWith('  \u001b[32m✓ '));
+    assert.ok((await lineOf('llms-txt')).startsWith('  \u001b[31m✗ '));
+    assert.ok((await lineOf('sitemap')).startsWith('  \u001b[33m~ '));
+    assert.ok((await lineOf('openapi-quality')).startsWith('  \u001b[2m· '));
+  });
+
+  it('prints the URL that answered only when the homepage redirects', async () => {
+    const home = CLI_ROUTES['/'];
+    assert.ok(home !== undefined);
+    const redirected = {
+      ...CLI_ROUTES,
+      '/': { status: 302, headers: { location: '/en-us/' } },
+      '/en-us/': home,
+    };
+    const moved = await verify('document-metadata', redirected);
+    assert.equal(moved.out[2], `  redirected to ${CLI_TARGET}/en-us/`);
+    const direct = await verify('document-metadata');
+    assert.equal(
+      direct.out.some((line) => line.includes('redirected to')),
+      false,
+    );
+  });
+
+  it('takes --timeout and --deadline', async () => {
+    const run = await verify('document-metadata', CLI_ROUTES, [
+      '--timeout=5000',
+      '--deadline=20000',
+    ]);
+    assert.equal(run.code, 0, run.err.join('\n'));
   });
 
   it('exits 1 for a check that passes in part', async () => {
@@ -229,7 +294,7 @@ describe('CLI: verify gives no result', () => {
     const run = await verify('sitemaps');
     assert.equal(run.code, 2);
     assert.deepEqual(run.requests, []);
-    assert.match(run.err.join('\n'), /no check has the id "sitemaps"/);
+    assert.match(run.err.join('\n'), /^honeyguide: no check has the id "sitemaps"/m);
   });
 
   it('exits 2 without a check id, and with one argument too many', async () => {

@@ -37,7 +37,7 @@ export interface CliRun {
 export async function runCli(
   argv: readonly string[],
   routes: Routes = CLI_ROUTES,
-  dependencies: Pick<MainDependencies, 'progress' | 'fetch' | 'signal'> = {},
+  dependencies: Pick<MainDependencies, 'progress' | 'fetch' | 'signal' | 'colour'> = {},
 ): Promise<CliRun> {
   const out: string[] = [];
   const err: string[] = [];
