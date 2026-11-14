@@ -203,6 +203,11 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- An OpenAPI document can no longer hold the scan with a long list of objects. The
+  validator compares each object of such a list with each other object: a `parameters`
+  list of 16,000 objects held the scan for 12 seconds. A document whose lists of objects
+  need more than 10 million comparisons (one list of 3,162 objects) is not validated,
+  and `openapi-quality` reports "a list of objects is longer than the scanner validates".
 - An OpenAPI document can no longer hold the scan with its references. The scanner gives
   the library 3 seconds to resolve the `$ref` values of one document. A document that
   needs more is not validated, and `openapi-quality` reports "its references resolve to

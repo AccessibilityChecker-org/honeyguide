@@ -466,6 +466,44 @@ function hasMoreValuesThan(root: object, limit: number): boolean {
   return false;
 }
 
+/**
+ * Where the schema says that the items of a list are unique, the validator
+ * compares each object of the list with each other object. A list of 16,000
+ * parameters held the scan for 12 seconds, and a document of 2 MiB has room
+ * for a longer list. The limit is one list of 3,162 objects. Of 8 public
+ * documents, the largest count is 85,000.
+ */
+const MAX_OBJECT_PAIRS = 10_000_000;
+
+const LIST_TOO_LONG = 'a list of objects is longer than the scanner validates';
+
+/**
+ * Why the validator must not read this document, or null.
+ *
+ * The lists are counted after the references resolve, because the validator
+ * reads a list again for each `$ref` that names it.
+ */
+async function costProblem(source: Readonly<Record<string, unknown>>): Promise<string | null> {
+  let resolved: unknown;
+  try {
+    resolved = await SwaggerParser.dereference(structuredClone(source) as never, OFFLINE_PARSE);
+  } catch (error) {
+    // `validateDocument` names each other problem of the document.
+    return isResolveTimeout(error) ? TOO_MANY_VALUES : null;
+  }
+  let pairs = 0;
+  const pending: unknown[] = [resolved];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const objects = Object.values(node as object).filter(
+      (value) => typeof value === 'object' && value !== null,
+    );
+    if (Array.isArray(node)) pairs += objects.length ** 2;
+    if (pairs > MAX_OBJECT_PAIRS) return LIST_TOO_LONG;
+    for (const value of objects) pending.push(value);
+  }
+  return null;
+}
+
 interface ValidatedDocument {
   /** The document with its references resolved, where the library resolved them. */
   readonly result: unknown;
@@ -485,11 +523,21 @@ function needsWebhooks(spec: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
-async function validateDocument(
+/** The validated document, or the document as written when the validator must not read it. */
+async function validateWithinLimits(
   spec: Readonly<Record<string, unknown>>,
 ): Promise<ValidatedDocument> {
-  const version = asString(spec['openapi']) ?? '';
   const source = needsWebhooks(spec) ? { ...spec, webhooks: {} } : spec;
+  const tooCostly = await costProblem(source);
+  if (tooCostly === null) return validateDocument(spec, source);
+  return { result: spec, validationProblem: tooCostly, unvalidatedVersion: null };
+}
+
+async function validateDocument(
+  spec: Readonly<Record<string, unknown>>,
+  source: Readonly<Record<string, unknown>>,
+): Promise<ValidatedDocument> {
+  const version = asString(spec['openapi']) ?? '';
   // The library types its result as an OpenAPI document; the checks read it
   // as the untrusted record it still is, so the value is re-checked, not cast.
   try {
@@ -545,7 +593,7 @@ export async function parseOpenApi(
     : await parseYamlObject(response.body);
   if (spec === null) return null;
 
-  const { result, validationProblem, unvalidatedVersion } = await validateDocument(spec);
+  const { result, validationProblem, unvalidatedVersion } = await validateWithinLimits(spec);
   const document = asRecord(result);
   if (document === undefined) return null;
 
