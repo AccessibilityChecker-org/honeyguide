@@ -211,7 +211,8 @@ const mapLoose = (mapUrl: UrlMapper, url: string, base: string): string => {
   }
 };
 
-const URL_IN_TEXT = /https?:\/\/[^\s)>\]"'`<]+/g;
+/** A URL in a text. A punctuation mark at its end is part of the sentence. */
+const URL_IN_TEXT = /https?:\/\/[^\s)>\]"'`<]*[^\s)>\]"'`<.,;:!?]/g;
 
 /** Mask a text document, and map each absolute URL in it. */
 const sanitiseText = (text: string, base: string, mapUrl: UrlMapper): string => {
