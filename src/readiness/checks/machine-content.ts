@@ -299,7 +299,7 @@ function markdownNegotiation(context: ScanContext): CheckResult {
     const observed = contentType === '' ? 'no Content-Type' : `the Content-Type ${contentType}`;
     return {
       status: 'fail',
-      evidence: `${request} answered HTTP ${response.status} with ${observed}`,
+      evidence: `${request} answered HTTP ${response.status} with ${observed}, which is not Markdown`,
     };
   }
   if (variesOnAccept(response.headers.text('vary'))) {
@@ -431,6 +431,12 @@ function trustPages(context: ScanContext): CheckResult {
   const urlOf = (name: TrustPageKind): string =>
     pages.find(([kind]) => kind === name)?.[1].url ?? name;
   const found = good.map((name) => `${name} (${urlOf(name)})`).join(', ');
+  const tried = (name: TrustPageKind): string => {
+    const response = pages.find(([kind]) => kind === name)?.[1];
+    return response === undefined
+      ? name
+      : `${name} (${describeMissing(response, 'a page of its own')})`;
+  };
   if (good.length === 3) {
     return {
       status: 'pass',
@@ -440,7 +446,7 @@ function trustPages(context: ScanContext): CheckResult {
   if (good.length >= 1) {
     return {
       status: 'partial',
-      evidence: `the scanner found a page with content of its own for: ${found}. It found no page for: ${missing.join(', ')}`,
+      evidence: `the scanner found a page with content of its own for: ${found}. It found no page for: ${missing.map(tried).join(', ')}`,
     };
   }
   const fallbackNote = notFound.ok
@@ -448,7 +454,7 @@ function trustPages(context: ScanContext): CheckResult {
     : '';
   return {
     status: 'fail',
-    evidence: `the scanner found no about, contact or privacy page with content of its own${fallbackNote}`,
+    evidence: `the scanner found no about, contact or privacy page with content of its own: ${missing.map(tried).join(', ')}${fallbackNote}`,
   };
 }
 
@@ -491,12 +497,13 @@ function approximateTokens(chars: number): string {
 }
 
 function contextBudget(context: ScanContext): CheckResult {
-  const lengths = [
-    context.text.length,
+  const pages = [
+    { url: context.page.url, length: context.text.length },
     ...context.interiorPages
       .filter((page) => page.response.ok)
-      .map((page) => page.document.text.length),
-  ].filter((length) => length > 0);
+      .map((page) => ({ url: page.url, length: page.document.text.length })),
+  ].filter((page) => page.length > 0);
+  const lengths = pages.map((page) => page.length);
 
   if (lengths.length === 0) {
     return {
@@ -506,16 +513,17 @@ function contextBudget(context: ScanContext): CheckResult {
     };
   }
   const largest = Math.max(...lengths);
+  const largestUrl = pages.find((page) => page.length === largest)?.url ?? context.page.url;
   const size = approximateTokens(largest);
   if (largest <= CONTEXT_BUDGET_CHARS) {
     return {
       status: 'pass',
-      evidence: `the scanner measured ${lengths.length} page(s), and the largest has about ${size} tokens of text, which a model can read in one pass`,
+      evidence: `the scanner measured ${lengths.length} page(s). The largest, ${largestUrl}, has approximately ${size} tokens of text, which a model can read in one pass`,
     };
   }
   return {
     status: 'partial',
-    evidence: `the largest of the ${lengths.length} measured page(s) has about ${size} tokens of text, which is more than a model can read in one pass`,
+    evidence: `the scanner measured ${lengths.length} page(s). The largest, ${largestUrl}, has approximately ${size} tokens of text, which is more than a model can read in one pass`,
   };
 }
 
@@ -527,7 +535,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 3,
     remediation:
-      'Publish /llms.txt: a short Markdown map of what your site offers and where, written for LLMs.',
+      'Publish /llms.txt: a short Markdown file for language models that states what your site offers and where.',
     run: llmsTxt,
   },
   {
@@ -537,7 +545,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Treat llms.txt like a table of contents: heading at the top, links out to the pages that matter, nothing bloated. Close every code fence, and test the links; a link that returns your app shell is a dead end for a machine reader.',
+      'Write llms.txt as a list of contents: a heading at the top, and links to the important pages. Keep it short. Close each code fence, and test the links. A machine gets no content from a link that answers with the empty page of your app.',
     run: llmsQuality,
   },
   {
@@ -547,7 +555,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Publish /AGENTS.md with instructions for agents operating your site: what they may do, when to use you, rate expectations, key entry points.',
+      'Publish /AGENTS.md with instructions for agents on your site: what they can do, when to use your site, the request rate that you accept, and the important entry points.',
     run: agentsMd,
   },
   {
@@ -557,7 +565,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Answer `Accept: text/markdown` with a Markdown rendition (and `Vary: Accept`). Serving agents Markdown instead of HTML cuts their token cost roughly tenfold.',
+      'Answer a request with `Accept: text/markdown` with a Markdown version of the page, and send `Vary: Accept`. Markdown costs an agent approximately one tenth of the tokens of HTML.',
     run: markdownNegotiation,
   },
   {
@@ -567,7 +575,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 3,
     remediation:
-      'Add JSON-LD with Organization and WebSite schema to every page (and Product/Article/FAQ types where relevant). It is the highest-leverage machine-readable signal for AI search.',
+      'Add JSON-LD with the Organization and WebSite types to each page, and the Product, Article or FAQPage type where it applies. Of the signals that a machine can read, JSON-LD has the most effect on AI search.',
     run: jsonLd,
   },
   {
@@ -577,7 +585,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Mark up your core entities: Product plus Offer for stores, Article and Author for content, FAQPage for support, BreadcrumbList for navigation.',
+      'Add markup for your main entities: Product and Offer for a shop, Article and Author for content, FAQPage for support, and BreadcrumbList for navigation.',
     run: highValueSchema,
   },
   {
@@ -587,7 +595,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Fill out the Organization node: who you are, how to reach you (contactPoint), where you are (address), and where else you exist (sameAs). Sparse Organization markup gives AI nothing to anchor your identity to.',
+      'Complete the Organization node: your name, how to contact you (contactPoint), your address (address), and your other profiles (sameAs). With few fields, an AI system cannot connect the data to your organisation.',
     run: organizationSchema,
   },
   {
@@ -597,7 +605,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Publish about, contact and privacy pages with substance, not stubs, and link to them from the homepage. A machine follows those links, or tries /about, /contact and /privacy, when it decides whether a business is real.',
+      'Publish an about page, a contact page and a privacy page, each with content of its own, and link to them from the homepage. A machine follows those links, or requests /about, /contact and /privacy, when it decides if a business is real.',
     run: trustPages,
   },
   {
@@ -607,7 +615,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 1,
     remediation:
-      'Expose when content changed: a Last-Modified header, article:modified_time or og:updated_time meta, or dateModified in JSON-LD. Agents rank stale-looking sources down.',
+      'Give the date of the last change: a Last-Modified header, an article:modified_time or og:updated_time meta tag, or dateModified in JSON-LD. Agents rate a source with no date, or with an old date, lower.',
     run: contentFreshness,
   },
   {
@@ -617,7 +625,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 1,
     remediation:
-      'This page is too long for a model to read in one pass. Break giant reference pages into smaller linked documents; anything past roughly 100K characters of text gets cut off before a model sees the end.',
+      'This page is too long for a model to read in one pass. Divide a very long reference page into smaller pages with links between them. A model does not read the text after approximately 100,000 characters.',
     run: contextBudget,
   },
 ];

@@ -255,7 +255,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 13,
     remediation:
-      'The HTML your server sends does not carry the page. Make sure the initial response already contains the main content and an H1: render it on the server (SSR or prerendering) if it currently waits on JavaScript, or put the substance an agent needs into the markup if the page is simply thin.',
+      'The HTML that your server sends does not have the content of the page. Make sure that the first response has the main content and an H1. If the content now comes from JavaScript, render it on the server or at build time. If the page has little text, add the information that an agent needs to the markup.',
     run: serverRenderedContent,
   },
   {
@@ -265,7 +265,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 5,
     remediation:
-      'Set a descriptive <title>, html lang, meta description, a canonical URL, and og:image plus og:type. Agents use these six signals for entity resolution and attribution.',
+      'Set a <title> that describes the page, the lang attribute on html, a meta description, a canonical URL, og:image and og:type. An agent uses these six signals to identify the page and to name its source.',
     run: documentMetadata,
   },
   {
@@ -275,7 +275,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 4,
     remediation:
-      'Use exactly one H1 and do not skip levels (H2 to H4). Agents reconstruct your page outline from headings.',
+      'Use one H1, and do not skip a level (for example from H2 to H4). An agent builds the outline of your page from the headings.',
     run: headingHierarchy,
   },
   {
@@ -285,7 +285,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 4,
     remediation:
-      'Wrap page regions in <main>, <nav>, <header>, <footer> (or ARIA landmark roles). Landmarks are how agents orient before acting.',
+      'Put the regions of the page in <main>, <nav>, <header> and <footer>, or give them ARIA landmark roles. An agent uses the landmarks to find the regions of the page before it acts.',
     run: semanticLandmarks,
   },
   {
@@ -295,7 +295,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 4,
     remediation:
-      'Replace "click here" and "learn more" links with text naming the destination. An agent scanning the link list must know where each one goes.',
+      'Replace link texts such as "click here" and "learn more" with a text that names the target. An agent that reads the list of links must know where each link goes.',
     run: linkTextQuality,
   },
   {
@@ -305,7 +305,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 4,
     remediation:
-      'Give informative images an alt attribute (empty alt="" for decorative ones). Agents cannot see pixels they are not told about.',
+      'Give each image with information an alt attribute, and each image for decoration an empty alt="". An agent gets no information from an image without alternative text.',
     run: imageAltCoverage,
   },
   {
@@ -315,7 +315,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Server-side render interior pages, not just the homepage. Sites that render only the front door look fine to a spot-check but strand agents one click in.',
+      'Render the other pages on the server too, and not only the homepage. When only the homepage has its content in the HTML, an agent gets an empty page after the first link.',
     run: interiorPagesRender,
   },
 ];

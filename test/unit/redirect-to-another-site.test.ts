@@ -134,7 +134,8 @@ describe('redirect to another site: a consent or login page that returns to the 
 });
 
 describe('redirect to another site: the trust pages', () => {
-  const PRIVACY_ONLY = /own for: privacy \(\S+\)\. It found no page for: about, contact$/;
+  const PRIVACY_ONLY =
+    /own for: privacy \(\S+\)\. It found no page for: about \([^)]+\), contact \([^)]+\)$/;
   const sites = {
     [SITE]: {
       '/': redirect(`${OTHER}/`),
@@ -265,7 +266,7 @@ describe('redirect to another site: the trust pages', () => {
     });
     assert.match(
       requireCheck(report, 'trust-pages').evidence,
-      /own for: about \(\S+\)\. It found no page for: contact, privacy$/,
+      /own for: about \(\S+\)\. It found no page for: contact \([^)]+\), privacy \([^)]+\)$/,
     );
     assert.deepEqual(
       requests.filter((url) => new URL(url).pathname.endsWith('/about')),

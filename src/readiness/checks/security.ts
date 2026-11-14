@@ -259,7 +259,7 @@ export const securityChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 4,
     remediation:
-      'Serve over HTTPS and send Strict-Transport-Security. Agents deprioritise or refuse plaintext origins.',
+      'Use HTTPS and send Strict-Transport-Security. Agents rate a site without HTTPS lower, or refuse it.',
     run: httpsTransport,
   },
   {
@@ -269,7 +269,7 @@ export const securityChecks: readonly CheckDefinition[] = [
     bucket: 'core',
     weight: 4,
     remediation:
-      'Add Content-Security-Policy, X-Content-Type-Options: nosniff, a frame-protection policy, and Referrer-Policy. Agents use these to judge whether an origin is safe to transact with.',
+      'Add Content-Security-Policy, X-Content-Type-Options: nosniff, a frame policy, and Referrer-Policy. An agent uses these headers to decide if it is safe to make a purchase or send a form on the site.',
     run: securityHeaders,
   },
 ];

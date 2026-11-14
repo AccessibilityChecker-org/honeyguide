@@ -61,6 +61,15 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- The evidence text of each check names the URL that the scanner requested and the
+  response that it got, in plain words. For example, `llms-txt` said "no llms.txt (HTTP
+  404)" and now says "https://example.com/llms.txt answered HTTP 404". The guidance texts
+  (`problem`, `meaning`, `steps` and the labels of the samples) and the `remediation`
+  texts are short, literal sentences with no figures of speech. The check ids, the
+  statuses and the field names do not change. A caller that compares an evidence text
+  with a fixed string must update that string. The evidence of `sitemap` and of the
+  `webmcp` signal does not change.
+
 - Scoring: `a2a-agent-card` and `agents-json` are in the new check bucket `emerging` with
   weight 0. Each of 44 real sites failed both checks, so a missing document said nothing
   about a site. The report still has the status and the guidance of each check. The

@@ -1601,7 +1601,7 @@ describe('readiness: trust pages that the homepage links to', () => {
     delete routes['/en-US/about'];
     const { trust } = await scan('https://docs.example', routes);
     assert.equal(trust.status, 'partial', trust.evidence);
-    assert.match(trust.evidence, /It found no page for: about$/);
+    assert.match(trust.evidence, /It found no page for: about \(\S+ answered HTTP 404\)$/);
   });
 
   it('follows neither a link to another origin nor a deep article that only says "Privacy"', async () => {
@@ -1619,7 +1619,10 @@ describe('readiness: trust pages that the homepage links to', () => {
     delete routes['/en-US/legal/privacy-notice'];
     const { trust, urls } = await scan('https://docs.example', routes);
     assert.ok(!urls.some((url) => url.includes('other.example')), 'left the origin');
-    assert.match(trust.evidence, /It found no page for: about, privacy$/);
+    assert.match(
+      trust.evidence,
+      /It found no page for: about \(\S+ answered HTTP 404\), privacy \(\S+ answered HTTP 404\)$/,
+    );
   });
 
   it('resolves a relative link against the page the homepage landed on', async () => {

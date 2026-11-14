@@ -117,7 +117,7 @@ export const commerceChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 1,
     remediation:
-      'Price information is locked inside marketing pages. Put it at /pricing or express it as schema.org Offer data so the cost question has a machine-readable answer.',
+      'A machine cannot read your prices from the marketing pages. Publish them at /pricing, or as schema.org Offer data, so that a machine can read the price.',
     run: pricingDiscoverable,
   },
   {
@@ -127,7 +127,7 @@ export const commerceChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      '/cart does not render without JavaScript. The cart is the one page a shopping agent must be able to read before paying; serve it from the server.',
+      '/cart has no content without JavaScript. A shopping agent must read the cart before it pays, so render the cart on the server.',
     run: cartReachable,
   },
   {
@@ -137,7 +137,7 @@ export const commerceChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Expose a machine checkout path: UCP (/.well-known/ucp) or ACP (/.well-known/acp.json) so shopping agents can transact instead of scraping.',
+      'Publish a checkout interface for machines: UCP (/.well-known/ucp) or ACP (/.well-known/acp.json). A shopping agent can then buy through the interface and does not have to read your pages.',
     run: commerceProtocol,
   },
 ];

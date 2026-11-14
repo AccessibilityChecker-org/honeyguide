@@ -89,10 +89,12 @@ function openapiSpec(context: ScanContext): CheckResult {
     };
   }
   if (!hasApiSurface(context)) return { status: 'na', evidence: NO_API };
+  const tried = openApiCandidates(context)
+    .map((response) => response.requestedUrl)
+    .join(', ');
   return {
     status: 'fail',
-    evidence:
-      'the site has an API, and the scanner found no OpenAPI document at a known path or in a Link header',
+    evidence: `the site has an API, and the scanner found no OpenAPI document in a Link header or at ${tried}`,
   };
 }
 
@@ -188,13 +190,12 @@ function scopedPermissions(context: ScanContext): CheckResult {
   if (scopes.size > 0) {
     return {
       status: 'pass',
-      evidence: `the site names ${scopes.size} OAuth scope(s) in its OpenAPI document or its discovery metadata: ${[...scopes].slice(0, 5).join(', ')}`,
+      evidence: `the OpenAPI document or the discovery metadata of ${context.finalOrigin} names ${scopes.size} OAuth scope(s): ${[...scopes].slice(0, 5).join(', ')}`,
     };
   }
   return {
     status: 'fail',
-    evidence:
-      'the scanner found no OAuth scope in the OpenAPI document or in the discovery metadata of the site',
+    evidence: `the scanner found no OAuth scope in the OpenAPI document or in the discovery metadata of ${context.finalOrigin}`,
   };
 }
 
@@ -326,7 +327,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 3,
     remediation:
-      'You have an API but no machine-discoverable description of it. Drop an OpenAPI document at /openapi.json or /.well-known/openapi.json so tooling can find your endpoints without reading docs pages.',
+      'You have an API, and a machine cannot find a description of it. Publish an OpenAPI document at /openapi.json or /.well-known/openapi.json, so that a tool can find your endpoints without the documentation pages.',
     run: openapiSpec,
   },
   {
@@ -336,7 +337,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'The spec exists but reads poorly as a tool definition. Every operation needs its own operationId and a real description, and the error responses (4xx/5xx) should be part of the schema, not folklore.',
+      'The OpenAPI document does not describe its operations well. Give each operation its own operationId and a description, and put the error responses (4xx and 5xx) in the document with a schema.',
     run: openapiQuality,
   },
   {
@@ -346,7 +347,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'There is no discoverable auth metadata. Publish RFC 8414 authorization-server metadata or an openid-configuration document; without it a client has to hit a 401 and guess.',
+      'A client cannot find your authorization metadata. Publish authorization server metadata (RFC 8414) or an openid-configuration document. Without it, a client gets a status 401 and must guess the endpoints.',
     run: oauthDiscovery,
   },
   {
@@ -356,7 +357,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'Your OAuth scopes are not published anywhere a machine can read them. List them in the OpenAPI security schemes or as scopes_supported in your discovery metadata; documentation prose does not count.',
+      'A machine cannot read your OAuth scopes. List them in the security schemes of the OpenAPI document, or as scopes_supported in your discovery metadata. The text of the documentation does not count.',
     run: scopedPermissions,
   },
   {
@@ -366,7 +367,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 1,
     remediation:
-      'API routes answer errors with HTML. Return JSON errors with a code and message instead; an HTML error page is unreadable to whatever called the API.',
+      'The API routes answer an error with HTML. Answer an error with JSON that has a code and a message. The client of an API cannot read an HTML error page.',
     run: jsonErrorResponses,
   },
   {
@@ -376,7 +377,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'The MCP server has no discovery path. Point to it from /.well-known/mcp.json, a server card, or your llms.txt; a server nobody can find might as well be off.',
+      'The MCP server has no discovery document. Name the server in /.well-known/mcp.json, in a server card, or in your llms.txt. An agent does not use a server that it cannot find.',
     run: mcpDiscovery,
   },
   {
@@ -386,7 +387,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     bucket: 'emerging',
     weight: 0,
     remediation:
-      'Publish an A2A Agent Card at /.well-known/agent-card.json describing your agent-facing capabilities and endpoints.',
+      'Publish an A2A Agent Card at /.well-known/agent-card.json that describes what your agent can do and its endpoints.',
     run: a2aAgentCard,
   },
   {
@@ -395,7 +396,8 @@ export const protocolChecks: readonly CheckDefinition[] = [
     category: 'protocols',
     bucket: 'emerging',
     weight: 0,
-    remediation: 'Publish /.well-known/agents.json mapping agent intents to your API flows.',
+    remediation:
+      'Publish /.well-known/agents.json, which connects the goals of an agent to the flows of your API.',
     run: agentsJson,
   },
 ];
