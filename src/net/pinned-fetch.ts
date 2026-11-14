@@ -1,27 +1,7 @@
 /**
- * A fetch that connects to the address the URL policy validated.
- *
- * The gap this closes: checking a hostname and then calling `fetch` leaves two
- * separate DNS resolutions, and nothing guarantees the second returns what the
- * first approved. Between them, a hostname can start resolving somewhere else
- * (DNS rebinding). So the socket is opened by a connector that substitutes
- * the policy-approved address for the hostname, and can substitute nothing
- * else.
- *
- * Everything above the socket is undici's — the same fetch Node ships — so
- * redirects, decompression, `204`/`205`/`304` handling, streaming and abort
- * behave exactly as they do for the platform `fetch`. Honeyguide used to build
- * its own `Response` over `node:http` here, and it returned gzip bytes as text
- * and crashed the process on a 205. That is what reimplementing a transport
- * costs, and it is why this file is now forty lines of policy and no protocol.
- *
- * TLS still verifies the certificate against the HOSTNAME: `servername` is set
- * from the URL, and `host` on the socket is the pinned address. Node checks
- * the certificate against `servername`, so nothing about certificate checking
- * is weakened.
- *
- * Node only. It is the default transport on Node; pass `options.fetch` to use
- * another.
+ * A fetch that connects to the address that the URL policy validated. A hostname check followed by
+ * `fetch` resolves DNS two times, and the second answer can differ (DNS rebinding). TLS still
+ * verifies the certificate against the hostname. Node only.
  */
 
 import type {
@@ -40,12 +20,7 @@ interface UndiciModule {
   readonly fetch: typeof UndiciFetchFn;
 }
 
-/**
- * Loaded on first use rather than at module load, so `honeyguide/readiness`
- * still imports on a runtime without undici -- a caller supplying their own
- * `fetch` never needs it -- and a runtime that lacks Node's `net` gets a named
- * error from the one function that needs it, not from the import graph.
- */
+/** Loaded on first use, so `honeyguide/readiness` imports on a runtime without undici. */
 async function loadUndici(): Promise<UndiciModule> {
   try {
     return await import('undici');
@@ -63,12 +38,8 @@ import { isIpLiteral, stripBrackets } from './ip.js';
 import type { UrlPolicy } from './url-policy.js';
 
 export interface PinnedFetchOptions {
-  /** The policy whose approved addresses this fetch is allowed to reach. */
   readonly policy: UrlPolicy;
-  /**
-   * The time to open one connection, over all approved addresses together.
-   * Default 10 000 ms, the connect timeout of undici.
-   */
+  /** The time to open one connection, over all approved addresses. Default 10 000 ms, as undici. */
   readonly connectTimeoutMs?: number;
 }
 
@@ -76,19 +47,11 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 
 export interface PinnedFetch {
   readonly fetch: FetchLike;
-  /** Close pooled connections. Call when the scan is over. */
+  /** Close the pooled connections. Call it when the scan is complete. */
   close(): Promise<void>;
 }
 
-/**
- * Hostname → the address every connection to it must use, while any request
- * to that hostname is in flight.
- *
- * First approval wins. Two concurrent requests to one hostname that resolved
- * to different addresses is exactly the situation pinning exists for, and the
- * connection pool keys on the hostname anyway: the second request rides the
- * first one's socket or opens another to the same address.
- */
+/** The address that each connection to a hostname must use. The first approval wins. */
 class PinTable {
   private readonly pins = new Map<string, { addresses: readonly string[]; inFlight: number }>();
 
@@ -110,9 +73,9 @@ class PinTable {
 }
 
 /**
- * Build a fetch bound to the URL policy's decisions.
+ * Build a fetch that follows the decisions of the URL policy.
  *
- * @throws {UnsupportedEnvironmentError} on a runtime without undici or Node's `net`.
+ * @throws {UnsupportedEnvironmentError} on a runtime without undici or the `net` module of Node.
  */
 export async function createPinnedFetch(options: PinnedFetchOptions): Promise<PinnedFetch> {
   const { Agent, buildConnector, fetch: undiciFetch } = await loadUndici();
@@ -124,13 +87,12 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
       const hostname = stripBrackets(connectOptions.hostname);
       const approved = pins.addressesFor(hostname);
       if (approved.length === 0) {
-        // Not a hostname this fetch approved: never invent a destination.
+        // This fetch did not approve the hostname, so the connector refuses it.
         const refusal = new UnsupportedEnvironmentError(
           `refusing to connect to ${hostname}: no policy-approved address is pinned for it`,
         );
-        // Reported on a later tick, as a real connect failure is. undici 8 also
-        // closes after a refusal in the same call, but undici 7 then left
-        // `close()` pending after a cancelled body.
+        // Reported on a later tick, as a real connect failure: undici 7 leaves `close()` pending
+        // otherwise.
         queueMicrotask(() => {
           callback(refusal, null);
         });
@@ -138,8 +100,7 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
       }
       connectToFirstReachable(
         {
-          // undici 8 offers HTTP/2 by default. The scan keeps HTTP/1.1, so a
-          // site sees the same requests as before the upgrade.
+          // undici 8 offers HTTP/2 by default. The scan keeps HTTP/1.1.
           connectorFor: (timeout) => buildConnector({ timeout, allowH2: false }),
           options: connectOptions,
           servername: hostname,
@@ -152,14 +113,9 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
   });
 
   const fetch: FetchLike = async (input, init) => {
-    // Resolve and classify first; the address that survives is the only one
-    // the socket is then permitted to use.
     const destination = await options.policy.assertAllowed(input);
     const hostname = stripBrackets(destination.url.hostname);
-    // Every address the policy approved, in its order. The connector tries
-    // them in turn: a host that publishes an AAAA record first would otherwise
-    // be unreachable from an IPv4-only network, where the platform fetch's
-    // happy-eyeballs would have quietly used the A record.
+    // Each approved address in turn: an IPv4-only network cannot reach a host by its AAAA record.
     const addresses = destination.addresses
       .map((entry) => stripBrackets(entry.address))
       .filter((address) => address !== '');
@@ -170,13 +126,11 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
     }
     const release = pins.claim(hostname, addresses);
     try {
-      // undici's `RequestInit` and the DOM's differ only in optionality
-      // details under `exactOptionalPropertyTypes`; the values are the same.
+      // The `RequestInit` of undici and that of the DOM differ only in optional properties.
       const request = { ...init, dispatcher: agent } as unknown as UndiciInit;
       const response = await undiciFetch(input, request);
-      // The body streams after this returns. The pin is released now: the pool
-      // already holds the socket to the approved address, and a later request
-      // to the same hostname re-approves before it connects.
+      // The pin is released now: a later request to the hostname gets a new approval before it
+      // connects.
       return response as unknown as Response;
     } finally {
       release();
@@ -194,26 +148,16 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
 interface Attempt {
   readonly connectorFor: (timeoutMs: number) => Connector;
   readonly options: ConnectOptions;
-  /** The hostname the certificate is checked against. */
+  /** The hostname that the certificate must match. */
   readonly servername: string;
   readonly addresses: readonly string[];
-  /** When the attempt on the last address must end, in epoch milliseconds. */
+  /** The time when the attempt on the last address must end, in epoch milliseconds. */
   readonly deadline: number;
 }
 
 /**
- * Open a socket to the first approved address that accepts a connection.
- *
- * Only a failure to CONNECT moves on to the next address. Every candidate came
- * from the same policy decision, so trying the next one repeats an approved
- * choice; it never widens it.
- *
- * The addresses share one deadline, and each address gets an equal part of
- * the time that is left. An aborted request does not stop a connection
- * attempt, so a separate timeout per address kept the scan open long after
- * the request timed out. Node's own fallback gives each address but the last
- * 250 ms, which here would also have to cover the TLS handshake. The connect
- * timer of undici can fire about one second late, so no address starts after
+ * Open a socket to the first approved address that accepts a connection. The addresses share one
+ * deadline. The connect timer of undici can fire about one second late, so no address starts after
  * the deadline.
  */
 function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): void {
@@ -234,13 +178,10 @@ function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): v
     {
       ...attempt.options,
       hostname: address,
-      // The certificate is checked against the name, not the address. An IP
-      // literal gets no server name (RFC 6066), and Node 26 refuses one.
+      // The certificate must match the name. An IP literal gets no server name (RFC 6066).
       servername:
         attempt.options.servername ?? (isIpLiteral(attempt.servername) ? '' : attempt.servername),
     },
-    // The callback's arguments are a tagged pair -- `[null, socket]` or
-    // `[error, null]` -- so they are forwarded as the tuple they arrived as.
     (...outcome) => {
       if (outcome[0] !== null && remaining.length > 0 && Date.now() < attempt.deadline) {
         connectToFirstReachable({ ...attempt, addresses: remaining }, callback);

@@ -1,12 +1,9 @@
 /**
- * The origin / page split: one origin scan, many cheap page scans.
+ * The origin and page split: one origin scan, many cheap page scans.
  *
- * A scanner that audits every page of a site called `checkReadiness` per page
- * and re-fetched the whole origin -- robots, sitemap, well-known documents,
- * trust pages, user-agent probes, interior sample -- forty times for one
- * domain. `scanOrigin` does that once; `scanPage` costs one request. And
- * `checkReadiness` is the two composed, so it must still produce the report
- * it always did.
+ * `scanOrigin` fetches the origin data one time: robots, sitemap, well-known documents, trust
+ * pages, user-agent probes and the interior sample. `scanPage` costs one request. `checkReadiness`
+ * is the two together, so its report must not differ.
  */
 
 import assert from 'node:assert/strict';
@@ -88,7 +85,7 @@ describe('scanOrigin + scanPage', () => {
     );
     assert.equal(report.page, 'https://store.example/products/trail-boot');
     assert.equal(report.site, 'https://store.example');
-    // Page-level checks read THIS page...
+    // The page-level checks read this page...
     const byId = new Map(report.checks.map((check) => [check.id, check]));
     assert.match(byId.get('document-metadata')?.evidence ?? '', /Trail Boot|identity signals/);
     assert.equal(
@@ -120,9 +117,9 @@ describe('scanOrigin + scanPage', () => {
   });
 
   it("keeps the origin scan's probe settings for every page", async () => {
-    // `uaProbes` and `probe` produce origin-level material; a page scan that
-    // asked for something different would be reporting on data that does not
-    // exist. The origin's choice wins and the report says it was off.
+    // `uaProbes` and `probe` give origin-level data. A page scan that asks for another setting
+    // would report on data that does not exist, so the setting of the origin applies and the report
+    // says that it was off.
     const origin = await scanOrigin('https://store.example', {
       fetch: routedFetch(ROUTES).fetch,
       resolveDns: stubResolver({}),

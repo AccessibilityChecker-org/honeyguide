@@ -1,12 +1,9 @@
 /**
- * The child process of `honeyguide --dom`: jsdom and the DOM rules.
+ * The child process of `honeyguide --dom`: jsdom and the DOM rules. A page can make the synchronous
+ * code of jsdom use gigabytes of memory or run for minutes. V8 ends this process at its heap limit,
+ * and the command ends it at the deadline.
  *
- * jsdom parses a page and resolves its cascade in synchronous code, and a page
- * can make that code use gigabytes of memory or run for minutes. V8 ends this
- * process at its heap limit, and the command ends it at the deadline.
- *
- * This process sends no request. It asks the command for each style sheet,
- * so the URL policy, the pinned connection and the budget stay in one place.
+ * This process sends no request. It asks the command for each style sheet.
  */
 
 import { Worker } from 'node:worker_threads';
@@ -30,12 +27,8 @@ export interface DomPage {
 export interface DomFindings {
   readonly violations: readonly { id: string; agentImpact: string | null; nodes: number }[];
   readonly incomplete: readonly { id: string; nodes: number }[];
-  /** The external style sheets that jsdom applied for the findings. */
   readonly readStyleSheets: number;
-  /**
-   * The external style sheets that a browser applies and this scan did not
-   * read. The scan cannot see what they hide or which cursor they give.
-   */
+  /** The external style sheets that a browser applies and this scan did not read. */
   readonly unreadStyleSheets: number;
 }
 
@@ -58,9 +51,8 @@ const post = (message: MessageFromChild): void => {
   process.send?.(message);
 };
 
-// The command holds the other end of stdin, so stdin closes when the command
-// ends. A thread reads it, because the code of jsdom is synchronous and no
-// event reaches the main thread while that code runs.
+// stdin closes when the command ends. A thread reads it, because no event reaches the main thread
+// while the synchronous code of jsdom runs.
 new Worker(
   "new (require('node:net').Socket)({ fd: 0 }).on('close', () => process.kill(process.pid, 'SIGKILL')).resume();",
   { eval: true },

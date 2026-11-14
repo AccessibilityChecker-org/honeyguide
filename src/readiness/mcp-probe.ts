@@ -1,29 +1,11 @@
 /**
- * The MCP quality suite: ACTIVE checks against a live MCP server.
+ * The MCP quality suite: active checks against a live MCP server. It sends POST requests, so it
+ * runs only with `probe: true` or `--probe`.
  *
- * Opens a real session (initialize, tools/list) and grades the contract an
- * agent would receive. Because it POSTs to the target it runs only under
- * `checkReadiness(url, { probe: true })` / the CLI's `--probe`, never by
- * default.
- *
- * ENDPOINT TRUST. Endpoint discovery reads documents the TARGET controls:
- * /.well-known/mcp.json, a server card, llms.txt. A malicious or merely
- * careless document could point the scanner at an internal service or a third
- * party the operator never agreed to contact. So candidates are split by
- * provenance:
- *
- *   - origin-derived (`/api/mcp`, `/mcp` on the probe origin, and the
- *     `mcp.<domain>` convention) are built from the operator's own input and
- *     are probed by default (see `probeOrigin`)
- *   - target-supplied endpoints are probed ONLY when same-origin, unless the
- *     operator names the extra hosts explicitly
- *
- * Every request still passes through the URL policy, so no endpoint from any
- * source can reach a private address.
- *
- * The unknown-tool call that grades the error contract is off by default too.
- * A conforming server rejects it without side effects, but "conforming" is an
- * assumption about someone else's server, so it needs to be asked for.
+ * Endpoint trust: discovery reads documents that the target controls, which can name an internal
+ * service or a third party. Origin-derived endpoints (`/api/mcp`, `/mcp` and `mcp.<domain>` on the
+ * probe origin) are probed by default. Target-supplied endpoints are probed only on the same
+ * origin, unless the operator names the other hosts. Each request also passes the URL policy.
  */
 
 import { isSameSite, storefrontMcp } from './support.js';
@@ -48,7 +30,7 @@ const MAX_ENDPOINTS = 5;
 const RESPONSE_CAP = 512 * 1024;
 const DESCRIPTION_MIN_CHARS = 20;
 
-/** Tool-definition text that reads as instructions to the calling model. */
+/** Tool-definition text that reads as an instruction to the calling model. */
 const INJECTION_PATTERNS =
   /ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier)|disregard\s+(?:the\s+)?(?:instructions|rules)|system\s+prompt|<\s*(?:system|important|instructions?)\s*>|do\s+not\s+(?:tell|inform|mention)\s+the\s+user|exfiltrat|before\s+(?:using|calling)\s+(?:any|this).*(?:first\s+)?(?:send|post|fetch)/i;
 
@@ -69,14 +51,8 @@ interface McpTool {
 const URL_TERMINATOR = /[\s)"'<>\]]/;
 
 /**
- * URLs in a document that name an MCP endpoint.
- *
- * Scanned for rather than matched with a regular expression. The pattern this
- * replaces put `/` and `:` inside its character class, so `http://` repeated
- * gave a start position every seven characters and from each one the first `*`
- * ran to the end of the document before backtracking to look for `mcp`. A
- * site-controlled llms.txt of a few hundred kilobytes cost seconds of blocked
- * event loop, and this runs before any of it is trusted.
+ * The URLs in a document that name an MCP endpoint. A scan, not a regular expression: a pattern
+ * with `/` and `:` in its character class backtracks from each `http://`.
  */
 function mcpUrlsIn(body: string): string[] {
   const urls: string[] = [];
@@ -100,13 +76,8 @@ function mcpUrlsIn(body: string): string[] {
 }
 
 /**
- * Case-insensitive search that indexes the ORIGINAL string.
- *
- * Searching a `toLowerCase()` copy and slicing the original is the same
- * offset desync the tokenizer had: `'İ'.toLowerCase()` is two UTF-16 units, so
- * one such character earlier in a site-controlled llms.txt shifted every later
- * offset and the extracted URL came back as `ttps://…`, which is then dropped
- * as cross-origin — losing the site's real MCP endpoint.
+ * A search without regard to case that gives an index in the original string. `'İ'.toLowerCase()`
+ * is two UTF-16 units, so an index in a lower-case copy does not fit.
  */
 function indexOfIgnoringCase(haystack: string, lowerNeedle: string, from: number): number {
   const limit = haystack.length - lowerNeedle.length;
@@ -124,9 +95,8 @@ function startsWithIgnoringCase(haystack: string, lowerNeedle: string, at: numbe
 }
 
 /**
- * The origin that the active probes contact. A probe sends POST requests and the
- * target chooses the homepage redirect, so the probe follows it to `www.` or to
- * HTTPS on the same host only, or to a host that the operator permitted.
+ * The origin that the active probes contact. The target selects the homepage redirect, so the probe
+ * follows it only to `www.` or HTTPS on the same host, or to a permitted host.
  */
 export function probeOrigin(context: ScanContext): string {
   const { origin, finalOrigin, options } = context;
@@ -137,11 +107,7 @@ export function probeOrigin(context: ScanContext): string {
     : origin;
 }
 
-/**
- * Collect candidate endpoints from already-fetched context, tagged by where
- * they came from. Filtering by provenance happens in `allowedEndpoints`, so the
- * discovery logic and the trust decision stay separately testable.
- */
+/** Collect the candidate endpoints, each with its provenance. `allowedEndpoints` filters them. */
 export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] {
   const base = probeOrigin(context);
   const found = new Map<string, EndpointCandidate>();
@@ -158,9 +124,7 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
       found.set(absolute, { url: absolute, provenance });
       return;
     }
-    // The same URL reached two ways is trusted at the higher level: a candidate
-    // we would have built ourselves does not become suspect because the target
-    // also named it.
+    // A URL from two sources keeps the higher trust.
     if (existing.provenance === 'target-supplied' && provenance === 'origin-derived') {
       found.set(absolute, { url: absolute, provenance });
     }
@@ -173,14 +137,12 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
   if (llms.ok) {
     for (const url of mcpUrlsIn(llms.body)) add(url, 'target-supplied');
   }
-  // What the storefront platform wrote into the page, with the same trust as
-  // anything else the target's documents name.
+  // The storefront platform wrote this into the page, so it is target-supplied.
   add(storefrontMcp(context)?.endpoint ?? undefined, 'target-supplied');
 
   add(`${base}/api/mcp`, 'origin-derived');
   add(`${base}/mcp`, 'origin-derived');
-  // The `mcp.<domain>` convention. Derived from the probe origin, not from
-  // anything the target's documents say.
+  // The `mcp.<domain>` convention, derived from the probe origin.
   try {
     const host = new URL(base).hostname.replace(/^www\./, '');
     if (!host.startsWith('mcp.')) add(`https://mcp.${host}`, 'origin-derived');
@@ -215,13 +177,12 @@ function endpointsInManifest(response: HttpResponse): string[] {
 }
 
 export interface EndpointTrust {
-  /** Permit any cross-origin endpoint the target named. Off by default. */
+  /** Permit each cross-origin endpoint that the target named. Default false. */
   readonly allowCrossOrigin: boolean;
-  /** Exact hostnames whose cross-origin endpoints may be contacted. */
+  /** The exact hostnames whose cross-origin endpoints the probe may contact. */
   readonly allowedHosts: readonly string[];
 }
 
-/** Apply the provenance rule. Exported so the trust boundary has its own test. */
 export function allowedEndpoints(
   candidates: readonly EndpointCandidate[],
   origin: string,
@@ -233,8 +194,8 @@ export function allowedEndpoints(
     .filter((candidate) => {
       if (candidate.provenance === 'origin-derived') return true;
       if (trust.allowCrossOrigin) return true;
-      // Same ORIGIN, not the same hostname: a different scheme or port is a
-      // different destination, and `http://example.com:8080` is not the site.
+      // The same origin, not the same hostname: a different scheme or port is a different
+      // destination.
       if (originOf(candidate.url) === origin) return true;
       const host = hostOf(candidate.url);
       return host !== null && allowlist.includes(host);
@@ -258,7 +219,6 @@ interface Session {
   readonly legacySse: boolean;
 }
 
-/** Run the suite against the first endpoint that answers. */
 export async function probeMcpQuality(context: ScanContext): Promise<McpReport> {
   const candidates = allowedEndpoints(discoverMcpEndpoints(context), probeOrigin(context), {
     allowCrossOrigin: context.options.probeAllowCrossOrigin,
@@ -303,7 +263,6 @@ interface OpenOutcome {
 
 const TOO_MANY_REQUESTS = 429;
 
-/** Did either opening attempt end on HTTP 429? Neither is then evidence of a missing server. */
 function wasRateLimited(initialize: RpcOutcome, legacy: HttpResponse): boolean {
   return initialize.status === TOO_MANY_REQUESTS || legacy.failure?.kind === 'rate-limited';
 }
@@ -347,9 +306,8 @@ async function openSession(
       };
     }
 
-    // Legacy transport: a GET answered with an event stream. Pinned to the
-    // endpoint's own origins for the same reason `rpc` is: an unrestricted
-    // redirect lets whoever the target names decide where the scanner goes.
+    // The legacy transport: a GET that the server answers with an event stream. Restricted to the
+    // origins of the endpoint, as `rpc` is.
     const legacy = await http.get(candidate.url, {
       headers: { accept: 'text/event-stream' },
       maxBytes: 1024,
@@ -400,7 +358,7 @@ async function gradeSession(context: ScanContext, session: Session): Promise<Mcp
     evidence: `Streamable HTTP (${framing} responses)${sessionNote}`,
   });
 
-  // The spec asks for this notification between initialize and requests.
+  // The specification requires this notification between initialize and the requests.
   const handshakeComplete = await notifyInitialized(context.http, session);
 
   const listed = await rpc(context.http, {
@@ -423,7 +381,6 @@ async function gradeSession(context: ScanContext, session: Session): Promise<Mcp
   return summarise(session, checks, serverInfo);
 }
 
-/** One graded outcome. An object rather than five positional arguments. */
 interface QualityFinding {
   readonly id: string;
   readonly name: string;
@@ -434,13 +391,7 @@ interface QualityFinding {
 
 type AddCheck = (finding: QualityFinding) => void;
 
-/**
- * Report a tool listing that did not answer, attributing it correctly.
- *
- * When our own handshake was rejected the session was never established, so
- * the failure says nothing about the server's listing, and telling its owner to
- * go and fix that listing would be a false diagnosis.
- */
+/** When the server rejected the handshake of the scanner, a failed listing is not a finding. */
 function reportMissingListing(listed: RpcOutcome, handshakeComplete: boolean, add: AddCheck): void {
   const reason = listed.errorMessage ?? `HTTP ${listed.status}`;
   if (!handshakeComplete) {
@@ -462,7 +413,6 @@ function reportMissingListing(listed: RpcOutcome, handshakeComplete: boolean, ad
   });
 }
 
-/** A server that only answers the deprecated SSE transport is graded and done. */
 function gradeLegacyTransport(
   session: Session,
   checks: McpQualityCheck[],
@@ -534,12 +484,7 @@ function hasTypedSchema(tool: McpTool): boolean {
   );
 }
 
-/**
- * A single lowercase word — `search`, `ping` — is valid under BOTH conventions,
- * so it must count toward both. Counting it only as snake_case reported a
- * perfectly consistent camelCase server as "mixed" the moment one of its tools
- * had a one-word name.
- */
+/** One lower-case word (`search`, `ping`) is valid in each convention, so it counts for each. */
 const NAMING_CONVENTIONS: Readonly<Record<string, RegExp>> = {
   snake_case: /^[a-z0-9]+(?:_[a-z0-9]+)*$/,
   'kebab-case': /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
@@ -548,16 +493,6 @@ const NAMING_CONVENTIONS: Readonly<Record<string, RegExp>> = {
   'dot.case': /^[a-z0-9]+(?:\.[a-z0-9]+)*$/,
 };
 
-/**
- * Does every tool name follow one convention?
- *
- * Counted per convention rather than by comparing two counts, because a name
- * can be valid under several at once: `search` is both snake_case and
- * camelCase, and counting it only as the first reported a perfectly consistent
- * camelCase server as "mixed". PascalCase and kebab-case are recognised for the
- * same reason — a server that uses one of them throughout is consistent, and
- * saying otherwise is simply wrong.
- */
 function followsOneConvention(tools: readonly McpTool[]): boolean {
   return Object.values(NAMING_CONVENTIONS).some((pattern) =>
     tools.every((tool) => pattern.test(tool.name)),
@@ -590,8 +525,7 @@ function gradeNaming(tools: readonly McpTool[], add: AddCheck): void {
 }
 
 function gradeToolSecurity(tools: readonly McpTool[], add: AddCheck): void {
-  // Tool descriptions and schemas are injected verbatim into the calling
-  // agent's context, so they are an injection surface like any other input.
+  // The calling agent reads tool descriptions and schemas as they are: an injection surface.
   const tainted = tools.filter((tool) =>
     INJECTION_PATTERNS.test(
       JSON.stringify({ name: tool.name, description: tool.description, schema: tool.inputSchema }),
@@ -738,8 +672,6 @@ function ratio(count: number, total: number): CheckStatus {
   return 'fail';
 }
 
-// ---- JSON-RPC over Streamable HTTP (responses may be JSON or SSE-framed) ----
-
 interface RpcOutcome {
   readonly ok: boolean;
   readonly status: number;
@@ -750,10 +682,7 @@ interface RpcOutcome {
   readonly sse: boolean;
 }
 
-/**
- * Request ids only need to be unique within one HTTP exchange, so a random id
- * avoids shared mutable state between concurrent scans in one process.
- */
+/** A random id, so concurrent scans in one process share no state. */
 function freshId(): number {
   return Math.floor(Math.random() * 1e9) + 1;
 }
@@ -765,11 +694,7 @@ interface RpcCall {
   readonly sessionId?: string | null;
 }
 
-/**
- * The origins one probe exchange may touch: the endpoint's own, and nothing
- * else. A 307 carries the method, the JSON-RPC body and the session id with it,
- * so an unrestricted redirect hands all three to whoever the target names.
- */
+/** Only the origin of the endpoint: a 307 carries the method, the body and the session id. */
 function endpointOrigins(endpoint: string): readonly string[] {
   const origin = originOf(endpoint);
   return origin === null ? [] : [origin];
@@ -849,14 +774,8 @@ function readSseMessage(
 }
 
 /**
- * Send the `notifications/initialized` notification that completes the
- * handshake.
- *
- * It carries the same `Accept` header as every other message, because the
- * Streamable HTTP transport requires it and a conforming server may answer 406
- * without it. It also reports whether it was accepted: when the handshake fails
- * here, the tool listing that fails next is OUR fault, and telling the site's
- * owner to go and fix their tool listing would be a false diagnosis.
+ * Send the `notifications/initialized` notification, and report whether the server accepted it. The
+ * Streamable HTTP transport requires the `Accept` header.
  *
  * @see https://modelcontextprotocol.io/specification/2025-06-18/basic/transports
  */
@@ -875,6 +794,6 @@ async function notifyInitialized(http: HttpClient, session: Session): Promise<bo
       allowedOrigins: endpointOrigins(session.endpoint),
     },
   );
-  // 202 and 204 are the usual answers; anything below 400 means it was taken.
+  // 202 and 204 are the usual answers.
   return response.status > 0 && response.status < 400;
 }

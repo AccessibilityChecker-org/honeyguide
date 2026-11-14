@@ -1,9 +1,7 @@
 /**
- * Input that is present but wrong, at every boundary a check reads.
- *
- * Each case here is a value that used to be credited on presence alone:
- * a header with the right name and a meaningless value, a JSON field of the
- * wrong type, a date that does not parse, a `$ref` to nothing.
+ * Input that is present but wrong, at each boundary that a check reads: a header with the right
+ * name and a value without meaning, a JSON field of the wrong type, a date that does not parse, a
+ * `$ref` to nothing. Presence alone must not get credit.
  */
 
 import assert from 'node:assert/strict';
@@ -86,7 +84,7 @@ describe('autocomplete detail tokens follow the grammar', () => {
   });
 
   it('rejects tokens in the wrong order or an invalid combination', () => {
-    // Every one of these was accepted when the tokens were checked as a set.
+    // A check of the tokens as a set would accept each of these.
     for (const value of [
       'email shipping',
       'home given-name',

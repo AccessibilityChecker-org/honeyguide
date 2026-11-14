@@ -1,9 +1,6 @@
 /**
- * The scan budget as a real ceiling.
- *
- * These are the discriminating versions of the limit tests: each one is built
- * so that it FAILS when the control it names is removed, rather than passing
- * because the workload never approached the limit.
+ * The scan budget as a real limit. Each test fails when the control that it names is removed, and
+ * does not pass only because the load stays below the limit.
  */
 
 import assert from 'node:assert/strict';
@@ -87,11 +84,9 @@ describe('aggregate byte budget', () => {
     );
     assert.equal(budget.snapshot().bytesRead, totalRead);
 
-    // The cap assertion alone is satisfied by the bug it is here to catch:
-    // if five of the six reads come back as SUCCESSFUL EMPTY documents, the
-    // total is trivially under the cap and nothing downstream can tell that
-    // the scanner declined to read them. Every response must be either a
-    // complete read or an explicit budget failure -- never a silent fragment.
+    // The cap assertion alone is not sufficient: if five of the six reads come back as successful
+    // empty documents, the total is below the cap. Each response must be a complete read or an
+    // explicit budget failure, never a silent fragment.
     for (const response of responses) {
       if (response.failure !== null) {
         assert.equal(response.failure.kind, 'budget');

@@ -3,13 +3,8 @@ import { AGENT_IMPACT } from '../severity.js';
 import { attribute } from '../dom-utils.js';
 
 /**
- * A CAPTCHA or bot-challenge widget is present in the DOM. Most autonomous
- * agents are hard-blocked by these by design and cannot (and should not) solve
- * them, so any task path running through one is a dead end.
- *
- * Detects explicit INTERACTIVE challenge widgets (reCAPTCHA v2 checkbox,
- * hCaptcha, Cloudflare Turnstile), not the invisible reCAPTCHA v3 badge, which
- * does not block.
+ * The DOM has an interactive CAPTCHA widget (reCAPTCHA v2, hCaptcha, Cloudflare Turnstile), which
+ * blocks most agents by design. The invisible reCAPTCHA v3 badge does not block.
  */
 const CHALLENGE_SELECTORS = [
   '.g-recaptcha:not(.grecaptcha-badge)',
@@ -43,12 +38,12 @@ export const agentBlockingCaptcha = defineRule({
   wcag: null,
   selector: CHALLENGE_SELECTORS.join(', '),
   matches(node: Element): boolean {
-    // Exclude the non-blocking invisible reCAPTCHA v3 badge.
+    // The invisible reCAPTCHA v3 badge does not block.
     return !attribute(node, 'class').includes('grecaptcha-badge');
   },
   evaluate(node: Element) {
     this.data({ vendor: detectVendor(node) });
-    return false; // an interactive challenge on the path means the agent is blocked
+    return false; // an interactive challenge blocks the agent
   },
   messages: {
     fail: 'A CAPTCHA / bot challenge ({{vendor}}) is on this path. Most autonomous agents are hard-blocked here and cannot proceed.',

@@ -51,9 +51,8 @@ describe('URL policy: address classification', () => {
     ['IPv4-mapped loopback', 'http://[::ffff:127.0.0.1]/'],
     ['IPv4-mapped metadata', 'http://[::ffff:169.254.169.254]/'],
     ['NAT64-translated loopback', 'http://[64:ff9b::127.0.0.1]/'],
-    // The WHATWG parser rewrites `[::127.0.0.1]` to `[::7f00:1]`, so only the
-    // byte pattern is left to recognise. Missing this form classified the
-    // embedded loopback as a public address and let it through.
+    // The WHATWG parser writes `[::127.0.0.1]` as `[::7f00:1]`, so only the byte pattern identifies
+    // the form. The embedded loopback must not get the class of a public address.
     ['IPv4-compatible loopback', 'http://[::127.0.0.1]/'],
     ['IPv4-compatible metadata', 'http://[::169.254.169.254]/'],
     ['6to4 loopback', 'http://[2002:7f00:1::]/'],

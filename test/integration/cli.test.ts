@@ -28,9 +28,9 @@ import { RICH_HOME } from '../support/fixtures.js';
 import { originRoutedFetch, routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
 
-// The CLI has no resolver option, so the resolver of the URL policy is replaced
-// here. A test that needs a DNS answer gives one; each other lookup fails the
-// test, so no test of this file can depend on the resolver of the machine.
+// The CLI has no resolver option, so this mock supplies the resolver of the URL policy. A test that
+// needs a DNS answer gives one. Each other lookup fails the test, so no test of this file depends
+// on the resolver of the machine.
 vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(async (hostname: string) => {
     throw new Error(`this test gave no DNS answer for ${hostname}`);
@@ -72,9 +72,8 @@ function collector(): {
   };
 }
 
-// The transport is INJECTED, not swapped in on `globalThis`: the CLI's default
-// transport pins DNS answers and ignores the global fetch on purpose, so a test
-// that replaced the global would be testing a path the CLI does not take.
+// The tests inject the transport and do not change `globalThis`: the default transport of the CLI
+// pins DNS answers and ignores the global fetch.
 let currentFetch: typeof fetch;
 
 beforeEach(() => {
@@ -180,7 +179,7 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
   });
 
   it('gives no findings from a jsdom that has no CSS cascade', async () => {
-    // jsdom 25 reported 2,048 links of one real page that a browser hides.
+    // In jsdom 25, the scan reports 2,048 links of one real page that a browser hides.
     const dom = await domSummaryFor('', jsdomVersion(30));
     assert.deepEqual(Object.keys(dom), ['error']);
     assert.match(String(dom['error']), /jsdom 30 .*31 or later/);
@@ -1188,8 +1187,7 @@ describe('CLI: the child process of --dom', () => {
 
 describe('CLI: the default transport', () => {
   it('scans over the pinned transport when no fetch is injected', async () => {
-    // Every other case injects a transport, which is the one path the CLI's
-    // default does NOT take. This one lets `main` build its own.
+    // Each other case injects a transport. This case lets `main` build its own.
     const { createServer } = await import('node:http');
     const server = createServer((request, response) => {
       const body = request.url === '/' ? RICH_HOME : 'not here';

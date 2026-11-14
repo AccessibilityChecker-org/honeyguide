@@ -1,9 +1,7 @@
 /**
- * The metadata layer: guidance, impact and audience membership.
- *
- * These assertions exist so the catalog and the check registry cannot drift:
- * a renamed check with an orphaned guidance entry is a silent regression that
- * only shows up as a blank panel in whatever renders the report.
+ * The metadata layer: guidance, impact and audience membership. These assertions keep the catalog
+ * and the check registry the same: a renamed check with a guidance entry that no check uses shows
+ * only as an empty panel in the report.
  */
 
 import assert from 'node:assert/strict';

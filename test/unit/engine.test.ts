@@ -176,10 +176,9 @@ describe('scan input validation', () => {
   });
 
   it('records a throwing rule as inconclusive and keeps going', () => {
-    // The old version of this test used an ordinary fixture and asserted that
-    // violations was an array, which stays true whether or not the engine
-    // isolates exceptions at all. This drives a rule that definitely throws,
-    // proves it was invoked, and proves the rule after it still ran.
+    // An assertion that `violations` is an array holds with and without exception isolation. This
+    // test runs a rule that throws, proves that the engine called it, and proves that the next rule
+    // ran.
     const dom = new JSDOM('<!doctype html><body><p id="target">hi</p></body>');
     try {
       let thrown = 0;
@@ -250,9 +249,9 @@ describe('reported targets', () => {
   }
 
   it('escapes ids that are not valid CSS identifiers', () => {
-    // CSS.escape does not exist in Node, so the fallback is the path every CLI
-    // and jsdom run takes. A leading digit needs a HEX escape: `#\\2col` parses
-    // as U+002C followed by `ol` and matches nothing.
+    // CSS.escape does not exist in Node, so each CLI run and each jsdom run uses the fallback. A
+    // leading digit needs a hex escape: `#\\2col` parses as U+002C followed by `ol` and matches
+    // nothing.
     assert.equal(typeof (globalThis as { CSS?: unknown }).CSS, 'undefined');
     for (const id of ['2col', '-1thing', ':r0:', 'w-1/2', 'a b', '--x', 'ünï']) {
       assertTargetsResolve(
@@ -298,7 +297,7 @@ describe('messages shown to a reader', () => {
         help: 'This control needs a name an agent can read.',
         messages: { fail: 'expected "{{expected}}" here' },
         evaluate() {
-          // Deliberately reports a failure WITHOUT calling this.data(...).
+          // Reports a failure without a call of this.data(...), on purpose.
           return false;
         },
       });
@@ -314,10 +313,9 @@ describe('messages shown to a reader', () => {
 
 describe('enrich() with caller-supplied results', () => {
   it('counts only the four declared impact levels', () => {
-    // `enrich` accepts anything shaped enough like a results object, so the
-    // level is caller data. Incrementing it unchecked wrote `undefined + 1`
-    // under a key outside ImpactTally — the declared return type — and the
-    // finding then vanished from the summary instead of being counted.
+    // `enrich` accepts each object shaped like a results object, so the level is caller data. An
+    // unknown level must not write `undefined + 1` to a key outside ImpactTally, and the summary
+    // must still count the finding.
     const enriched = enrich({
       violations: [
         // A partial block: the caller stated a level and nothing else.
@@ -348,9 +346,8 @@ describe('enrich() with caller-supplied results', () => {
 
 describe('what a rule records reaches the result', () => {
   it('reports the elements a rule named with relatedNodes()', () => {
-    // `this.relatedNodes()` was collected and then dropped on the floor: the
-    // context stored them, `NodeResult` had nowhere to put them, and
-    // `define-rule.ts` told rule authors both engines kept them.
+    // Both engines keep the elements of `this.relatedNodes()`: the context stores them, and
+    // `NodeResult` has `relatedTargets` for them.
     const dom = new JSDOM(
       '<!doctype html><body><button id="go">Go</button><label id="lab">Go</label></body>',
     );
@@ -391,11 +388,9 @@ describe('what a rule records reaches the result', () => {
 
 describe('cost of serializing results', () => {
   it('stays linear in sibling count when many nodes are reported', async () => {
-    // `[...parent.children].filter(...).indexOf(element)` copies a live
-    // collection and then searches it, once per reported node and again for
-    // each ancestor, so serializing findings was quadratic in sibling count: a
-    // category page with a thousand sibling links took 15 seconds inside
-    // `scanDom()`, which has no deadline and no abort signal.
+    // `[...parent.children].filter(...).indexOf(element)` copies a live collection and then
+    // searches it, for each reported node and for each ancestor. That is quadratic in the sibling
+    // count, inside `scanDom()`, which has no deadline and no abort signal.
     const doms: JSDOM[] = [];
     const reported = (doc: Document): number => {
       const results = scanDom(doc, { rules: ['ambiguous-control-name'] });
@@ -454,8 +449,8 @@ describe('cost of serializing results', () => {
 
 describe('targets', () => {
   it('keeps a shadow-DOM target instead of dropping it', () => {
-    // axe writes a shadow-DOM target as a nested array, one selector per
-    // boundary. Filtering to strings dropped those targets entirely.
+    // axe writes a shadow-DOM target as a nested array, one selector for each boundary. The result
+    // must keep those targets.
     const enriched = enrich({
       violations: [
         { id: 'x', nodes: [{ target: [['#host', 'button']], html: '' }] },

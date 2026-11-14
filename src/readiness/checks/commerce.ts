@@ -1,9 +1,4 @@
-/**
- * Commerce and payments checks: can a shopping agent find the products, load
- * the cart, and pay without scraping? Applicable only on detected commerce
- * surfaces, and `na` otherwise, so a site that sells nothing is never
- * penalised for not speaking a commerce protocol.
- */
+/** Commerce and payment checks. They apply only to a site with commerce, and are `na` otherwise. */
 
 import { isChallengePage } from '../bot-protection.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';

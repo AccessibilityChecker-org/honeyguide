@@ -1,14 +1,6 @@
 /**
- * Builds the shared context a readiness scan runs against.
- *
- * Ordering matters: the homepage is fetched FIRST and on its own. A site that
- * does not answer at all is not a scan result, and firing forty requests at a
- * dead origin before working that out is both slow and rude. Everything else
- * then runs in parallel through the client's concurrency gate.
- *
- * Every fetch here is one line plus the check that reads it, and the full list
- * is documented in the README under "What the scanner sends to your site".
- * Adding a fetch means updating that list.
+ * Builds the shared context of a readiness scan. The README lists each fetch under "What the
+ * scanner sends to your site": update that list when you add a fetch.
  */
 
 import { errorMessage } from '../errors.js';
@@ -49,17 +41,11 @@ import {
 } from './support.js';
 import { PROBE_USER_AGENTS } from './bots.js';
 
+/** The User-Agent of the requests of the scanner. */
 export const DEFAULT_USER_AGENT =
   'Honeyguide-Readiness/1.0 (+https://github.com/AccessibilityChecker-org/honeyguide)';
 
-/**
- * Per-response byte caps by document kind.
- *
- * A well-known JSON document has no business being megabytes, so capping by
- * kind bounds a scan far more tightly than one global limit would. All caps
- * derive from `maxResponseBytes`, so lowering that option genuinely lowers
- * every cap rather than being quietly overridden here.
- */
+/** The byte cap for each kind of document. Each cap derives from `maxResponseBytes`. */
 type DocumentKind = 'html' | 'text' | 'json' | 'openapi';
 
 const KIND_CEILINGS: Readonly<Record<DocumentKind, number>> = {
@@ -80,7 +66,6 @@ function capsFor(options: ResolvedReadinessOptions): Readonly<Record<DocumentKin
   };
 }
 
-/** Which kind each well-known resource is. */
 const RESOURCE_KINDS: Readonly<Record<ResourceKey, DocumentKind>> = {
   llms: 'text',
   llmsFull: 'text',
@@ -113,12 +98,8 @@ const NON_CONTENT_EXTENSION =
 const NON_HTTP_SCHEME = /^(?:mailto:|tel:|javascript:|sms:|data:)/i;
 
 /**
- * Turning the user-agent probes off removes a measurement, not a problem.
- *
- * `agent-ua-reachability` carries weight 7 and drops out of the core
- * denominator when it is `na`, so the score with the flag is not comparable to
- * the score without it. Say so in the report rather than leaving the caller to
- * infer it from `coverage.unmeasured`.
+ * Without the user-agent probes, `agent-ua-reachability` (weight 7) leaves the core denominator.
+ * The report says so, because the score does not compare with a normal score.
  */
 export function noteDisabledProbes(context: ScanContext): void {
   if (context.uaProbes !== null) return;
@@ -128,7 +109,6 @@ export function noteDisabledProbes(context: ScanContext): void {
   );
 }
 
-/** A fresh recorder. Behaviour rather than a flag, so a reader cannot narrow it away. */
 function createResourceAccess(): ResourceAccess {
   let touchedUnfetched = false;
   let firstReason: string | null = null;
@@ -151,11 +131,8 @@ function createResourceAccess(): ResourceAccess {
 }
 
 /**
- * Put a recording getter on the refused responses, and only on those.
- *
- * The getters go on the object a check will actually read. Copying a wrapped
- * object — spreading it into the context, say — fires every getter once at
- * build time and hands the checks plain values, which records nothing.
+ * Put a recording getter on the refused responses only. The getters go on the object that a check
+ * reads: a copy of that object calls each getter and records nothing.
  */
 function recordReadsOn<T extends Readonly<Record<keyof T, HttpResponse>>>(
   target: T,
@@ -183,15 +160,8 @@ interface FanOutGroups {
 }
 
 /**
- * Record reads of the two fan-out groups that are not plain response records.
- *
- * `recordReadsOn` handles `resources` and the fixed pages, which are objects
- * of responses. Interior pages are an array and the user-agent probes are an
- * array of `{ name, response }`, so each needs its own getter — and the probes
- * were the group nobody remembered. A refused probe has `ok: false`, which
- * `agent-ua-reachability` counts as "blocked", so a spent request budget
- * produced "all AI agent user-agents blocked" on the heaviest core check,
- * weight 7, with a remediation blaming the operator's WAF.
+ * Record the reads of the interior pages and the user-agent probes, which are arrays. A refused
+ * probe has `ok: false`, which `agent-ua-reachability` would count as a block.
  */
 function recordGroupReads(
   context: ScanContext,
@@ -226,16 +196,8 @@ function recordGroupReads(
 }
 
 /**
- * Everything a scan learns about an ORIGIN, as opposed to a page on it.
- *
- * Of the forty-odd requests a scan makes, one is the page under test and the
- * rest are about the site: robots.txt, the sitemap, the soft-404 probe, the
- * trust pages, the AI user-agent probes, the well-known documents, a sample of
- * interior pages. A scanner that audits many pages of one site should fetch
- * all of that once and reuse it, which is what `scanOrigin` and `scanPage`
- * expose. This object is that reusable half. Its responses are kept RAW: the
- * read-recording getters that mark a starved check `unmeasured` are installed
- * per page context, because each page scan has its own recorder.
+ * The data of a scan about an origin, which each page scan uses. The responses are raw: each page
+ * context installs its own read-recording getters.
  */
 export interface OriginContext {
   readonly origin: string;
@@ -250,13 +212,8 @@ export interface OriginContext {
   readonly readable: readonly InteriorPage[];
   readonly openapi: OpenApiSummary | null;
   readonly warnings: string[];
-  /**
-   * Requests of the origin scan that stayed rate limited (HTTP 429), so the
-   * checks that read them are unmeasured. The origin scan sets it. A page scan
-   * can run on another client, so it reads the count here, not from its client.
-   */
+  /** The origin requests that stayed rate limited. A page scan can run on another client. */
   rateLimited: number;
-  /** Set by the origin scan when probing is on. Page contexts carry it over. */
   mcpReport: McpReport | null;
   readonly probes: OriginProbes;
 }
@@ -265,23 +222,19 @@ function freshProbes(): OriginProbes {
   return { links: new Map(), apiError: null, jsonRpc: null };
 }
 
-/** Bytes an AI user-agent probe reads: status plus enough body to recognise a challenge page. */
+/** The bytes of an AI user-agent probe: sufficient to recognise a challenge page. */
 const UA_PROBE_BYTES = 64 * 1024;
 
-/**
- * An origin whose homepage gave nothing to build on: no answer, a block, or a
- * consent or login page on another site. The scan fetched nothing else.
- */
+/** An origin whose homepage gave no usable page. The scan fetched nothing else. */
 export interface UnreachedOrigin {
   readonly reached: false;
   readonly home: HttpResponse;
-  /** Whether `home` is a block, no answer, or a page that the `gate` field describes. */
   readonly homeAccess: PageAccess;
   /** The host of the consent or login page where the homepage landed. */
   readonly gate?: string;
 }
 
-/** Fetch the origin-level half of a scan. Never throws; an unreachable homepage gives an `UnreachedOrigin`. */
+/** Fetch the origin-level half of a scan. Never throws. */
 export async function buildOriginContext(
   http: HttpClient,
   origin: string,
@@ -301,8 +254,6 @@ export async function buildOriginContext(
   }
   const homeDocument = okDocument(home);
 
-  // The scan rejects such an origin, so the caller never sees the results of
-  // the fan-out of some forty requests below.
   const homeAccess = classifyAccess(home, homeDocument.text.length);
   if (homeAccess.access !== 'ok') return { reached: false, home, homeAccess };
 
@@ -313,9 +264,8 @@ export async function buildOriginContext(
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
 
-  // One fan-out. Interior pages depend only on the homepage's links, so they
-  // go out alongside the well-known documents rather than in a second wave
-  // after them; two waves cost a whole round of latency on every scan.
+  // The interior pages depend only on the links of the homepage, so they go in the same set of
+  // parallel requests as the well-known documents.
   const getPage = sharedPageGetter(http, caps.html);
   const homeLinks = {
     document: homeDocument,
@@ -344,9 +294,7 @@ export async function buildOriginContext(
   const readable = sampled.filter((page) => !carriesNoEvidence(page.response.failure));
   const graded = gradeUaProbeRateLimits(uaProbes, http.rateLimited - rateLimitedBefore);
 
-  // Validation runs a JSON-schema validator over a stranger's document, so it
-  // is bounded like a request is; a document that takes longer than one is
-  // reported as unparseable rather than allowed to hold the scan.
+  // The validator runs on a remote document, so it has a time limit.
   const candidates = openApiResponses(resources, linkedApiDescriptions);
   const openapi = await boundedOpenApi(http, candidates, options.timeoutMs, warnings);
 
@@ -370,15 +318,10 @@ export async function buildOriginContext(
 }
 
 /**
- * Decide what an HTTP 429 to an AI user-agent probe means.
+ * Decide what an HTTP 429 to an AI user-agent probe means. When no request with the user agent of
+ * the scanner got a 429, the site singled out the AI user agents: a block.
  *
- * When no request with the scanner's own user agent got a 429 in the same
- * fan-out, the site singled out the AI user agents. That is a block, and
- * `agent-ua-reachability` must grade it. Only when the baseline requests were
- * rate limited too does the 429 say nothing about the agents.
- *
- * @param fanOutRateLimited the rate-limited requests of the whole fan-out,
- *   the probes included
+ * @param fanOutRateLimited the rate-limited requests of the origin scan, the probes included
  */
 function gradeUaProbeRateLimits(
   uaProbes: readonly UaProbe[] | null,
@@ -400,20 +343,12 @@ function gradeUaProbeRateLimits(
   };
 }
 
-/** The page half of a scan: one response, read against an origin's material. */
 export interface PageUnderTest {
   readonly url: string;
   readonly response: HttpResponse;
 }
 
-/**
- * Assemble the context the checks read, for one page on a scanned origin.
- *
- * The read-recording getters go on THIS object and on a fresh copy of the
- * resource map: copying a wrapped object fires every getter once at build
- * time and hands the checks plain values, which records nothing, so the
- * origin keeps raw responses and each page wraps its own.
- */
+/** Build the context that the checks read, for one page on a scanned origin. */
 export function buildPageContext(
   http: HttpClient,
   originContext: OriginContext,
@@ -467,15 +402,10 @@ export function buildPageContext(
     warnings,
   };
 
-  // On the context itself, because a check reads `context.robots`, not the
-  // object it was copied from.
+  // On the context itself, because a check reads `context.robots`.
   recordReadsOn(context, pageResponses, access);
-  // A page the budget refused carries no evidence about the site, so it must
-  // not be graded. Dropping it silently was worse than grading it: the check
-  // then reported "no same-origin interior links found on the homepage", a
-  // positive claim about a site whose links the scan simply stopped following.
-  // Recording the read instead makes it `na` and `unmeasured`, like every
-  // other check starved of a request.
+  // A page that the budget refused carries no evidence. The recorded read makes the check `na` and
+  // `unmeasured`.
   recordGroupReads(context, access, { sampled, readable, uaProbes });
   recordLinkedReads(context, access, originContext.linkedApiDescriptions);
   return context;
@@ -499,12 +429,8 @@ async function fetchWellKnownResources(
 }
 
 /**
- * Fetch the API descriptions the homepage's `Link` header names.
- *
- * A target that is one of the fixed OpenAPI paths is skipped, because the
- * well-known fan-out already fetches it. The fixed paths count on the final
- * origin too: a homepage that redirects to `www` resolves `</openapi.json>`
- * there, and the apex path usually redirects to the same document.
+ * Fetch the API descriptions that the `Link` header of the homepage names. A target on a fixed
+ * OpenAPI path is skipped, because the origin scan already fetches it.
  */
 async function fetchLinkedApiDescriptions(
   http: HttpClient,
@@ -520,10 +446,8 @@ async function fetchLinkedApiDescriptions(
 }
 
 /**
- * Policy refusals that a public client meets too: the target is not on the
- * public web, or its host name has no address. The site chose that target, so
- * the refusal is a fact about the site and grades like a target that did not
- * answer.
+ * The policy refusals that a public client gets too. The site selected the target, so the refusal
+ * grades like a target that did not answer.
  */
 const SITE_DEFECT_REFUSALS: ReadonlySet<string> = new Set([
   'non-public-address',
@@ -537,11 +461,7 @@ function wasRefusedByScanner(response: HttpResponse): boolean {
   return !(failure.kind === 'refused' && SITE_DEFECT_REFUSALS.has(failure.reason ?? ''));
 }
 
-/**
- * A Link target that the scanner refused is a document the scan did not read,
- * so a check that reads the list is marked unmeasured, like a check that reads
- * a refused well-known document.
- */
+/** A check that reads a refused Link target becomes unmeasured. */
 function recordLinkedReads(
   context: ScanContext,
   access: ResourceAccess,
@@ -569,14 +489,12 @@ export interface FixedPages {
   readonly privacy: HttpResponse;
 }
 
-/** The typed origin, and the origin and URL where the homepage landed. */
 interface Landing {
   readonly origin: string;
   readonly finalOrigin: string;
   readonly finalUrl: string;
 }
 
-/** What the homepage tells the trust-page lookup: its links and where it landed. */
 interface HomeLinks {
   readonly document: HtmlDocument;
   readonly finalOrigin: string;
@@ -585,13 +503,9 @@ interface HomeLinks {
   readonly homeText: string;
 }
 
-/** A GET of an HTML page at the scan's HTML cap. */
 type PageGetter = (url: string) => Promise<HttpResponse>;
 
-/**
- * One request per URL for the trust lookup and the interior sample together.
- * A footer link to `/company/about` is usually both a trust page and a sample.
- */
+/** One request for each URL: a footer link is often a trust page and an interior sample. */
 function sharedPageGetter(http: HttpClient, maxBytes: number): PageGetter {
   const pending = new Map<string, Promise<HttpResponse>>();
   return (url) => {
@@ -606,11 +520,9 @@ function sharedPageGetter(http: HttpClient, maxBytes: number): PageGetter {
 type TrustVerdicts = ScanContext['trustPagesVerified'];
 
 interface TrustPattern {
-  /** The root paths to try, primary first. */
   readonly paths: readonly [string, ...string[]];
-  /** A last path segment that names this page. */
   readonly slug: RegExp;
-  /** Link text that is the name of this page, and not a sentence that starts with it. */
+  /** The link text that is the name of this page, not a sentence that starts with it. */
   readonly text: RegExp;
 }
 
@@ -632,19 +544,12 @@ const TRUST_PATTERNS: Readonly<Record<TrustPageKind, TrustPattern>> = {
   },
 };
 
-/**
- * Trust pages sit near the top of a site. A link deeper than this that says
- * "Privacy" is an article about privacy, not the site's own policy.
- */
+/** A deeper link that says "Privacy" is an article about privacy, not the policy of the site. */
 const MAX_TRUST_LINK_DEPTH = 2;
 
-/**
- * A slug alone names the page only one level down: `/blog/privacy` is a post,
- * and `/privacy` is the policy.
- */
+/** A slug alone names the page only one level down: `/blog/privacy` is a post. */
 const MAX_SLUG_ONLY_DEPTH = 1;
 
-/** A first path segment such as `en`, `nl` or `en-US`. */
 const LOCALE_SEGMENT = /^([a-z]{2})(?:[-_][A-Za-z]{2,4})?$/;
 
 async function fetchFixedPages(
@@ -654,9 +559,8 @@ async function fetchFixedPages(
   { getPage, homeLinks }: { readonly getPage: PageGetter; readonly homeLinks: HomeLinks },
 ): Promise<{ readonly fixedPages: FixedPages; readonly trustPagesVerified: TrustVerdicts }> {
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
-  // A crawler that follows the homepage redirect reads the files on that host,
-  // so every request here goes to `finalOrigin`. The exception is a trust page
-  // that only the typed host has after a redirect to another site.
+  // A crawler follows the homepage redirect, so each request here goes to `finalOrigin`. The
+  // exception is a trust page that only the typed host has after a redirect to another site.
   const movedSite = !isSameSite(origin, finalOrigin);
   const trustPage = async (kind: TrustPageKind): Promise<TrustLookup> => {
     const { homeText } = homeLinks;
@@ -667,7 +571,6 @@ async function fetchFixedPages(
     return kept.real && isSameSite(origin, kept.response.url) ? kept : landed;
   };
   const robotsRequest = http.get(`${finalOrigin}/robots.txt`, { maxBytes: caps.text });
-  // The sitemap waits for robots.txt only, because the URLs it declares come first.
   const sitemapRequest = robotsRequest.then(async (robots) =>
     fetchSitemap(http, {
       origin,
@@ -686,8 +589,8 @@ async function fetchFixedPages(
     trustPage('privacy'),
   ]);
 
-  // The typed host has its own page for a missing path, so a trust page from
-  // that host needs that page as the reference.
+  // The typed host has its own page for a missing path, so a trust page from that host needs that
+  // page as the reference.
   const fromTypedHost = [about, contact, privacy].some(
     (lookup) => movedSite && lookup.real && isSameSite(origin, lookup.response.url),
   );
@@ -695,7 +598,7 @@ async function fetchFixedPages(
     ? await http.get(`${origin}${probePath}`, { maxBytes: caps.html })
     : notFound;
 
-  // A page that matches a soft-404 page is the fallback of its host for any path.
+  // A page that matches a soft-404 page is the fallback of its host.
   const fallbackTexts = [notFound, typedNotFound]
     .filter((missing) => missing.ok)
     .map((missing) => normalisedText(missing));
@@ -721,11 +624,8 @@ async function fetchFixedPages(
 }
 
 /**
- * Where to look for one trust page, in order: the page the homepage links to,
- * the fixed root paths, then the primary path under the homepage's locale.
- *
- * The link comes first because it is the URL that the site itself uses. No
- * fixed root path reaches an about page at `/en-US/about`.
+ * The URLs of one trust page, in order: the link on the homepage (the URL that the site uses), the
+ * fixed root paths, then the primary path under the locale.
  */
 function trustPageUrls(
   kind: TrustPageKind,
@@ -734,10 +634,8 @@ function trustPageUrls(
 ): readonly [string, ...string[]] {
   const { paths } = TRUST_PATTERNS[kind];
   const locale = localePrefix(homeLinks);
-  // The fixed paths go to the host where the homepage landed, like every other request.
   const rooted = paths.map((path) => `${homeLinks.finalOrigin}${path}`);
-  // Only the primary path under the locale: each extra guess is one more
-  // sequential request on a site that has no such page.
+  // Only the primary path: each more path is one more request in sequence.
   const localized = locale === null ? [] : [`${homeLinks.finalOrigin}/${locale}${paths[0]}`];
   const first =
     linkedTrustPage(kind, origin, homeLinks, locale) ?? `${homeLinks.finalOrigin}${paths[0]}`;
@@ -745,13 +643,11 @@ function trustPageUrls(
   return [first, ...rest];
 }
 
-/** The fixed root paths of one trust page on the host that the user gave. */
 function typedHostUrls(kind: TrustPageKind, origin: string): readonly [string, ...string[]] {
   const [primary, ...variants] = TRUST_PATTERNS[kind].paths;
   return [`${origin}${primary}`, ...variants.map((path) => `${origin}${path}`)];
 }
 
-/** The first same-origin homepage link that names this trust page, if any. */
 function linkedTrustPage(
   kind: TrustPageKind,
   origin: string,
@@ -760,8 +656,7 @@ function linkedTrustPage(
 ): string | null {
   const pattern = TRUST_PATTERNS[kind];
   for (const link of homeLinks.document.links()) {
-    // A relative link resolves against the page it is on. On a homepage that
-    // redirects to `/en-US/`, `about` means `/en-US/about`, not `/about`.
+    // On a homepage that redirects to `/en-US/`, the relative link `about` means `/en-US/about`.
     const candidate = internalPath(link.href, origin, homeLinks.homeUrl);
     if (candidate !== null && namesTrustPage(pattern, link.text, candidate.path, locale)) {
       return candidate.url;
@@ -770,7 +665,6 @@ function linkedTrustPage(
   return null;
 }
 
-/** Does this link name the trust page, by its text or by its path after the locale? */
 function namesTrustPage(
   pattern: TrustPattern,
   linkText: string,
@@ -785,10 +679,8 @@ function namesTrustPage(
 }
 
 /**
- * The first path segment of the homepage URL, when it is a locale.
- *
- * A two-letter segment is a locale only when the page language agrees with it:
- * `/en-US/` on an English page is one, `/my/` on an English page is not.
+ * The first path segment of the homepage URL, when it is a locale. The page language must agree:
+ * `/my/` on an English page is not a locale.
  */
 function localePrefix(homeLinks: HomeLinks): string | null {
   const { pathname } = new URL(homeLinks.homeUrl);
@@ -798,17 +690,12 @@ function localePrefix(homeLinks: HomeLinks): string | null {
   return language !== undefined && language === pageLanguage ? first : null;
 }
 
-/** One trust page lookup: the response, and whether it is a real page. */
 interface TrustLookup {
   readonly response: HttpResponse;
   readonly real: boolean;
 }
 
-/**
- * The first of these URLs that gives a real page, tried in sequence because
- * most sites answer the first URL. A stub or a copy of the homepage does not
- * stop the search.
- */
+/** The first of these URLs that gives a real page, tried in sequence. */
 async function firstRealPage(
   getPage: PageGetter,
   urls: readonly [string, ...string[]],
@@ -862,14 +749,7 @@ async function sampleInteriorPages(
   );
 }
 
-/**
- * Pick same-origin, content-looking links from the homepage, preferring a
- * spread of first path segments so the sample is not four blog posts.
- *
- * Links are matched against the FINAL origin too: an apex that redirects to www
- * has links pointing at where it landed. A relative link resolves against the
- * final URL, because a homepage on `/en-us/` links to `guide` under that path.
- */
+/** Select same-origin content links from the homepage, spread over the first path segments. */
 function sampleInternalLinks(
   document: HtmlDocument,
   origin: string,
@@ -889,7 +769,6 @@ function sampleInternalLinks(
     else bucket.push(candidate.url);
   }
 
-  // Round-robin across first segments, so the sample spans the site.
   const buckets = [...bySegment.values()];
   const chosen: string[] = [];
   while (chosen.length < limit && buckets.some((bucket) => bucket.length > 0)) {
@@ -918,19 +797,14 @@ function internalPath(
   if (url.origin !== origin && url.origin !== originOf(finalUrl)) return null;
   const path = url.pathname.replace(/\/+$/, '');
   if (path === '') return null;
-  // De-duplicate on the path so the sample is not four variants of one page,
-  // but FETCH what the site linked to. Dropping the query turned
-  // `/product?sku=A1` into `/product`, which on a query-addressed CMS is a URL
-  // the site never published: the resulting 404 was then reported as the
-  // site's failure to render interior pages.
+  // The request keeps the query: on a CMS that addresses pages by query, `/product` is not the URL
+  // of `/product?sku=A1`.
   return { url: url.origin + path + url.search, path };
 }
 
 /**
- * The host of a consent or login page on another site, or null.
- *
- * Such a page must send the visitor back, so its URL carries a URL of a host
- * that the redirect passed.
+ * The host of a consent or login page on another site, or null. Such a page must send the visitor
+ * back, so its URL contains a URL of the first host.
  */
 function gateHost(home: HttpResponse): string | null {
   if (isSameSite(home.requestedUrl, home.url)) return null;
@@ -945,7 +819,6 @@ function gateHost(home: HttpResponse): string | null {
   return null;
 }
 
-/** True when the homepage landed on another site or on another path. */
 function landedElsewhere(origin: string, finalUrl: string): boolean {
   return !isSameSite(origin, finalUrl) || new URL(finalUrl).pathname !== '/';
 }

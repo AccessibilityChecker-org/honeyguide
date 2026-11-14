@@ -1,11 +1,5 @@
 /**
- * Honeyguide's standalone scanning engine.
- *
- * No axe-core dependency: it gathers candidate nodes per rule, runs the rule's
- * engine-neutral `evaluate`, and assembles a results object shaped like axe's
- * (violations / incomplete / passes / inapplicable, each with `nodes`) so
- * downstream code and expectations carry over. The axe adapter is an
- * ALTERNATIVE front end for the same rules; this engine is the default.
+ * The DOM scanning engine: it runs each rule on its candidate nodes, and gives axe-shaped results.
  */
 
 import { InvalidArgumentError } from '../errors.js';
@@ -19,37 +13,23 @@ import { assertKnownKeys, assertStringArray, isRecord, optionsObject } from '../
 
 type ResultKind = 'pass' | 'fail' | 'incomplete';
 
+/** One node of a finding. */
 export interface NodeResult {
-  /** A short, human-readable CSS path to the offending node. */
   readonly target: readonly string[];
-  /** The node's outer HTML, truncated. */
+  /** The markup of the node without its subtree, cut to a maximum length. */
   readonly html: string;
   readonly data: RuleData | null;
-  /** The rule's message for this outcome, with `{{token}}` values filled in. */
+  /** The message of the rule for this outcome, with the `{{token}}` values. */
   readonly message?: string;
-  /**
-   * Other elements the rule pointed at with `this.relatedNodes(...)`, as CSS
-   * paths. Empty when the rule named none. axe keeps these too, and a rule that
-   * runs on both engines should not lose them on one of them.
-   */
+  /** The CSS paths of the elements that the rule passed to `this.relatedNodes(...)`. */
   readonly relatedTargets: readonly string[];
 }
 
-/**
- * A node as it appears in an enriched result: this engine's fields, plus the
- * ones axe supplies when the findings came from there.
- *
- * `enrich` preserves everything an axe node carried, and these are what it
- * carries. Declaring only the four fields above meant the data was present at
- * runtime and invisible to a TypeScript consumer — the type saying it was not
- * there, which is the defect this exists to avoid.
- */
+/** A node in an enriched result: the fields of this engine, plus the fields that axe supplies. */
 export interface EnrichedNodeResult extends NodeResult {
-  /** axe's human-readable remediation for this node. */
   readonly failureSummary?: string;
-  /** axe's per-node severity, which is `null` on a passing rule. */
+  /** The severity that axe gives the node. `null` on a rule that passes. */
   readonly impact?: AxeImpact | null;
-  /** axe's per-check detail: the checks that passed, all matched, or none matched. */
   readonly any?: readonly unknown[];
   readonly all?: readonly unknown[];
   readonly none?: readonly unknown[];
@@ -64,6 +44,7 @@ export interface HoneyguideFindingMeta {
   readonly references: readonly string[];
 }
 
+/** The result of one rule: its metadata and its nodes. */
 export interface RuleResult {
   readonly id: string;
   readonly impact: AxeImpact;
@@ -75,6 +56,7 @@ export interface RuleResult {
   readonly nodes: readonly NodeResult[];
 }
 
+/** The results of a DOM scan, in the four lists of axe. */
 export interface ScanResults {
   readonly violations: RuleResult[];
   readonly incomplete: RuleResult[];
@@ -82,20 +64,17 @@ export interface ScanResults {
   readonly inapplicable: RuleResult[];
 }
 
+/** The options of `scanDom`. */
 export interface DomScanOptions {
   /** Restrict the run to these rule ids, with or without the `honeyguide-` prefix. */
   readonly rules?: readonly string[];
 }
 
 const MAX_NODE_HTML = 400;
-/**
- * How long a path may grow. Past this, undifferentiated nesting (a thousand
- * bare `<div>`s) would make every target a page of text; the chain is cut and
- * may then match more than one element, which the length itself signals.
- */
+/** The maximum length of a path. A longer chain is cut, and can match more than one element. */
 const MAX_CSS_PATH_SEGMENTS = 24;
 
-/** What `scan` will accept as a root. Structural, so jsdom and browser nodes both fit. */
+/** The roots that `scan` accepts. Structural, so jsdom nodes and browser nodes fit. */
 interface ScannableNode {
   readonly nodeType: number;
   readonly ownerDocument?: Document | null;
@@ -118,13 +97,7 @@ interface Scope {
   readonly root: ParentNode;
 }
 
-/**
- * Resolve and VALIDATE the root to scan.
- *
- * Callers reach for `scanDom()` with a jQuery object, a string of HTML or `null`
- * often enough that guessing is not good enough: each one gets a message
- * naming the problem instead of a `TypeError` from somewhere inside a rule.
- */
+/** Resolve and validate the root. A jQuery object, an HTML string or `null` gets a clear error. */
 function resolveScope(root: unknown): Scope {
   if (root === undefined || root === null) {
     const globalDocument = typeof document === 'undefined' ? null : document;
@@ -178,8 +151,7 @@ const KNOWN_SCAN_OPTIONS = ['rules'] as const;
 
 function selectRules(options: unknown): readonly Rule[] {
   const parsed = optionsObject(options, 'scanDom(options)');
-  // A misspelled option is silently the default scan otherwise, which is a
-  // different scan from the one that was asked for.
+  // Without this, a misspelled option silently gives the default scan.
   assertKnownKeys(parsed, KNOWN_SCAN_OPTIONS, 'scanDom(options)');
 
   const requested = parsed['rules'];
@@ -191,7 +163,6 @@ function selectRules(options: unknown): readonly Rule[] {
     id.startsWith(`${HONEYGUIDE_TAG}-`) ? id : `${HONEYGUIDE_TAG}-${id}`,
   );
 
-  // One good id and one typo used to run a partial scan without saying so.
   const unknown = wanted.filter((id) => !known.has(id));
   if (unknown.length > 0) {
     throw new InvalidArgumentError(
@@ -211,24 +182,16 @@ function selectRules(options: unknown): readonly Rule[] {
 }
 
 /**
- * Scan a Document or Element for agent-accessibility barriers. Synchronous, no
- * network.
+ * Scan a Document or Element for agent-accessibility barriers. Synchronous, no network.
  *
- * @throws {InvalidArgumentError} when `root` or `options` are not usable.
+ * @throws {InvalidArgumentError} when `root` or `options` is not valid.
  */
 export function scan(root?: unknown, options?: unknown): ScanResults {
   const scope = resolveScope(root);
   return runRules(scope.root, selectRules(options));
 }
 
-/**
- * Run a specific set of rules against an already-resolved scope.
- *
- * Exported so the engine's own guarantees can be tested with rules built for
- * the purpose: that a rule which throws is recorded as inconclusive rather than
- * ending the scan, and that the rules after it still run. Not re-exported from
- * the package root, because callers select rules by id through `scanDom`.
- */
+/** Run a set of rules against a resolved scope. Exported for the tests of the engine. */
 export function runRules(root: ParentNode, active: readonly Rule[]): ScanResults {
   return withScanMemo(root, () => runEachRule(root, active));
 }
@@ -239,8 +202,6 @@ function runEachRule(root: ParentNode, active: readonly Rule[]): ScanResults {
   const passes: RuleResult[] = [];
   const inapplicable: RuleResult[] = [];
 
-  // One memo of "is this element hidden?" for the whole scan: every rule asks
-  // it of the same elements, and the answer does not change mid-scan.
   const hidden: HiddenCache = new WeakMap();
   const memo: PathMemo = {
     positions: new WeakMap(),
@@ -288,18 +249,16 @@ function runEvaluate(rule: Rule, node: Element, context: RuleContext): RuleVerdi
 function gatherCandidates(root: ParentNode, rule: Rule, hidden: HiddenCache): Element[] {
   const found: Element[] = [];
   try {
-    // Include the root element itself when it matches, which page-level rules
-    // with an `html` selector rely on.
+    // Page-level rules with an `html` selector need the root element itself as a candidate.
     const asElement = root as Element;
     if (typeof asElement.matches === 'function' && asElement.matches(rule.selector)) {
       found.push(asElement);
     }
     for (const node of root.querySelectorAll(rule.selector)) found.push(node);
   } catch {
-    return []; // an invalid selector yields no candidates rather than an exception
+    return []; // an invalid selector gives no candidates
   }
-  // What is outside the accessibility tree is outside the rules too, unless a
-  // rule says otherwise: hidden controls are not barriers.
+  // Hidden controls are not barriers, unless the rule includes them.
   const reachable = rule.includeHidden
     ? found
     : found.filter((node) => !isHiddenFromAccessibility(node, hidden));
@@ -315,10 +274,7 @@ function safeMatches(rule: Rule, node: Element): boolean {
   }
 }
 
-/**
- * The `this` handed to a rule's `evaluate`. Arrow properties rather than
- * methods, so `this.data(...)` works no matter how the engine invokes the rule.
- */
+/** The `this` of `evaluate`. Arrow properties, so `this.data(...)` works for each call form. */
 class CollectingRuleContext implements RuleContext {
   private collected: RuleData | null = null;
   private relatedElements: readonly Element[] = [];
@@ -340,17 +296,9 @@ class CollectingRuleContext implements RuleContext {
   }
 }
 
-/**
- * Per-scan memo of each element's `:nth-of-type` position.
- *
- * Computed once per parent by one pass over its children. Walking the
- * preceding siblings per reported element was quadratic in sibling count and
- * blocked the event loop on a long product grid — and every rule reports into
- * the same parents, so the memo is shared across the scan.
- */
+/** The `:nth-of-type` position of each element, computed one time for each parent. */
 type PositionCache = WeakMap<Element, Map<Element, number | null>>;
 
-/** Everything `cssPath` memoises across one scan. */
 interface PathMemo {
   readonly positions: PositionCache;
   readonly singletons: SingletonCache;
@@ -366,14 +314,7 @@ function serializeNode(context: CollectingRuleContext, node: Element, memo: Path
   };
 }
 
-/**
- * The element's own tag, with its attributes, and a marker for what it contains.
- *
- * `outerHTML.slice(0, 400)` serialised the WHOLE subtree first and cut it
- * afterwards: on a deeply nested DOM that threw `RangeError` mid-scan, and on
- * a large one it copied megabytes to keep four hundred characters. This writes
- * only what the reader needs to recognise the element.
- */
+/** The start tag of the element. `outerHTML` throws `RangeError` on a deep DOM. */
 function shallowMarkup(node: Element): string {
   const tag = node.tagName.toLowerCase();
   let attributes = '';
@@ -386,14 +327,13 @@ function shallowMarkup(node: Element): string {
       break;
     }
   }
-  // A void element has no end tag; `<img></img>` is not markup that exists.
   if (VOID_ELEMENTS.has(tag)) return `<${tag}${attributes}>`.slice(0, MAX_NODE_HTML);
   const inner =
     node.childElementCount > 0 ? `...${node.childElementCount} child element(s)...` : ownText(node);
   return `<${tag}${attributes}>${inner}</${tag}>`.slice(0, MAX_NODE_HTML);
 }
 
-/** For an element without child elements only: `textContent` reads the whole subtree. */
+/** Only for an element without child elements: `textContent` reads the full subtree. */
 function ownText(node: Element): string {
   const text = node.textContent.replace(/\s+/g, ' ').trim();
   return text.length > 80 ? `${text.slice(0, 77)}...` : escapeText(text);
@@ -416,7 +356,6 @@ const VOID_ELEMENTS: ReadonlySet<string> = new Set([
   'wbr',
 ]);
 
-/** The serialisation `outerHTML` would have produced for an attribute value. */
 function escapeAttribute(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -430,17 +369,8 @@ function escapeText(value: string): string {
 }
 
 /**
- * A CSS path that resolves to this element and to nothing else.
- *
- * `#id` when it has one. Otherwise a chain of child combinators from an
- * ancestor that is on its own in the document — `main`, `body`, an ancestor
- * with an id — down to the element, each segment carrying `:nth-of-type` when
- * the element has same-tag siblings. That is unique by construction, so no
- * document query is needed to check it: a version that verified uniqueness
- * with `querySelectorAll` per reported node was quadratic on a long product
- * grid and hung the scan. A fixed depth of four was the previous defect — two
- * cards in different rows got the same path — so the chain is bounded by
- * structure, not by a count.
+ * A CSS path that resolves to this element only: `#id` for a unique id, else a chain of child
+ * combinators from a unique ancestor. Unique by construction, so no document query checks it.
  */
 function cssPath(node: Element, memo: PathMemo): string {
   if (hasUniqueId(node, memo.ids)) return `#${escapeIdentifier(node.id)}`;
@@ -458,17 +388,10 @@ function cssPath(node: Element, memo: PathMemo): string {
   return parts.join(' > ');
 }
 
-/**
- * An id is a locator only if it is the element's alone. Duplicate ids are one
- * of the commonest real malformations, and `#dup` on two different links sent
- * a browser-driving consumer to the wrong one. `getElementById` returns the
- * first holder, in constant time.
- */
 function hasUniqueId(element: Element, ids: IdCounts): boolean {
   if (element.id === '') return false;
   if (!ids.built) {
-    // One pass per scan. `getElementById` finds the FIRST holder, so it cannot
-    // say whether a second exists, and the first duplicate kept its `#id`.
+    // One pass for each scan. `getElementById` finds only the first holder.
     for (const holder of element.ownerDocument.querySelectorAll('[id]')) {
       ids.counts.set(holder.id, (ids.counts.get(holder.id) ?? 0) + 1);
     }
@@ -477,16 +400,12 @@ function hasUniqueId(element: Element, ids: IdCounts): boolean {
   return ids.counts.get(element.id) === 1;
 }
 
-/** Per-scan count of each id's holders; built on first use. */
 interface IdCounts {
   built: boolean;
   readonly counts: Map<string, number>;
 }
 
-/**
- * Per-scan memo of which tag names occur exactly once in the document, so a
- * path can stop at `main` or `body` rather than climb to the root.
- */
+/** The tag names that occur one time in the document, so a path can stop at `main` or `body`. */
 type SingletonCache = Map<string, boolean>;
 
 function isSingletonTag(element: Element, singletons: SingletonCache): boolean {
@@ -527,12 +446,8 @@ function ruleResult(rule: Rule, nodes: readonly NodeResult[], kind: ResultKind |
 }
 
 /**
- * Escape a string for use as a CSS identifier.
- *
- * Valid HTML ids and class names are not automatically valid CSS identifiers:
- * React's `:r0:` ids and Tailwind's `w-1/2` classes both produce selectors that
- * throw in `querySelector`. `CSS.escape` is the right tool and exists in every
- * browser; the fallback covers jsdom builds that do not expose it.
+ * Escape a string for use as a CSS identifier: `:r0:` (React) and `w-1/2` (Tailwind) throw in
+ * `querySelector`.
  *
  * @see https://drafts.csswg.org/cssom/#the-css.escape()-method
  */
@@ -543,27 +458,22 @@ function escapeIdentifier(value: string): string {
 }
 
 /**
- * `CSS.escape`, for runtimes that do not ship it.
- *
- * `globalThis.CSS` is undefined in Node, so this is the path every CLI `--dom`
- * run and every jsdom consumer actually takes: it is the rule, not the
- * exception. A leading digit needs a HEX escape, not a backslash — `#\2col`
- * parses as U+002C followed by `ol` and finds nothing, so the reported target
- * did not locate the element it named.
+ * `CSS.escape` for runtimes without it, which includes Node. A leading digit needs a hex escape:
+ * `#\2col` parses as U+002C and `ol`.
  *
  * @see https://drafts.csswg.org/cssom/#serialize-an-identifier
  */
 function escapeIdentifierFallback(value: string): string {
   if (value === '-') return '\\-';
-  // Array.from splits on code points, so an astral character stays one unit.
+  // `Array.from` splits on code points, so an astral character stays one unit.
   return Array.from(value, (character, index) => escapeCssChar(character, index, value)).join('');
 }
 
 function escapeCssChar(character: string, index: number, value: string): string {
   const code = character.codePointAt(0) ?? 0;
-  // U+0000 is not representable in an identifier; CSSOM substitutes U+FFFD.
+  // An identifier cannot hold U+0000. CSSOM replaces it with U+FFFD.
   if (code === 0) return '\uFFFD';
-  // The trailing space terminates the hex escape, exactly as CSS.escape emits it.
+  // The space ends the hex escape, as in `CSS.escape`.
   if (needsHexEscape(code, index, value)) return `\\${code.toString(16)} `;
   if (isCssNameChar(code)) return character;
   return `\\${character}`;
@@ -576,7 +486,7 @@ function needsHexEscape(code: number, index: number, value: string): boolean {
   return index === 1 && isDigit && value.startsWith('-');
 }
 
-/** The characters an identifier may carry unescaped: `[-_0-9A-Za-z]` and non-ASCII. */
+/** The characters that an identifier can hold without an escape: `[-_0-9A-Za-z]` and non-ASCII. */
 function isCssNameChar(code: number): boolean {
   return (
     code >= 0x80 ||
@@ -606,11 +516,8 @@ function typePosition(element: Element, positions: PositionCache): number | null
   let table = positions.get(parent);
   if (table === undefined) {
     table = new Map();
-    // One pass: count each tag and record every child's index within its tag,
-    // then null out the tags that occur once, since `:nth-of-type(1)` on a
-    // singleton adds nothing but noise.
-    // The walk goes from sibling to sibling: in jsdom, each step of an
-    // iteration over `parent.children` searches all the children for a name.
+    // A tag that occurs one time gets null. The walk goes from sibling to sibling: in jsdom, each
+    // step of an iteration over `parent.children` searches all the children.
     const counts = new Map<string, number>();
     for (let child = parent.firstElementChild; child !== null; child = child.nextElementSibling) {
       const seen = (counts.get(child.tagName) ?? 0) + 1;

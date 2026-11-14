@@ -1,21 +1,16 @@
 /**
- * The AI crawlers and agents that the readiness checks know by name.
- *
- * Each bot belongs to one group, by the purpose its provider publishes. The
- * robots.txt check scores access for search crawlers and assistant agents
- * only: a block of training crawlers is a sound policy, not a barrier to a
- * person who asks an assistant about the site.
+ * The AI crawlers and agents that the readiness checks know by name, each in one group by the
+ * purpose that its provider publishes. The robots.txt check scores search crawlers and assistant
+ * agents only: a block of training crawlers is a sound policy.
  */
 
 type BotGroup = 'search' | 'assistant' | 'training';
 
 interface KnownBot {
-  /** The robots.txt product token. */
   readonly token: string;
   readonly group: BotGroup;
   /**
-   * The user-agent string of the probe. Only assistant agents carry one,
-   * because they fetch a page for a person.
+   * The user-agent string of the probe. Only assistant agents have one: they fetch for a person.
    */
   readonly userAgent?: string;
 }
@@ -54,7 +49,6 @@ const KNOWN_BOTS: readonly KnownBot[] = [
   { token: 'meta-externalagent', group: 'training' },
 ];
 
-/** Every known bot token, in all three groups. */
 export const AI_BOTS: readonly string[] = KNOWN_BOTS.map((bot) => bot.token);
 
 const botsIn = (groups: readonly BotGroup[]): readonly string[] =>
@@ -66,10 +60,7 @@ export const SCORED_BOTS = botsIn(['search', 'assistant']);
 /** The bots whose robots.txt block the check reports but does not score. */
 export const TRAINING_BOTS = botsIn(['training']);
 
-/**
- * Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
- * (a WAF, a bot manager) rather than declarations in robots.txt.
- */
+/** The user-agent strings of real AI agents, to test a WAF or a bot manager. */
 export const PROBE_USER_AGENTS: readonly (readonly [string, string])[] = KNOWN_BOTS.flatMap((bot) =>
   bot.userAgent === undefined ? [] : [[bot.token, bot.userAgent] as const],
 );

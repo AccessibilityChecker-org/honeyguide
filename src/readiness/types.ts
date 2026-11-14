@@ -2,10 +2,7 @@ import type { HtmlDocument, Heading } from '../html/document.js';
 import type { ScanBudget } from '../net/budget.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 
-/**
- * The outcome of a check. The score does not count a `na` check, unless the
- * check is also unmeasured.
- */
+/** The outcome of a check. The score does not count a `na` check, unless it is also unmeasured. */
 export type CheckStatus = 'pass' | 'partial' | 'fail' | 'na';
 
 export type CheckCategory =
@@ -29,19 +26,13 @@ export type AudienceKey =
   | 'api_tool_readiness'
   | 'agentic_commerce';
 
-/** The return value of a check. `runOneCheck` reports any other value as an unmeasured check. */
+/** The return value of a check. `runOneCheck` reports each other value as an unmeasured check. */
 export interface CheckResult {
   readonly status: CheckStatus;
   readonly evidence: string;
-  /**
-   * The heading for this result, in place of the guidance `problem` of the check.
-   * Set it when the cause is not the one that the guidance describes.
-   */
+  /** The heading for this result, when the cause is not the cause that the guidance describes. */
   readonly problem?: string;
-  /**
-   * The check found something that it cannot grade. The report marks the
-   * check unmeasured, which a plain `na` does not.
-   */
+  /** The check found something that it cannot grade. The report marks the check unmeasured. */
   readonly unmeasured?: true;
 }
 
@@ -65,7 +56,6 @@ export interface WcagLink {
   readonly criterion: string;
   readonly name: string;
   readonly level: 'A' | 'AA' | 'AAA';
-  /** The axe-core rule ids for this criterion. */
   readonly axeRules: readonly string[];
   readonly why: string;
 }
@@ -105,11 +95,7 @@ export interface ReadinessCheck {
   readonly wcag: WcagLink | null;
   readonly status: CheckStatus;
   readonly evidence: string;
-  /**
-   * True when the scan could not measure the check, for example after the
-   * deadline, a refused request or an internal error. The status is then `na`,
-   * and the score counts the check as zero.
-   */
+  /** True when the scan could not measure the check. The status is `na`, and the score is zero. */
   readonly unmeasured?: boolean;
   readonly problem?: string;
   readonly remediation?: string;
@@ -126,15 +112,9 @@ export interface BucketSummary {
   readonly available: number;
   readonly passing: number;
   readonly total: number;
-  /**
-   * The number of checks in this bucket that do not apply to the site. The
-   * score does not count them.
-   */
+  /** The number of checks in this bucket that do not apply. The score does not count them. */
   readonly notApplicable?: number;
-  /**
-   * The number of checks in this bucket that the scan could not measure. The
-   * score counts each one as zero, and `total` does not include them.
-   */
+  /** The number of checks that the scan could not measure. `total` does not include them. */
   readonly unmeasured?: number;
 }
 
@@ -149,10 +129,7 @@ export interface ReportBuckets {
 }
 
 export interface ProfileScore {
-  /**
-   * The number of checks in this profile that the scan could not measure. Each
-   * one counts as zero in `score`.
-   */
+  /** The number of unmeasured checks in this profile. Each one counts as zero in `score`. */
   readonly unmeasured?: number;
   readonly score: number | null;
   readonly applicable: number;
@@ -178,32 +155,17 @@ export interface McpReport {
   readonly total: number;
 }
 
-/**
- * Records when a check reads a response for a request that the scan did not
- * send. `runOneCheck` marks such a check as unmeasured, because the failed
- * response says nothing about the site.
- */
+/** Records when a check reads a response for a request that the scan did not send. */
 export interface ResourceAccess {
-  /** Clears the recorded read. `runOneCheck` calls it before each check. */
   reset(): void;
-  /** Records one such read, with the failure message of the response. */
   note(reason?: string): void;
-  /** Returns true when a check read such a response after the last `reset`. */
   touched(): boolean;
-  /** The failure message of the first unfetched response read since the last `reset`. */
   reason(): string | null;
 }
 
-/**
- * Could the scanner read the page?
- *
- * `challenged`: the response was a bot challenge. `forbidden`: HTTP 401 or
- * 403. `unreachable`: no response. A report has `ok`; an error carries the
- * other values.
- */
+/** Could the scanner read the page? A report has `ok`, and an error carries the other values. */
 export type SiteAccess = 'ok' | 'challenged' | 'forbidden' | 'unreachable';
 
-/** What the response for the page under test says about access. */
 export interface PageAccess {
   readonly access: SiteAccess;
   readonly status: number;
@@ -214,7 +176,6 @@ export interface PageAccess {
 export interface ScanCoverage {
   readonly checks: number;
   readonly pagesSampled: number;
-  /** The number of checks that the scan could not measure. */
   readonly unmeasured: number;
   readonly requestsMade: number;
   readonly bytesRead: number;
@@ -224,10 +185,7 @@ export interface ScanCoverage {
 export interface ReadinessReport {
   readonly version: 1;
   readonly site: string;
-  /**
-   * The URL that answered, after redirects. A site can redirect by the location
-   * of the scanner, so two scans of one `site` can have different values here.
-   */
+  /** The URL that answered, after redirects. A site can redirect by the location of the scanner. */
   readonly finalUrl: string;
   /** The URL of the scanned page. It is set only when that page is not the homepage. */
   readonly page?: string;
@@ -248,7 +206,7 @@ export interface ReadinessReport {
   readonly mcp?: McpReport;
 }
 
-/** The tools that the `probePage` hook of the caller found after the page scripts ran. */
+/** The tools that the `probePage` hook of the caller found. */
 export interface PageProbeResult {
   readonly tools?: readonly { readonly name?: string; readonly description?: string }[];
 }
@@ -258,7 +216,6 @@ export interface UaProbe {
   readonly response: HttpResponse;
 }
 
-/** One listed page that was requested, and its answer. */
 export interface SitemapSample {
   readonly url: string;
   readonly ok: boolean;
@@ -266,23 +223,20 @@ export interface SitemapSample {
   readonly status: string;
 }
 
-/** What the scan learned about the sitemap. */
 export interface SitemapReport {
-  /** The `Sitemap:` URLs robots.txt declares, in order. */
+  /** The `Sitemap:` URLs that robots.txt declares, in order. */
   readonly declared: readonly string[];
-  /** The sitemap that was read, or null when none could be read. */
   readonly source: string | null;
-  /** True when `source` is one robots.txt declares. */
   readonly sourceDeclared: boolean;
   readonly isIndex: boolean;
-  /** Page URLs found, from the sitemap or from the children of an index. */
+  /** The page URLs, from the sitemap or from the children of an index. */
   readonly urls: readonly string[];
   readonly samples: readonly SitemapSample[];
-  /** Why each sitemap URL that was tried could not be read. */
+  /** The reason that the scan could not read each sitemap URL that it tried. */
   readonly problems: readonly string[];
-  /** True when a URL that was tried is a gzip file, which the scanner does not decompress. */
+  /** True when a tried URL is a gzip file, which the scanner does not decompress. */
   readonly compressed: boolean;
-  /** True when the budget or the URL policy stopped a request this report needed. */
+  /** True when the budget or the URL policy stopped a request that this report needed. */
   readonly incomplete: boolean;
 }
 
@@ -292,7 +246,7 @@ export interface InteriorPage {
   readonly document: HtmlDocument;
 }
 
-/** The paths that the origin scan fetches once and gives to every check. */
+/** The paths that the origin scan fetches once for all checks. */
 export const RESOURCE_PATHS = {
   llms: '/llms.txt',
   llmsFull: '/llms-full.txt',
@@ -347,9 +301,8 @@ export interface OpenApiSummary {
 }
 
 /**
- * The requests that checks make at check time for facts about the origin. All
- * page scans of one origin share them, and each field holds a promise, so two
- * checks that ask at the same time send one request.
+ * The check-time requests for facts about the origin, shared by all its page scans. Each field
+ * holds a promise, so two checks send one request.
  */
 export interface OriginProbes {
   readonly links: Map<string, Promise<HttpResponse>>;
@@ -357,7 +310,6 @@ export interface OriginProbes {
   jsonRpc: Promise<HttpResponse> | null;
 }
 
-/** The trust pages that the `trust-pages` check looks for. */
 export type TrustPageKind = 'about' | 'contact' | 'privacy';
 
 /** The data that a check reads. `buildPageContext` makes one for each scanned page. */
@@ -375,23 +327,17 @@ export interface ScanContext {
   readonly originHome: HttpResponse;
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
-  /**
-   * The answer of the typed host to the missing path, when a trust page came
-   * from that host after a redirect to another site. Otherwise `notFound`.
-   */
+  /** The answer of the typed host to the missing path, when a trust page came from that host. */
   readonly typedNotFound: HttpResponse;
   readonly markdown: HttpResponse;
   readonly sitemap: SitemapReport;
   readonly about: HttpResponse;
   readonly contact: HttpResponse;
   readonly privacy: HttpResponse;
-  /**
-   * True for each trust page that is a real page of the site. The origin scan
-   * compares each page with the origin homepage and the soft-404 page.
-   */
+  /** True for each trust page that is a real page of the site. */
   readonly trustPagesVerified: Readonly<Record<TrustPageKind, boolean>>;
   readonly resources: ResourceMap;
-  /** Responses from the API descriptions the homepage's `Link` header names, in header order. */
+  /** The responses of the API descriptions that the `Link` header of the homepage names. */
   readonly linkedApiDescriptions: readonly HttpResponse[];
 
   readonly uaProbes: readonly UaProbe[] | null;

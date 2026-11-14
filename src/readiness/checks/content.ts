@@ -1,7 +1,4 @@
-/**
- * Content checks: once an agent is in, is there real, structured,
- * server-rendered content to read?
- */
+/** Content checks: does the site serve real, structured, server-rendered content? */
 
 import type { HtmlDocument } from '../../html/document.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
@@ -58,10 +55,8 @@ function serverRenderedContent(context: ScanContext): CheckResult {
     const missingH1 = hasH1 ? '' : ', no H1';
     return { status: 'partial', evidence: `only ${length} chars of text in raw HTML${missingH1}` };
   }
-  // A short page is only a client-rendering failure if there is client
-  // rendering to blame. A complete document with no app shell and no scripts is
-  // thin, not broken, and calling it broken both misdirects the fix and
-  // suppresses the readable floor that exists for exactly this case.
+  // A short page with no app shell and no scripts is thin, not a client-rendering failure, and the
+  // readable floor applies to it.
   const spaRoot = hasSpaMountPoint(context.document);
   const hasScripts = context.document.has('script');
   if (spaRoot || hasScripts) {

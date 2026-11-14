@@ -1,14 +1,6 @@
-/**
- * What hides an element in markup, for the DOM engine and the parse5 document
- * tree. This module imports nothing, so the browser bundle can use it without
- * parse5.
- */
+/** The markup that hides an element. No imports, so the browser bundle needs no parse5 for it. */
 
-/**
- * `<html>` and `<body>` are never themselves hidden, whatever their style says.
- * `display: none` on them is the anti-flicker pattern that a site's own
- * JavaScript removes on load.
- */
+/** `<html>` and `<body>` are never hidden: sites use `display: none` on them against flicker. */
 export const NEVER_HIDDEN_ROOTS: ReadonlySet<string> = new Set(['html', 'body']);
 
 /** An inline `display: none` or `visibility: hidden` declaration. */

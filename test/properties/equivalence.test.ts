@@ -1,18 +1,9 @@
 /**
- * The behaviour-preserving swaps, held against what they replaced.
+ * Each change of algorithm that must keep the behaviour, compared with the implementation that it
+ * replaced.
  *
- * `docs/testing.md` calls this mandatory for algorithm swaps,
- * because it is the one check that would have caught all three shipped
- * regressions. The commit that wrote that sentence then shipped two swaps with
- * no differential test for either, and one of them was defective — a mandated
- * mechanism that exists and is wired to nothing is worth less than no
- * mechanism, because it also stops anyone looking.
- *
- * Each case here keeps the previous implementation verbatim. When a swap's
- * replaced version is eventually deleted from history, its case stays: it is
- * the specification the current code has to keep meeting. (The cases for the
- * hand-written tokenizer left with it: parse5 is the specification now, and
- * `browser-parity` holds it to a real browser parser.)
+ * `docs/testing.md` requires this comparison for such a change. Each case here keeps the earlier
+ * implementation as a reference, which is the specification for the current code.
  */
 
 import assert from 'node:assert/strict';
@@ -39,7 +30,7 @@ import { DOM_CORPUS } from '../support/dom-corpus.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
 
-/** `linkTargetMentionsApi` before it was bounded. */
+/** The pattern that `linkTargetMentionsApi` must agree with. */
 const LINK_TARGET_REGEX = /\]\([^)\n]{0,2048}\bapi\b/i;
 
 function contextFor(body: string): ScanContext {
@@ -97,9 +88,8 @@ describe('equivalence: the bounded link-target scan', () => {
       'no links at all',
       '- [a](b) - [c](api)',
       '- [a](api) - [c](b)',
-      // A boundary before `api`, or neither implementation can match and the
-      // bound is never probed at all: `xapi` has no word boundary, so both
-      // sides returned false on these lines whatever the bound did.
+      // A word boundary before `api`: `xapi` has none, so both implementations return false on such
+      // a line and the test does not reach the limit.
       `- [Past the bound](${'x'.repeat(3_000)}/api)`,
       `- [Just inside](${'x'.repeat(2_000)}/api)`,
       `- [Well inside](${'x'.repeat(100)}/api)`,
@@ -114,8 +104,8 @@ describe('equivalence: the bounded link-target scan', () => {
       }
     }
 
-    // The one intended difference is the 2,048-character bound, which the old
-    // regex also had -- so on these inputs there should be none at all.
+    // The reference pattern has the same limit of 2,048 characters, so the two must agree on each
+    // of these inputs.
     assert.deepEqual(
       divergences,
       [],
@@ -240,7 +230,7 @@ describe('equivalence: accessible names, against the library for the elements it
   });
 });
 
-/** `withinControl` before it kept its answers for one scan. */
+/** The reference for `withinControl`: a walk of the ancestors with no memo. */
 function withinControlBefore(node: Element): boolean {
   let current: Element | null = node.parentElement;
   while (current !== null) {
@@ -258,7 +248,7 @@ function pointerBefore(node: Element): boolean {
 const INLINE_HIDDEN_BEFORE =
   /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:;|!|$)/i;
 
-/** `visibleTextLength` before it read the page in place. */
+/** The reference for `visibleTextLength`: a copy of the body without the hidden parts. */
 function visibleTextLengthBefore(doc: Document): number {
   const clone = doc.body.cloneNode(true) as Element;
   for (const stripped of clone.querySelectorAll('script, style, noscript, template, [hidden]')) {

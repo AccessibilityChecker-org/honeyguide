@@ -1,17 +1,11 @@
 /**
- * Parsing is invariant under characters that change length when case is folded.
+ * Parsing does not change with characters that change length when the case changes.
  *
- * The same bug shipped twice, a pass apart, in two different files: search a
- * `toLowerCase()` copy of the input, then slice the ORIGINAL at the index you
- * found. `'İ'.toLowerCase()` is two UTF-16 units, so one Turkish letter shifts
- * every offset after it — the old tokenizer located an end tag one character early
- * and JSON-LD stopped parsing, and the MCP scanner returned `ttps://…` and
- * dropped the site's real endpoint.
+ * The fault: search a `toLowerCase()` copy of the input, then slice the original at the index.
+ * `'İ'.toLowerCase()` is two UTF-16 units, so one Turkish letter moves each later offset.
  *
- * Both times a reviewer found it by reading. This finds it by construction:
- * every parser path gets the same document with an awkward character spliced
- * in, and the STRUCTURE has to come out identical. A shifted offset changes
- * structure, whatever the character was.
+ * Each parser path gets the same document with such a character inserted, and the structure must be
+ * identical. A moved offset changes the structure.
  */
 
 import assert from 'node:assert/strict';
@@ -69,8 +63,8 @@ describe('property: parsing does not shift when a character changes length in lo
 
   for (const { char, why } of AWKWARD_CHARACTERS) {
     it(`${JSON.stringify(char)} (${why})`, () => {
-      // Every marker at once, then one marker at a time: a bug that needs the
-      // character before a specific construct shows up in exactly one variant.
+      // Each marker at the same time, then one marker at a time: a fault that needs the character
+      // before one construct shows in exactly one variant.
       const everywhere = fingerprint(TEMPLATE.replaceAll('@', char));
       assert.equal(
         everywhere,
@@ -102,8 +96,8 @@ describe('property: parsing does not shift when a character changes length in lo
   });
 
   it('decodes entities without shifting the text around them', () => {
-    // `.text` collapses whitespace, and NBSP is whitespace to that regex, so
-    // the expectation is collapsed the same way.
+    // `.text` collapses whitespace, and a no-break space is whitespace to that pattern, so the
+    // expectation is collapsed the same way.
     const collapsed = (text: string): string => text.replace(/\s+/g, ' ').trim();
     for (const { char } of AWKWARD_CHARACTERS) {
       assert.equal(

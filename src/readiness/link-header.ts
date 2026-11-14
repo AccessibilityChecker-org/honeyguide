@@ -1,26 +1,18 @@
-/**
- * RFC 8288 `Link` header parsing, and the API descriptions a homepage links to.
- *
- * The header is site-controlled text, so the parser reads it in one linear
- * pass. A malformed link is skipped, and the links after it still count.
- */
+/** RFC 8288 `Link` header parsing, in one linear pass, because the site controls the header. */
 
 export interface LinkValue {
-  /** The URI-Reference between the angle brackets, not yet resolved. */
+  /** The URI-Reference between the angle brackets, not resolved. */
   readonly target: string;
-  /** Relation types from the first `rel` parameter, lowercased. */
+  /** The relation types of the first `rel` parameter, in lower case. */
   readonly rels: readonly string[];
-  /** Parameters by lowercased name. Only the first occurrence of a name counts. */
+  /** The parameters by name in lower case. Only the first occurrence of a name counts. */
   readonly params: ReadonlyMap<string, string>;
 }
 
-/**
- * Relation types that name a description of the service (RFC 8631) or of the
- * resource (POWDER `describedby`). An OpenAPI document is published under both.
- */
+/** The relation types that name a description of the service (RFC 8631) or of the resource. */
 const API_DESCRIPTION_RELS: ReadonlySet<string> = new Set(['service-desc', 'describedby']);
 
-/** Link targets fetched per scan. The header is site-controlled, so its length is no bound. */
+/** The link targets that one scan fetches. The site controls the length of the header. */
 const MAX_API_DESCRIPTION_LINKS = 3;
 
 const WHITESPACE: ReadonlySet<string> = new Set([' ', '\t']);
@@ -38,7 +30,6 @@ class Cursor {
     return this.text.charAt(this.index);
   }
 
-  /** Move past `char` when it is the next character. */
   consume(char: string): boolean {
     if (this.peek() !== char) return false;
     this.index += 1;
@@ -49,14 +40,13 @@ class Cursor {
     while (WHITESPACE.has(this.peek())) this.index += 1;
   }
 
-  /** Characters up to the first one in `stops`, or to the end. */
   readUntil(stops: ReadonlySet<string>): string {
     const start = this.index;
     while (!this.atEnd() && !stops.has(this.peek())) this.index += 1;
     return this.text.slice(start, this.index);
   }
 
-  /** A quoted-string body after its opening quote, with quoted pairs unescaped. */
+  /** The body of a quoted-string after its opening quote, with quoted pairs unescaped. */
   readQuoted(): string {
     let value = '';
     while (!this.atEnd()) {
@@ -73,7 +63,6 @@ class Cursor {
     return value;
   }
 
-  /** Move past the next comma that is outside a quoted string. */
   skipToNextLink(): void {
     while (!this.atEnd()) {
       const char = this.peek();
@@ -88,7 +77,6 @@ const TARGET_END: ReadonlySet<string> = new Set(['>']);
 const NAME_END: ReadonlySet<string> = new Set(['=', ';', ',', ' ', '\t']);
 const TOKEN_END: ReadonlySet<string> = new Set([';', ',', ' ', '\t']);
 
-/** One parameter after its `;`, or null when the name is empty. */
 function readParam(cursor: Cursor): readonly [string, string] | null {
   cursor.skipWhitespace();
   const name = cursor.readUntil(NAME_END).toLowerCase();
@@ -109,8 +97,7 @@ function readParams(cursor: Cursor): Map<string, string> | null {
     if (cursor.atEnd() || cursor.peek() === ',') return params;
     if (!cursor.consume(';')) return null;
     const param = readParam(cursor);
-    // RFC 8288 section 3.3: occurrences of `rel` after the first are ignored,
-    // and the same rule keeps every other parameter unambiguous.
+    // RFC 8288 section 3.3: only the first `rel` counts. The same rule applies to each parameter.
     if (param !== null && !params.has(param[0])) params.set(param[0], param[1]);
   }
 }
@@ -126,7 +113,7 @@ export function parseLinkHeader(header: string): LinkValue[] {
       continue;
     }
     const target = cursor.readUntil(TARGET_END);
-    // No closing bracket: the rest of the header is one unreadable target.
+    // No closing bracket: the rest of the header is one target that cannot be read.
     if (!cursor.consume('>')) break;
     const params = readParams(cursor);
     if (params === null) {
@@ -143,11 +130,8 @@ export function parseLinkHeader(header: string): LinkValue[] {
 }
 
 /**
- * Absolute http(s) URLs of the API descriptions a `Link` header names, in
- * header order, without duplicates and at most `MAX_API_DESCRIPTION_LINKS` of
- * them. A URL in `skip` is left out and does not count toward the limit.
- *
- * A target on another origin is kept, because the site declared it.
+ * The absolute http(s) URLs of the API descriptions that a `Link` header names, at most
+ * `MAX_API_DESCRIPTION_LINKS`. A target on another origin stays, because the site declared it.
  */
 export function apiDescriptionLinks(
   header: string | undefined,

@@ -1,16 +1,9 @@
 /**
- * Linear cost on every synchronous hot path, over pathological shapes.
+ * Linear cost on each synchronous hot path, for pathological shapes.
  *
- * Four separate quadratic paths shipped and were found one at a time, across
- * separate reviews: the tokenizer's raw-text scan, the engine's CSS-path
- * builder, a rule's per-node form walk, and the hidden-text test inside the
- * text walk. All four were on synchronous code, which is the part that matters:
- * `scanDom()` takes no deadline and no abort signal, and `HtmlDocument.parse` runs
- * inside a check where a blocked event loop means the scan deadline cannot fire.
- *
- * So this asserts the cost of the SHAPES rather than of the functions, and any
- * new quadratic on any of these paths fails here without anyone deciding to
- * look for it.
+ * `scanDom()` takes no deadline and no abort signal, and `HtmlDocument.parse` runs inside a check,
+ * where a blocked event loop stops the scan deadline. So this file asserts the cost of the shapes,
+ * not of the functions: a new quadratic path fails here.
  */
 
 import assert from 'node:assert/strict';
@@ -108,7 +101,9 @@ describe('property: the HTML parser stays cheap on hostile markup', () => {
   }
 });
 
-/** DOM shapes that made `scanDom()` super-linear, each at a size a real page reaches. */
+/**
+ * The DOM shapes that can make `scanDom()` super-linear, each at a size that a real page reaches.
+ */
 const PATHOLOGICAL_DOMS: readonly Shape[] = [
   {
     what: '700 sibling links (CSS-path nth-of-type)',

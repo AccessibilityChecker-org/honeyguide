@@ -3,14 +3,9 @@ import { AGENT_IMPACT } from '../severity.js';
 import { visibleTextLength } from '../dom-utils.js';
 
 /**
- * Page level: the delivered HTML is an empty single-page-app shell whose
- * content only appears after client-side JavaScript runs. Fetch-based agents
- * and many crawlers do not execute JavaScript, so they receive a near-empty
- * document: no product, no price, no copy. Browser-based agents do run
- * JavaScript, hence NEEDS-REVIEW rather than a hard failure.
- *
- * Run this against the RAW server HTML (pre-hydration) for a true reading. Run
- * against a live hydrated DOM it will usually pass; the docs explain both.
+ * Page level: the HTML is an empty single-page-app shell, so an agent that runs no JavaScript gets
+ * an almost empty document. Browser agents run JavaScript, so the result is needs-review. Run this
+ * rule against the raw server HTML.
  */
 const SPA_ROOT_IDS = ['root', 'app', '__next', '__nuxt', 'gatsby-focus-wrapper'];
 const RICH_CONTENT_CHARS = 1000;
@@ -38,9 +33,8 @@ export const clientRenderedShell = defineRule({
     const spaRoot = hasSpaMountPoint(doc);
     this.data({ textLength, hasSpaRoot: spaRoot, elementCount });
 
-    // Rich content present: this page carries content without JavaScript.
     if (textLength >= RICH_CONTENT_CHARS) return true;
-    // Sparse content, with or without SPA markers, is worth a human look.
+    // A page with little content, with or without SPA markers, needs a review.
     if (textLength < SPARSE_CONTENT_CHARS) return undefined;
     if (spaRoot && elementCount < SPARSE_ELEMENT_COUNT) return undefined;
     return true;

@@ -79,10 +79,9 @@ describe('input-missing-autocomplete', () => {
   const only = 'input-missing-autocomplete';
 
   it('re-reads the labels when the document changed between scans', () => {
-    // The `for=` index is cached per document. Keyed on the label COUNT alone,
-    // a framework re-render (new label nodes, same count) left every entry
-    // detached, every field lost its label text, and the rule reported
-    // `inapplicable` -- "this page has no checkout inputs at all".
+    // The `for=` index is kept for each document. A framework re-render (new label nodes, the same
+    // count) must not leave each entry detached: each field would lose its label text, and the rule
+    // would report `inapplicable`.
     const field = (index: number, label: string): string =>
       `<label for="g${index}">${label}</label><input id="g${index}" name="q${index}">`;
     const form =
@@ -117,7 +116,7 @@ describe('input-missing-autocomplete', () => {
         'a re-rendered form must still be measured',
       );
 
-      // And a label re-worded on the SAME element must be re-read, not cached.
+      // The rule must also read a label with new text on the same element again.
       const label = doc.querySelector('label[for="g0"]');
       assert.ok(label !== null);
       label.textContent = 'Credit card number';
@@ -128,10 +127,9 @@ describe('input-missing-autocomplete', () => {
   });
 
   it('scales to a large labelled form', async () => {
-    // Three per-node recomputations made this cubic in form size: the label
-    // lookup, the identity-field walk, and the label index rebuilt for each.
-    // 400 labelled fields blocked `scanDom()` for 40 seconds, and `scanDom()` has no
-    // deadline and no abort signal.
+    // The label lookup, the identity-field walk and the label index must not each run again for
+    // each node: together they are cubic in the form size, and `scanDom()` has no deadline and no
+    // abort signal.
     const field = (index: number): string =>
       `<label for="f${index}">Email ${index}</label><input id="f${index}" name="email${index}">`;
     const form = (count: number): string =>
@@ -274,8 +272,7 @@ describe('client-rendered-shell', () => {
 
 describe('elements outside the accessibility tree are not barriers', () => {
   it('does not report a clickable div inside a hidden container', () => {
-    // A `display: none` menu is not something an agent is blocked by, and
-    // reporting it as a blocker sent people to fix menus that were closed.
+    // A `display: none` menu does not block an agent, so the rule must not report it.
     for (const wrapper of [
       '<div hidden>',
       '<div style="display:none">',
@@ -348,10 +345,9 @@ describe('the jsdom version decides how the scan reads the hidden state', () => 
 
 describe('the anti-flicker root does not hide the page', () => {
   it('still reports controls under <body style="display:none">', () => {
-    // `<body style="display:none">` and `<html style="display:none">` are the
-    // pattern a site's own JavaScript removes on load. Treating the root as
-    // hidden made every element-level rule inapplicable -- which reads as "no
-    // controls", not "the scan saw nothing".
+    // Sites use `<body style="display:none">` and `<html style="display:none">` against flicker,
+    // and their JavaScript removes it on load. If the root counted as hidden, each element-level
+    // rule would be inapplicable, which reads as "no controls".
     for (const root of ['body', 'html']) {
       const dom = new JSDOM(
         `<!doctype html><html${root === 'html' ? ' style="display:none"' : ''}><body${root === 'body' ? ' style="display:none"' : ''}>` +

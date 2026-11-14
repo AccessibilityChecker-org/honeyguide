@@ -1,9 +1,7 @@
 /**
- * Offline harness for the readiness audit.
- *
- * Routes are keyed by pathname and served as REAL `Response` objects with real
- * streaming bodies, so the tests exercise the same read path as production
- * including the size caps. DNS is stubbed to a public address, since the URL
+ * Offline harness for the readiness audit. The routes have the pathname as key, and each one gives
+ * a real `Response` object with a real streaming body, so the tests use the read path of
+ * production, the size caps included. DNS is a stub that gives a public address, because the URL
  * policy refuses to run without address checks.
  */
 

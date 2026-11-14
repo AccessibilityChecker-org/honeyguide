@@ -1,15 +1,7 @@
 /**
- * Agent protocol and API checks: the machine-to-machine surfaces a site
- * publishes so agents can integrate rather than scrape.
- *
- * Two groups, deliberately graded differently. The API checks — `openapi-spec`,
- * `openapi-quality`, `oauth-discovery`, `scoped-permissions`,
- * `json-error-responses` — apply only when an API surface is detected, and
- * report `na` otherwise: a site with no API is not worse for having no OpenAPI
- * document. The agent-surface checks — `mcp-discovery`, `a2a-agent-card`,
- * `agents-json` — apply to every site and fail when the surface is absent,
- * because publishing one is the thing being measured. The two groups are not
- * interchangeable; a site with no API can still publish an MCP server.
+ * Agent protocol and API checks. The API checks (`openapi-*`, `oauth-discovery`,
+ * `scoped-permissions`, `json-error-responses`) apply only to a site with an API. The agent-surface
+ * checks (`mcp-discovery`, `a2a-agent-card`, `agents-json`) apply to each site.
  */
 
 import { parseJsonObject } from '../../validate.js';
@@ -33,10 +25,9 @@ import { REQUIRED_FIELDS } from '../required-fields.js';
 const OPERATION_ID_TARGET = 90;
 const DESCRIPTION_TARGET = 80;
 const TYPED_ERROR_TARGET = 50;
-/** The error probe only needs enough body to tell JSON from HTML. */
+/** The error probe needs only sufficient body to tell JSON from HTML. */
 const PROBE_CAP = 256 * 1024;
 
-/** The result of an OpenAPI check that cannot grade a document that the byte cap cut. */
 function tooLargeToCheck(context: ScanContext): CheckResult | null {
   const cut = openApiCandidates(context).find(isCutOpenApi);
   if (cut === undefined) return null;
@@ -47,7 +38,7 @@ function tooLargeToCheck(context: ScanContext): CheckResult | null {
   };
 }
 
-/** Says that no schema check ran, so that a reader does not take silence for "valid". */
+/** Says that no schema check ran, so that a reader does not assume a valid document. */
 function unvalidatedNote(spec: OpenApiSummary, separator: string): string {
   if (spec.unvalidatedVersion === null) return '';
   return `${separator}OpenAPI ${spec.unvalidatedVersion} is not validated`;
@@ -103,15 +94,14 @@ function openapiQuality(context: ScanContext): CheckResult {
   const unvalidated = unvalidatedNote(spec, '; ');
   const problems: string[] = [];
   if (spec.validationProblem !== null) {
-    // A generated client or an agent's tool loader will refuse it outright.
+    // A generated client or the tool loader of an agent refuses the document.
     problems.push(`not valid OpenAPI: ${spec.validationProblem}`);
   }
   if (spec.operationIdPercent < OPERATION_ID_TARGET) {
     problems.push(`operationId on only ${spec.operationIdPercent}% of operations`);
   }
   if (spec.duplicateOperationIds.length > 0) {
-    // operationId must be unique across the whole document; a duplicate makes
-    // generated clients collide, so full marks for coverage would be wrong.
+    // An operationId must be unique: a duplicate makes generated clients collide.
     const listed = spec.duplicateOperationIds.slice(0, 3).join(', ');
     problems.push(`operationId reused: ${listed}`);
   }
@@ -189,7 +179,7 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
   if (!hasApiSurface(context)) {
     return { status: 'na', evidence: 'no API surface detected: check not applicable' };
   }
-  // One probe per origin, however many pages are scanned against it.
+  // One probe for each origin, for all its page scans.
   const probes = context.originProbes;
   probes.apiError ??= context.http.get(
     `${context.finalOrigin}/api/honeyguide-missing-${Date.now().toString(36)}`,
@@ -240,9 +230,7 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   }
   const platform = storefrontMcp(context);
   if (platform !== null && platform.endpoint !== null) {
-    // The storefront names its endpoint in markup an agent can read; what is
-    // missing is the standard discovery document, so this is partial, like an
-    // llms.txt reference, not a pass.
+    // The storefront names its endpoint in markup, but the standard discovery document is absent.
     return {
       status: 'partial',
       evidence: `${platform.platform} storefront declares an MCP endpoint (${platform.endpoint}) but no well-known discovery document`,
@@ -259,11 +247,7 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   return { status: 'fail', evidence: 'no MCP discovery document' };
 }
 
-/**
- * Active probe, `--probe` only. Same-origin by construction: the endpoint is
- * built from the probe origin rather than taken from a document the target
- * controls.
- */
+/** The active probe, with `--probe` only. The endpoint comes from the probe origin. */
 async function answersJsonRpc(context: ScanContext): Promise<boolean> {
   const probes = context.originProbes;
   probes.jsonRpc ??= context.http.postJson(
@@ -271,8 +255,8 @@ async function answersJsonRpc(context: ScanContext): Promise<boolean> {
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     { maxBytes: 256 * 1024, noRetry: true },
   );
-  // The memo keeps the response, not the verdict, so each page scan records a
-  // rate-limited or refused probe on its own recorder.
+  // The memo keeps the response, not the verdict, so each page scan records a rate-limited or
+  // refused probe on its own recorder.
   const response = await probes.jsonRpc;
   if (carriesNoEvidence(response.failure)) context.access.note(response.failure?.message);
   return response.ok && response.headers.text('content-type').includes('json');

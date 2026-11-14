@@ -205,10 +205,8 @@ describe('HTTP client: response size limits', () => {
     assert.equal(first.byteLength, 400);
     assert.equal(second.byteLength, 400);
 
-    // 200 bytes are left and the document is 400. Handing back half of it as a
-    // successful response is worse than refusing: a check reading it states
-    // something false about the site, and nothing downstream can tell that the
-    // body was cut short by the scanner's own budget.
+    // 200 bytes are left and the document is 400. Half of it as a successful response is worse than
+    // a refusal: a check that reads it states something false about the site.
     const third = await client.get('https://example.com/three');
     assert.equal(third.failure?.kind, 'budget');
     assert.equal(third.ok, false);
@@ -219,10 +217,9 @@ describe('HTTP client: response size limits', () => {
   });
 
   it('reads a full body from a fetch stand-in that has no stream', async () => {
-    // Byte claims are taken in 64 KiB slices and grown as the body arrives.
-    // The streaming path grows them; this one -- node-fetch@2, a replay cache,
-    // any wrapper implementing only `text()` -- did not, so every page over
-    // 64 KiB came back as a budget failure with the budget almost untouched.
+    // The client claims bytes in slices of 64 KiB and grows the claim while the body arrives. This
+    // path has only `text()` (node-fetch@2, a replay cache), and must grow the claim too: a page
+    // over 64 KiB must not come back as a budget failure.
     const body = 'x'.repeat(300 * 1024);
     const textOnly = (async () => ({
       status: 200,
@@ -262,8 +259,8 @@ describe('HTTP client: response size limits', () => {
   });
 
   it('keeps a response that fits in what the budget has left', async () => {
-    // The rule is about a body cut SHORT by the budget, not about a small
-    // grant: a document that fits is complete and must be kept.
+    // The rule is about a body that the budget cut, not about a small grant: a document that fits
+    // is complete and stays.
     const { client } = harness(() => ({ chunks: ['y'.repeat(150)] }), {
       defaultMaxBytes: 1000,
       maxTotalBytes: 1000,

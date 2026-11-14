@@ -1,30 +1,16 @@
 /**
- * A scan's resource budget: wall-clock deadline, total bytes, total requests,
- * and the caller's cancellation signal, in one object that every outbound
- * request consults.
- *
- * Without this, an unresponsive target sets the cost of a scan: roughly
- * `requests / concurrency × (timeout + retry)` seconds, which on a dead origin
- * ran into minutes while the CLI promised "well under 30s". Worse, nothing
- * bounded total memory, because per-response caps say nothing about forty
- * responses held at once.
- *
- * The clock is injectable so the deadline and backoff behaviour can be tested
- * without waiting for real time to pass.
+ * The resource budget of a scan: its deadline, bytes, requests and the abort signal of the caller.
  */
 
 import { AbortedError, BudgetExceededError, DeadlineExceededError } from '../errors.js';
 
 export interface ScanBudgetOptions {
-  /** Wall-clock limit for the whole scan. */
   readonly deadlineMs: number;
-  /** Total decoded response bytes the scan may hold across all requests. */
+  /** The total decoded response bytes that the scan may read. */
   readonly maxTotalBytes: number;
-  /** Hard cap on outbound requests, retries included. */
+  /** The maximum number of outbound requests, retries included. */
   readonly maxRequests: number;
-  /** The caller's cancellation signal, if any. */
   readonly signal?: AbortSignal;
-  /** Injectable clock. Defaults to `Date.now`. */
   readonly now?: () => number;
 }
 
@@ -53,14 +39,7 @@ export class ScanBudget {
 
   private requestsMade = 0;
   private bytesRead = 0;
-  /**
-   * Bytes promised to in-flight reads that have not finished.
-   *
-   * Without this, concurrent responses each read the remaining allowance and
-   * only charge it afterwards, so six parallel reads can each spend the same
-   * last 64 KB. Reservations are deducted up front and reconciled on
-   * completion, which makes the aggregate cap a real ceiling.
-   */
+  /** The bytes promised to reads in flight, so concurrent reads cannot spend the same bytes. */
   private bytesReserved = 0;
   private requestsRefused = 0;
 
@@ -81,7 +60,6 @@ export class ScanBudget {
     return Math.max(0, this.deadlineMs - this.elapsedMs);
   }
 
-  /** What is still unspoken for: neither read nor promised to a read in flight. */
   get bytesRemaining(): number {
     return Math.max(0, this.maxTotalBytes - this.bytesRead - this.bytesReserved);
   }
@@ -90,7 +68,6 @@ export class ScanBudget {
     return Math.max(0, this.maxRequests - this.requestsMade);
   }
 
-  /** True once any limit is spent. Callers use this to stop queuing work. */
   get exhausted(): boolean {
     return this.remainingMs === 0 || this.requestsRemaining === 0 || this.bytesRemaining === 0;
   }
@@ -100,23 +77,17 @@ export class ScanBudget {
   }
 
   /**
-   * How many requests this budget has turned away.
-   *
-   * A refusal returns a failed response rather than throwing, so a check that
-   * asked for one and got nothing would otherwise report the site as broken.
-   * Comparing this counter across a check says whether its evidence rests on a
-   * request that never happened.
+   * The requests that this budget refused. A refusal does not throw, so a check reads the count.
    */
   get refusals(): number {
     return this.requestsRefused;
   }
 
-  /** Record that a request was turned away, by this budget or by the caller's abort. */
   noteRefusal(): void {
     this.requestsRefused += 1;
   }
 
-  /** Why the budget stopped, for the evidence string on unmeasured checks. */
+  /** The reason that the budget stopped, for the evidence of unmeasured checks. */
   get exhaustionReason(): string | null {
     if (this.aborted) return 'the scan was cancelled';
     if (this.remainingMs === 0) return `the ${this.deadlineMs}ms scan deadline was reached`;
@@ -127,46 +98,27 @@ export class ScanBudget {
     return null;
   }
 
-  /**
-   * Claim one request slot. Returns false rather than throwing, because a
-   * budget running out mid-scan should degrade the report, not destroy it.
-   */
+  /** Claim one request slot. Returns false when the budget is spent: the report is then partial. */
   tryConsumeRequest(): boolean {
     if (this.exhausted) return false;
     this.requestsMade += 1;
     return true;
   }
 
-  /**
-   * Claim an allowance for one response before reading it.
-   *
-   * @returns the granted allowance, which may be smaller than requested and may
-   *          be zero when the budget is spent. Pass it to `settleBytes` when
-   *          the read finishes, however it finishes.
-   */
+  /** Claim an allowance for one response before the read. The grant can be smaller, or zero. */
   reserveBytes(requestedMax: number): number {
     const granted = Math.max(0, Math.min(requestedMax, this.bytesRemaining));
     this.bytesReserved += granted;
     return granted;
   }
 
-  /**
-   * Grow a live reservation, up to `wanted` bytes in total.
-   *
-   * Reading a body in slices, growing the claim as it arrives, is as safe under
-   * concurrency as reserving the cap up front — bytes are still claimed before
-   * they are accepted — and it does not make six parallel requests each hold
-   * `maxResponseBytes` they will not use.
-   *
-   * @returns the reservation's new total, which may be unchanged.
-   */
+  /** Grow a live reservation, up to `wanted` bytes in total. Returns the new total. */
   extendReservation(current: number, wanted: number): number {
     const extra = Math.max(0, Math.min(wanted - current, this.bytesRemaining));
     this.bytesReserved += extra;
     return current + extra;
   }
 
-  /** Reconcile a reservation with what was actually read, releasing the rest. */
   settleBytes(reserved: number, actuallyRead: number): void {
     this.bytesReserved = Math.max(0, this.bytesReserved - reserved);
     this.bytesRead += actuallyRead;
@@ -178,13 +130,7 @@ export class ScanBudget {
     }
   }
 
-  /**
-   * Bound any awaited work by the scan deadline and the caller's signal.
-   *
-   * Work that is awaited outside a request, such as DNS resolution or a
-   * caller-supplied hook, is otherwise unbounded: the advertised deadline stops
-   * being an end-to-end limit the moment one of those hangs.
-   */
+  /** Limit awaited work by the deadline and the signal of the caller: DNS resolution, or a hook. */
   async race<T>(work: Promise<T>, label: string, limitMs = this.remainingMs): Promise<T> {
     const budgetedMs = this.timeoutFor(limitMs);
     using request = this.signalForRequest(budgetedMs);
@@ -207,7 +153,7 @@ export class ScanBudget {
     });
   }
 
-  /** The per-request timeout, shortened when less scan time than that remains. */
+  /** The request timeout, or the time left in the scan when that is shorter. */
   timeoutFor(requestTimeoutMs: number): number {
     return Math.max(1, Math.min(requestTimeoutMs, this.remainingMs));
   }
@@ -225,22 +171,14 @@ export class ScanBudget {
   }
 
   /**
-   * An abort signal for one request: fires on the caller's signal, on the scan
-   * deadline, or after `timeoutMs`, whichever comes first.
-   *
-   * The reason is `DeadlineExceededError` for the time limit and `AbortedError`
-   * for the caller, whatever reason the caller gave. `classifyThrow`, `race` and
-   * a probe hook read it. `AbortSignal.any` and `AbortSignal.timeout` give other
-   * reasons, so they cannot replace this code.
-   *
-   * Bind the result with `using`, so the timer and the listener end with the scope.
+   * An abort signal for one request: the signal of the caller, the scan deadline, or `timeoutMs`.
+   * Bind it with `using`. `AbortSignal.any` and `AbortSignal.timeout` give other abort reasons than
+   * `DeadlineExceededError` and `AbortedError`, so they cannot replace this code.
    */
   signalForRequest(timeoutMs: number): RequestSignal {
     const controller = new AbortController();
     const effective = this.timeoutFor(timeoutMs);
-    // Not unref'd, unlike the timer of `AbortSignal.timeout`. When the awaited
-    // work holds nothing open, an unref'd timer lets Node exit before the limit
-    // fires. Disposal at the end of the `using` scope clears it.
+    // Not unref'd: an unref'd timer lets Node exit before the limit when nothing else is open.
     const timer = setTimeout(() => {
       controller.abort(new DeadlineExceededError(`request exceeded ${effective}ms`));
     }, effective);

@@ -1,17 +1,12 @@
 /**
- * Linear cost for everything that reads a site-controlled TEXT body.
+ * Linear cost for each function that reads a text body that the site controls.
  *
- * `regex-cost` finds regular expressions. That is the wrong key. When a ReDoS
- * in `/\]\([^)\n]{0,2048}\bapi\b/i` was fixed by replacing it with a
- * hand-rolled scan, the regex property test stopped watching the code the moment the
- * regex was deleted — and the scan that replaced it was quadratic in both time
- * and allocation, three times SLOWER on the very input that condemned the
- * regex. The remediation moved the code out of the property test's reach.
+ * `regex-cost` finds regular expressions. A scan without a regular expression can also be
+ * quadratic, in time and in allocation, and that test does not see it.
  *
- * So this property test keys on the input instead: llms.txt, robots.txt, AGENTS.md and
- * the well-known JSON documents are all fetched from the scanned site and all
- * capped at a megabyte. Whatever technique reads them, reading them has to stay
- * cheap, and a rewrite cannot escape a limit that is attached to the file.
+ * So this test uses the input as its key: llms.txt, robots.txt, AGENTS.md and the well-known JSON
+ * documents all come from the scanned site, with a cap of one megabyte. Each read of them must stay
+ * cheap, whatever technique reads them.
  */
 
 import { describe, it } from 'vitest';

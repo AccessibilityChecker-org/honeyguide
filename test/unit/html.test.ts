@@ -1,9 +1,6 @@
 /**
- * The document model over parse5.
- *
- * Every case here is one that a regular-expression extraction, or the
- * hand-written tokenizer this replaced, got wrong. Real pages contain all of
- * them, which is the whole argument for a spec-complete parser.
+ * The document model over parse5. A regular-expression extraction gets each case here wrong, and
+ * real pages contain all of them.
  */
 
 import assert from 'node:assert/strict';
@@ -271,18 +268,16 @@ describe("character references (parse5's full table)", () => {
 
   it('leaves an unknown reference alone rather than deleting it', () => {
     assert.equal(HtmlDocument.parse('<p>&zzznotreal;</p>').text, '&zzznotreal;');
-    // `&not` is a legacy reference the standard resolves WITHOUT a semicolon,
-    // so `&notarealentity;` really is `¬arealentity;` in a browser. The old
-    // hand-written table did not know that, and asserted the opposite.
+    // `&not` is a legacy reference that the standard resolves without a semicolon, so
+    // `&notarealentity;` is `¬arealentity;` in a browser.
     assert.equal(HtmlDocument.parse('<p>&notarealentity;</p>').text, '¬arealentity;');
   });
 
   it('resolves numeric references the standard calls errors to U+FFFD', () => {
-    // A NAMED reference that is not in the table may not be a reference at all,
-    // so it stays verbatim. A NUMERIC one is unambiguously a reference, and the
-    // standard says an out-of-range value, null, or a lone surrogate is
-    // U+FFFD. Emitting the surrogate would put an unpaired code unit into
-    // strings that are later serialised as JSON.
+    // A named reference that is not in the table is possibly not a reference, so it stays as it is.
+    // A numeric reference is always a reference, and the standard gives U+FFFD for a value out of
+    // range, null, or a lone surrogate. A surrogate in the output would put an unpaired code unit
+    // into strings that become JSON later.
     assert.equal(HtmlDocument.parse('<p>&#999999999;</p>').text, '\uFFFD');
     assert.equal(HtmlDocument.parse('<p>&#0;</p>').text, '\uFFFD');
     assert.equal(HtmlDocument.parse('<p>&#xD800;</p>').text, '\uFFFD');
@@ -290,8 +285,8 @@ describe("character references (parse5's full table)", () => {
   });
 
   it('does not read entity names through the prototype chain', () => {
-    // `&constructor;` became the source text of a built-in function, because
-    // the old table was a plain object indexed without an own-property check.
+    // `&constructor;` must not become the source text of a built-in function: an entity table that
+    // is a plain object needs an own-property check.
     for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
       const text = HtmlDocument.parse(`<p>&${name};</p>`).text;
       assert.ok(!text.includes('function'), `&${name}; -> ${JSON.stringify(text)}`);
@@ -300,9 +295,9 @@ describe("character references (parse5's full table)", () => {
   });
 
   it('remaps the windows-1252 references legacy tools emitted', () => {
-    // 0x80-0x9F are C1 controls and no author ever meant one. `&#147;` is a
-    // left double quote in every real document; passing it through put an
-    // invisible control character into titles and evidence strings.
+    // 0x80-0x9F are C1 controls, and no author means one. `&#147;` is a left double quote in each
+    // real document. Unchanged, it puts an invisible control character into titles and evidence
+    // strings.
     assert.equal(HtmlDocument.parse('<p>&#147;quoted&#148;</p>').text, '\u201cquoted\u201d');
     assert.equal(HtmlDocument.parse('<p>&#151;dash</p>').text, '\u2014dash');
     assert.equal(HtmlDocument.parse('<p>&#128;</p>').text, '€');
@@ -325,10 +320,9 @@ describe("character references (parse5's full table)", () => {
 
 describe('parser: raw-text end tags', () => {
   it('finds the end tag when a character above ASCII changes length in lower case', () => {
-    // U+0130 (Turkish dotted capital I) lowercases to TWO code units, so an
-    // index into a lowercased copy of the document no longer addresses the same
-    // character in the original. Searching a lowered copy shifted every offset
-    // after it by one: the JSON-LD block came back with a trailing `</`.
+    // U+0130 (Turkish dotted capital I) becomes two code units in lower case, so an index into a
+    // lower-case copy of the document does not address the same character in the original. The
+    // JSON-LD block must come back without a trailing `</`.
     const json = '{"@type":"Organization","name":"X"}';
     const doc = HtmlDocument.parse(
       `<html><head><title>İstanbul Otelleri</title>` +
@@ -350,10 +344,8 @@ describe('parser: raw-text end tags', () => {
 
 describe('document model: text that renders for nobody', () => {
   it('excludes text behind the hidden attribute or an inline display:none', () => {
-    // `server-rendered-content` is the heaviest check in the table and one
-    // clause of the readable floor, and it counted this: an empty app shell
-    // with a `<div hidden>` was reported as server-rendered and promoted to
-    // `operable` over a note saying agents could use it today.
+    // `server-rendered-content` is the heaviest check and one clause of the readable floor. It must
+    // not count hidden text: an empty app shell with a `<div hidden>` is not server-rendered.
     const hidden = [
       '<div hidden>copy</div>',
       '<div hidden="">copy</div>',
@@ -369,11 +361,9 @@ describe('document model: text that renders for nobody', () => {
   });
 
   it('does not treat a hidden <body> or <html> as hiding the page', () => {
-    // `<body style="display:none">` is the anti-flicker pattern a site's own
-    // JavaScript removes on load. Treating it as hidden zeroed the whole
-    // page's text and read a server-rendered page as blank -- and
-    // `visibleTextLength`, which clones <body> and queries inside the clone,
-    // can never match its own root, so the two disagreed about one page.
+    // Sites use `<body style="display:none">` against flicker, and their JavaScript removes it on
+    // load. If it counted as hidden, the text of the page would be empty, and `HtmlDocument` and
+    // `visibleTextLength` must agree about the page.
     const page = (root: string): string =>
       `<!doctype html><html${root === 'html' ? ' style="display:none"' : ''}>` +
       `<head><title>T</title></head><body${root === 'body' ? ' hidden' : ''}>` +
@@ -385,9 +375,8 @@ describe('document model: text that renders for nobody', () => {
   });
 
   it('does not count the title as page copy', () => {
-    // A client-rendered shell was reported as having "4 chars of visible
-    // text"; the four characters were its <title>. `document.title` reads the
-    // element directly, so it still sees it.
+    // The `<title>` is not visible text: a client-rendered shell must not get "4 chars of visible
+    // text" from it. `document.title` reads the element directly.
     const doc = HtmlDocument.parse(
       '<!doctype html><html><head><title>Shop</title></head><body><div id="root"></div></body></html>',
     );
@@ -396,8 +385,8 @@ describe('document model: text that renders for nobody', () => {
   });
 
   it('costs no more for a long style attribute than a short one', async () => {
-    // The hidden test was re-run once per child and once per text run, so the
-    // inline-style regex turned `.text` into children x style length.
+    // The hidden test must run one time for each element, not for each child and each text run: the
+    // inline-style pattern would make `.text` cost children x style length.
     const page = (children: number): string =>
       `<div style="${';'.repeat(children * 5)}">${'<span>x</span>'.repeat(children)}</div>`;
 
@@ -427,9 +416,8 @@ describe('document model: text that renders for nobody', () => {
 
 describe('parser: CDATA', () => {
   it('does not let an unterminated CDATA swallow the document', () => {
-    // `<![CDATA[` was consumed to `]]>` or, failing that, to end of input. In
-    // HTML content a browser treats it as a bogus comment ending at the first
-    // `>`, so a page it renders in full stopped at the CDATA open for us.
+    // In HTML content, a browser treats `<![CDATA[` as a bogus comment that ends at the first `>`.
+    // The model must not consume the text to `]]>` or to the end of the input.
     const doc = HtmlDocument.parse(
       '<!doctype html><html lang="en"><head><title>T</title></head><body><main>' +
         '<h1>Real heading</h1><![CDATA[ oops ' +
@@ -443,10 +431,9 @@ describe('parser: CDATA', () => {
   });
 
   it('treats CDATA in HTML content as a bogus comment, as a browser does', () => {
-    // Outside foreign content `<![CDATA[` is a bogus comment that ends at the
-    // FIRST `>`. Whatever follows is markup again -- including, for a section
-    // that carries a tag, the tag's own contents and the stray `]]>`. That is
-    // what a browser renders, and the old parser's "consume to ]]>" was not.
+    // Outside foreign content, `<![CDATA[` is a bogus comment that ends at the first `>`. The text
+    // after it is markup again, the contents of a tag in the section and the stray `]]>` included.
+    // A browser renders it that way.
     const doc = HtmlDocument.parse('<p>before</p><![CDATA[ <h1>not a heading</h1> ]]><p>after</p>');
     assert.equal(doc.headings().length, 0);
     assert.equal(doc.text, 'before not a heading ]]> after');
@@ -459,9 +446,8 @@ describe('parser: CDATA', () => {
 
 describe('parser: cost', () => {
   it('parses a document full of raw-text elements in linear time', async () => {
-    // Lowercasing the whole document once per <script> made this quadratic:
-    // 2 MiB of script tags took 20 seconds, blocking the event loop so that no
-    // deadline or abort signal could fire.
+    // A lower-case copy of the full document for each <script> is quadratic, and blocks the event
+    // loop so that no deadline or abort signal can fire.
     const page = (scripts: number): string => `<p>hello</p>${'<script></script>'.repeat(scripts)}`;
 
     assert.equal(HtmlDocument.parse(page(120_000)).text, 'hello');

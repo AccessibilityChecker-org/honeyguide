@@ -1,10 +1,6 @@
 /**
- * The pinned transport, against a real local server.
- *
- * The transport used to be a hand-built `Response` over `node:http`, and two
- * things a browser's fetch does for free went missing: it returned gzip BYTES
- * as the body text, and a 205 crashed the process. Both are undici's job now,
- * and both are held here so the next transport change cannot lose them again.
+ * The pinned transport, against a real local server. undici must decode a gzip body, and a 205 must
+ * not stop the process.
  */
 
 import assert from 'node:assert/strict';
@@ -232,8 +228,8 @@ describe('pinned transport: the connector itself', () => {
       await fallback.close();
     }
     const literal = await pinned.fetch(`http://[::ffff:127.0.0.1]:${port}/`, {}).catch(() => null);
-    // Either the mapped literal connects or the policy classifies it as loopback
-    // and refuses -- both are correct; a formatting error is not.
+    // The mapped literal connects, or the policy classifies it as loopback and refuses. Both are
+    // correct. A format error is not.
     if (literal !== null) assert.equal(await literal.text(), 'plain');
   });
 

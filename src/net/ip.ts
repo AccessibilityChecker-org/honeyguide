@@ -1,22 +1,10 @@
 /**
- * IP address parsing and classification for the outbound URL policy.
- *
- * A scanner that fetches whatever a target tells it to fetch is a
- * server-side-request-forgery primitive: point it at `169.254.169.254` and it
- * reads cloud credentials; point it at `127.0.0.1:6379` and it talks to Redis.
- * Nothing here is Honeyguide-specific, but it has to be exactly right, so it is
- * isolated in one small module with its own tests rather than smeared through
- * the fetch path.
- *
- * Note on obfuscated literals: the WHATWG URL parser already normalises
- * `http://0177.0.0.1/`, `http://2130706433/` and `http://[::ffff:7f00:1]/` to
- * their canonical forms before a hostname reaches us, so this module only has
- * to understand canonical notation. It still handles IPv4-mapped and
- * IPv4-translated IPv6 explicitly, because those carry a v4 address inside a v6
- * literal and must be classified by the address they actually reach.
+ * IP address parsing and classification for the outbound URL policy. The WHATWG URL parser
+ * normalises `http://0177.0.0.1/` and `http://2130706433/`, so this module reads canonical notation
+ * only.
  */
 
-/** Why an address is not safe to connect to from a scanner. */
+/** The reason that a scanner must not connect to an address. */
 export type AddressClass =
   | 'public'
   | 'loopback'
@@ -35,7 +23,6 @@ export interface ParsedAddress {
   readonly bytes: readonly number[];
 }
 
-/** Parse a canonical IPv4 dotted quad. Returns `null` for anything else. */
 function parseIpv4(text: string): ParsedAddress | null {
   const parts = text.split('.');
   if (parts.length !== 4) return null;
@@ -49,10 +36,7 @@ function parseIpv4(text: string): ParsedAddress | null {
   return { version: 4, bytes };
 }
 
-/**
- * Parse a canonical IPv6 literal, with or without surrounding brackets, including
- * the `::` compressed form and a trailing embedded IPv4 (`::ffff:127.0.0.1`).
- */
+/** Parse a canonical IPv6 literal, with or without brackets, also `::` and `::ffff:127.0.0.1`. */
 export function parseIpv6(rawText: string): ParsedAddress | null {
   const text = normaliseIpv6Text(rawText);
   if (text === null) return null;
@@ -73,12 +57,10 @@ function splitGroups(section: string): string[] {
   return section === '' ? [] : section.split(':');
 }
 
-/** `count` zero bytes, for the runs that `::` and the fixed prefixes stand for. */
 function zeroBytes(count: number): number[] {
   return Array.from({ length: count }, () => 0);
 }
 
-/** Join the two halves, filling the `::` gap with zeroes when one is present. */
 function assembleIpv6(
   headBytes: readonly number[],
   tailBytes: readonly number[],
@@ -95,7 +77,6 @@ function assembleIpv6(
   };
 }
 
-/** Strip brackets and any zone id, and reject anything that is not v6-shaped. */
 function normaliseIpv6Text(rawText: string): string | null {
   let text = rawText;
   if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
@@ -104,10 +85,7 @@ function normaliseIpv6Text(rawText: string): string | null {
   return text.includes(':') ? text : null;
 }
 
-/**
- * Expand colon-separated hextets into bytes. A trailing group containing dots
- * is an embedded IPv4 address (`::ffff:127.0.0.1`) and contributes four bytes.
- */
+/** Expand the hextets into bytes. A last group with dots is an embedded IPv4 address. */
 function groupsToBytes(groups: readonly string[]): number[] | null {
   const bytes: number[] = [];
   for (const [index, group] of groups.entries()) {
@@ -124,21 +102,16 @@ function groupsToBytes(groups: readonly string[]): number[] | null {
   return bytes;
 }
 
-/** Parse either family. Returns `null` when `text` is a domain name. */
 function parseAddress(text: string): ParsedAddress | null {
   return parseIpv4(text) ?? parseIpv6(text);
 }
 
-/** True when the hostname is an IP literal rather than a domain name. */
 export function isIpLiteral(hostname: string): boolean {
   return parseAddress(hostname) !== null;
 }
 
 /**
- * A CIDR block and what it means. Written as a table rather than a chain of
- * conditions so it can be read against RFC 6890 and RFC 5156 line by line.
- * Order matters: the most specific block wins, so 169.254.169.254/32 is listed
- * before the 169.254/16 it sits inside.
+ * A CIDR block and its class, as a table (RFC 6890, RFC 5156). The most specific block is first.
  */
 interface AddressRange {
   readonly prefix: readonly number[];
@@ -169,17 +142,14 @@ const IPV6_RANGES: readonly AddressRange[] = [
   { prefix: [...zeroBytes(15), 1], bits: 128, addressClass: 'loopback' },
   { prefix: [0x01, 0x00, 0, 0, 0, 0, 0, 0], bits: 64, addressClass: 'reserved' },
   { prefix: [0x20, 0x01, 0x0d, 0xb8], bits: 32, addressClass: 'documentation' },
-  // 6to4: the second and third 16-bit groups are an embedded IPv4 address.
-  // Classified below, by what it actually reaches, not matched here.
+  // 6to4 has an embedded IPv4 address, so `classifyIpv6` classifies it, not this table.
   { prefix: [0xfc, 0x00], bits: 7, addressClass: 'private' },
   { prefix: [0xfe, 0x80], bits: 10, addressClass: 'link-local' },
-  // Site-local, deprecated by RFC 3879 but still deployed. Not globally
-  // routable, which is the only question this classifier answers.
+  // Site-local, deprecated by RFC 3879 but still in use. Not globally routable.
   { prefix: [0xfe, 0xc0], bits: 10, addressClass: 'private' },
   { prefix: [0xff, 0x00], bits: 8, addressClass: 'multicast' },
 ];
 
-/** Does `bytes` fall inside the given prefix? */
 function matchesPrefix(bytes: readonly number[], range: AddressRange): boolean {
   const wholeBytes = Math.floor(range.bits / 8);
   for (let index = 0; index < wholeBytes; index += 1) {
@@ -196,19 +166,14 @@ function classifyIpv4(bytes: readonly number[]): AddressClass {
   return match?.addressClass ?? 'public';
 }
 
-/** The trailing four bytes of an IPv6 address, read as an IPv4 address. */
+/** The last four bytes of an IPv6 address, as an IPv4 address. */
 function embeddedIpv4(bytes: readonly number[]): readonly number[] {
   return bytes.slice(12, 16);
 }
 
 /**
- * The three IPv6 forms that carry an IPv4 address inside them.
- *
- * `::ffff:0:0/96` is IPv4-mapped, `64:ff9b::/96` is NAT64, and `::/96` is the
- * deprecated IPv4-compatible form. All three are written with the v4 address
- * visible — `[::127.0.0.1]` — and the WHATWG URL parser rewrites that to
- * `[::7f00:1]`, so only the byte pattern is left to recognise. Leaving the
- * compatible form out classified `::127.0.0.1` as public.
+ * The IPv6 forms that carry an IPv4 address: IPv4-mapped, NAT64 and IPv4-compatible. The URL parser
+ * writes `[::127.0.0.1]` as `[::7f00:1]`, so only the byte pattern identifies them.
  */
 const IPV4_MAPPED: AddressRange = {
   prefix: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff],
@@ -235,16 +200,7 @@ const SIX_TO_FOUR: AddressRange = {
 
 const V4_IN_V6 = [IPV4_MAPPED, IPV4_TRANSLATED, IPV4_COMPATIBLE];
 
-/**
- * `::` and `::1` in full, which are addresses in their own right.
- *
- * The exception has to be stated on the WHOLE address, not on the four
- * trailing bytes. Testing the embedded bytes for `0.0.0.0`/`0.0.0.1` also
- * excused `::ffff:0.0.0.0` and `64:ff9b::0.0.0.1` from v4 classification —
- * they then matched no v6 range and fell through to `public`, so the standard
- * `0.0.0.0` loopback bypass worked through its mapped form while the bare form
- * was correctly refused.
- */
+/** `::` and `::1` in full: `::ffff:0.0.0.0` and `64:ff9b::0.0.0.1` still get the IPv4 class. */
 const UNSPECIFIED_OR_LOOPBACK: readonly (readonly number[])[] = [
   zeroBytes(16),
   [...zeroBytes(15), 1],
@@ -260,8 +216,7 @@ function classifyIpv6(bytes: readonly number[]): AddressClass {
     return match?.addressClass ?? 'public';
   }
 
-  // An address that reaches an IPv4 destination is classified by that
-  // destination, not by the v6 wrapper around it.
+  // An address that reaches an IPv4 destination gets the class of that destination.
   if (matchesPrefix(bytes, SIX_TO_FOUR)) return classifyIpv4(bytes.slice(2, 6));
   if (V4_IN_V6.some((range) => matchesPrefix(bytes, range))) {
     return classifyIpv4(embeddedIpv4(bytes));
@@ -270,15 +225,11 @@ function classifyIpv6(bytes: readonly number[]): AddressClass {
   return match?.addressClass ?? 'public';
 }
 
-/** Classify a parsed address. */
 function classifyAddress(address: ParsedAddress): AddressClass {
   return address.version === 4 ? classifyIpv4(address.bytes) : classifyIpv6(address.bytes);
 }
 
-/**
- * Classify an address given as text. Returns `null` when the text is not an IP
- * literal at all, which callers treat as "this is a hostname, resolve it".
- */
+/** Classify an address given as text. Returns `null` when the text is not an IP literal. */
 export function classifyAddressText(text: string): AddressClass | null {
   const parsed = parseAddress(text);
   return parsed === null ? null : classifyAddress(parsed);

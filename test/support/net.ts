@@ -1,10 +1,7 @@
 /**
- * Test doubles for the network layer.
- *
- * These build REAL `Response` objects with REAL `ReadableStream` bodies rather
- * than objects with a `text()` method, because the behaviour under test is
- * precisely what happens while a body streams: byte accounting, cancelling at a
- * cap, and never trusting `Content-Length`.
+ * Test doubles for the network layer. They build real `Response` objects with real `ReadableStream`
+ * bodies, because the tests are about a body that streams: byte accounting, a cancel at a cap, and
+ * a `Content-Length` that is not trusted.
  */
 
 import type { FetchLike } from '../../src/net/http-client.js';

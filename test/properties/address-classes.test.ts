@@ -1,17 +1,12 @@
 /**
- * Every special IPv4 range, in every IPv6 wrapping that can carry it.
+ * Each special IPv4 range, in each IPv6 form that can carry it.
  *
- * There are four ways to write an IPv4 address inside an IPv6 literal, and the
- * classifier has to agree with itself across all of them: a scanned site can
- * redirect the scanner to any of them, and each hop is revalidated with the
- * same policy. Getting this wrong one wrapping at a time is the history here —
- * three wrappings were added in one pass and the exception for `::`/`::1` was
- * then written against the EMBEDDED bytes, so `::ffff:0.0.0.0` skipped v4
- * classification, matched no v6 range, and came out `public`. That is the
- * textbook localhost bypass, reachable while the bare `0.0.0.0` was refused.
+ * An IPv4 address can be written inside an IPv6 literal in four ways, and a scanned site can
+ * redirect the scanner to each of them. The exception for `::` and `::1` applies to the full
+ * address: `::ffff:0.0.0.0` must get the IPv4 classification, or the localhost bypass works through
+ * the mapped form.
  *
- * The property is simple enough to state exhaustively, so it is: a wrapped
- * address classifies as whatever the address it reaches classifies as.
+ * The property: a wrapped address gets the class of the address that it reaches.
  */
 
 import assert from 'node:assert/strict';
@@ -53,10 +48,9 @@ interface Wrapping {
   readonly what: string;
   readonly write: (parts: readonly number[]) => string;
   /**
-   * Addresses that are NOT an embedded v4 in this wrapping, because the whole
-   * literal means something else. Only the compatible form has any: `::` is
-   * the unspecified address and `::1` is loopback, neither of which is a
-   * wrapped `0.0.0.0` or `0.0.0.1`.
+   * The addresses that are not an embedded IPv4 in this form, because the full literal has another
+   * meaning. Only the compatible form has them: `::` is the unspecified address and `::1` is
+   * loopback.
    */
   readonly notEmbedded: Readonly<Record<string, string>>;
 }

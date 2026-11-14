@@ -1,15 +1,11 @@
 /**
- * Does a response come from the site, or from bot protection in front of it?
- *
- * A wrong "blocked" verdict costs a site its score, so the rules lean towards
- * "not blocked":
+ * Does a response come from the site, or from bot protection in front of it? A wrong "blocked"
+ * verdict costs a site its score, so the rules prefer "not blocked":
  *
  * - A challenge header counts at each status.
- * - The text of a challenge page counts on a response that is not 2xx, or on
- *   a 2xx page with almost no text of its own. HTTP 429 with that text is a
- *   challenge, not a rate limit: a later request gets the same page.
- * - The block marks only name the vendor of a response that is already HTTP
- *   401 or 403. Most of them are also on the normal pages of a protected site.
+ * - The text of a challenge page counts on a response that is not 2xx, or on a 2xx page with
+ *   almost no text of its own. HTTP 429 with that text is a challenge, not a rate limit.
+ * - The block marks only name the vendor of a response that is already HTTP 401 or 403.
  */
 
 import type { HttpResponse } from '../net/http-client.js';
@@ -45,8 +41,7 @@ const BOT_PROTECTION: readonly BotProtection[] = [
     ],
     blockPage: [
       /cf-error-details/i,
-      // The gap holds a hostname, so it has a length limit and no `.*`. With
-      // `.*`, a crafted body holds the event loop, and no deadline can fire.
+      // The gap holds a hostname, so it has a length limit and no `.*`, which can backtrack.
       /Access denied \| [^|<>\n]{0,255} used Cloudflare/i,
     ],
   },
@@ -54,8 +49,7 @@ const BOT_PROTECTION: readonly BotProtection[] = [
     vendor: 'AWS WAF',
     // Docs: "CAPTCHA and Challenge in AWS WAF" (docs.aws.amazon.com).
     challengeHeader: ['x-amzn-waf-action', /^(?:challenge|captcha)$/i],
-    // Only the challenge page calls these two functions; a normal page calls
-    // `getToken`.
+    // Only the challenge page calls these two functions. A normal page calls `getToken`.
     challengePage: [/AwsWafIntegration\.(?:saveReferrer|checkForceRefresh)/],
   },
   {
@@ -78,19 +72,10 @@ const BOT_PROTECTION: readonly BotProtection[] = [
   },
 ];
 
-/**
- * How much of a body is worth searching for a challenge signature.
- *
- * An interstitial is a few kilobytes and says so at the top; a body is capped
- * at `maxResponseBytes`, two megabytes by default. Scanning the rest buys
- * nothing and hands an attacker the difference.
- */
+/** The part of a body that the scan searches for a challenge signature. A challenge page is small. */
 const CHALLENGE_SCAN_CHARS = 64 * 1024;
 
-/**
- * A page with less text than this has no content of its own. The captured
- * challenge pages had from 0 to 600 characters of text.
- */
+/** A page with less text has no content of its own. Captured challenge pages had 0 to 600. */
 const THIN_PAGE_CHARS = 1_000;
 
 const FORBIDDEN_STATUSES: ReadonlySet<number> = new Set([401, 403]);

@@ -18,14 +18,9 @@ import { scanDom } from '../../src/index.js';
 import type { EnrichedFinding } from '../../src/results.js';
 
 /**
- * What each engine found, in terms that are comparable between them.
- *
- * The two engines write node targets differently: axe emits its own short
- * selectors, Honeyguide emits a path. That is each engine's own business, so
- * the comparison resolves every target against its own document and compares
- * the ELEMENTS identified, plus the rule, the impact and the data each finding
- * carried. A finding that moved bucket, lost a node, pointed somewhere else or
- * dropped its data still shows up; a difference in selector syntax does not.
+ * The findings of each engine, in terms that compare. axe writes short selectors and Honeyguide
+ * writes a path, so the comparison resolves each target against its document and compares the
+ * elements, plus the rule, the impact and the data of each finding.
  */
 function summarise(findings: readonly EnrichedFinding[], doc: Document): unknown[] {
   return findings
@@ -157,11 +152,8 @@ describe('axe adapter', () => {
 
 describe('enrich() over results that are not all Honeyguide rules', () => {
   it('gives every finding a metadata block, whatever rule produced it', async () => {
-    // `AxeRunOptions.runOnly` is part of the adapter's public surface, and
-    // using it to run Honeyguide's rules alongside axe's own returned findings
-    // with no `honeyguide` key at all — while the declared type said the field
-    // was always there. A caller reading `finding.honeyguide.agentImpact` got
-    // a TypeError out of a function whose type said it could not happen.
+    // `AxeRunOptions.runOnly` can run the Honeyguide rules together with the rules of axe. A
+    // finding of an axe rule must still have the `honeyguide` key that the declared type promises.
     const dom = new JSDOM(
       '<!doctype html><html lang="en"><body><img src="a.png"><button></button>' +
         '<div onclick="buy()">Buy now</div></body></html>',
@@ -201,11 +193,8 @@ describe('enrich() over results that are not all Honeyguide rules', () => {
 
 describe('enrich() over axe\u2019s own node data', () => {
   it('keeps the node fields axe supplies and invents no severity', () => {
-    // Rebuilding a node from its declared fields alone dropped
-    // `failureSummary` -- axe's primary human-readable remediation string --
-    // along with its any/all/none check detail and per-node impact, for every
-    // consumer of `honeyguide/axe`. And axe sets `impact: null` on passes, so
-    // substituting "moderate" reported a severity the run never produced.
+    // A node keeps `failureSummary`, the any/all/none check detail and the impact that axe gave it.
+    // axe sets `impact: null` on passes, and the result must not replace it with a severity.
     const axeShaped = {
       violations: [
         {

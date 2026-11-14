@@ -1,11 +1,10 @@
 /**
- * Scan a corpus of real store homepages with Honeyguide and report barrier prevalence +
- * a precision audit. This is how we (a) validate Honeyguide's rules don't misfire at scale
- * and (b) produce a launch-grade stat ("Honeyguide scanned N real stores; X% have …").
+ * Scan a corpus of real store homepages with Honeyguide, and report how often each barrier
+ * occurs, with a precision audit. The scan shows whether the rules misfire at scale.
  *
- * Fetch-only (no browser): it reads the raw served HTML: exactly what a fetch-agent
- * sees: with a browser-like UA. JS-rendered stores will surface via the
- * client-rendered-shell rule, which is itself signal.
+ * Fetch-only (no browser): it reads the raw served HTML, as a fetch agent does, with a
+ * browser-like UA. A store that renders with JavaScript shows through the client-rendered-shell
+ * rule.
  *
  * Usage: npm run scan:corpus -- <sites.(csv|txt)> [--concurrency=8]
  * (`npm run tools:build` compiles this file to `build/tools/`.)

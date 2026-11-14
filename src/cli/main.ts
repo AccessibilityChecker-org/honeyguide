@@ -1,10 +1,4 @@
-/**
- * The `honeyguide` command.
- *
- * `main` returns an exit code rather than calling `process.exit`, so the whole
- * command is testable in-process: the bin shim is a few lines and everything
- * interesting happens here.
- */
+/** The `honeyguide` command. `main` returns an exit code, so tests run the command in-process. */
 
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
@@ -68,15 +62,14 @@ const DOM_HTML_CAP = 2 * 1024 * 1024;
 /** The home page and its redirect hops. */
 const DOM_PAGE_REQUESTS = 4;
 
-// The library's own defaults, restated so the banner, the audit and `--dom`
-// cannot disagree about what the user was promised.
+// The defaults of the library, so the banner, the audit and `--dom` use the same values.
 const DEFAULT_DEADLINE_MS = 60_000;
 const DEFAULT_TIMEOUT_MS = 12_000;
 
 /** The request estimate that README.md and docs/readiness.md also state. */
 export const ESTIMATED_REQUESTS = 45;
 
-/** Below this there is no point starting a request, so `--dom` is skipped. */
+/** With less time than this left, `--dom` does not start. */
 const MIN_DOM_DEADLINE_MS = 500;
 
 export interface OutputStream {
@@ -87,12 +80,7 @@ export interface OutputStream {
 export interface MainDependencies {
   readonly output?: OutputStream;
   readonly colour?: boolean;
-  /**
-   * A transport to use instead of the default.
-   *
-   * The default pins DNS answers and deliberately ignores `globalThis.fetch`,
-   * so a test or an embedder that wants a stub has to hand it in here.
-   */
+  /** A transport in place of the default, which pins DNS answers and ignores `globalThis.fetch`. */
   readonly fetch?: FetchLike;
   /** Stops the scan. The bin shim aborts it on SIGINT. */
   readonly signal?: AbortSignal;
@@ -117,8 +105,7 @@ export async function main(
     args = parseArgs(argv);
   } catch (error) {
     printArgumentError(error, output);
-    // The arguments did not parse, so the token is the only sign that the
-    // caller reads stdout as JSON.
+    // The arguments did not parse, so the token is the only sign that the caller reads JSON.
     if (argv.includes('--json')) output.log(errorDocument(error));
     return EXIT.usage;
   }
@@ -130,10 +117,7 @@ export async function main(
   }
 }
 
-/**
- * The message of an unknown option ends with the usage text. That text is the
- * CLI's own, so it keeps its lines. The part before it has text of the user.
- */
+/** The usage text at the end of the message keeps its lines. The part before it has user text. */
 function printArgumentError(error: unknown, output: OutputStream): void {
   const message = errorMessage(error);
   const usage = message.endsWith(USAGE) ? USAGE : '';
@@ -143,7 +127,6 @@ function printArgumentError(error: unknown, output: OutputStream): void {
   for (const line of ['', ...usage.split('\n')]) output.error(line);
 }
 
-/** The text of a failed scan for a person on stderr, the document for `--json` on stdout. */
 function scanFailure(error: unknown, output: OutputStream, json: boolean): number {
   const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
   output.error(`honeyguide: ${printable(errorMessage(error))}${code}`);
@@ -151,10 +134,7 @@ function scanFailure(error: unknown, output: OutputStream, json: boolean): numbe
   return isHoneyguideError(error) ? EXIT_BY_ERROR[error.code] : EXIT.incomplete;
 }
 
-/**
- * The `--json` document of a run that gives no report. Its only key is
- * `error`, which a report never has, so no reader takes it for a report.
- */
+/** The `--json` document of a run without a report. Only it has the key `error`. */
 function errorDocument(error: unknown): string {
   const fields = isHoneyguideError(error)
     ? { code: error.code, message: errorMessage(error), ...classFields(error) }
@@ -201,7 +181,6 @@ function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): Read
   };
 }
 
-/** What the scan will send, said before the first request. */
 function banner(args: ParsedArgs): string {
   const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
   const sheets = args.styleSheets ? ` and at most ${MAX_STYLE_SHEETS} style sheets` : '';
@@ -236,10 +215,7 @@ async function runScan(
   return exitCodeOf(failed, dom);
 }
 
-/**
- * A limit that stops the DOM phase leaves the run unfinished. That comes
- * before the gate, because the gate result is then not the whole answer.
- */
+/** A limit that stops the DOM phase leaves the run incomplete, which has priority over the gate. */
 function exitCodeOf(gateFailed: boolean, dom: DomSummary | null): number {
   if (dom?.stopped !== undefined) return EXIT.incomplete;
   return gateFailed ? EXIT.gateFailed : EXIT.ok;
@@ -258,14 +234,10 @@ interface DomSummary {
   readonly incomplete?: readonly { id: string; nodes: number }[];
   /** The external style sheets that jsdom applied for the findings. */
   readonly readStyleSheets?: number;
-  /**
-   * The external style sheets that a browser applies and this scan did not
-   * read. The scan cannot see what they hide or which cursor they give.
-   */
+  /** The external style sheets that a browser applies and this scan did not read. */
   readonly unreadStyleSheets?: number;
   /** The requests of the DOM phase: the home page, the sheets, and each redirect hop. */
   readonly requests?: number;
-  /** Each host that got a request of the DOM phase. */
   readonly hosts?: readonly string[];
 }
 
@@ -391,8 +363,7 @@ function renderProfiles(report: ReadinessReport, { output, paint }: Renderer): v
 }
 
 function renderFixes(report: ReadinessReport, { output, paint }: Renderer): void {
-  // Ordered by impact, which is the scoring weight restated, so this is also
-  // the order that moves the score most.
+  // In impact order, which is also the order of the scoring weight.
   const fixes = report.checks
     .filter(
       (check): check is ReadinessCheck & { remediation: string } =>
@@ -473,13 +444,7 @@ function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): v
   for (const warning of report.warnings) output.log(`    ${paint(DIM, warning)}`);
 }
 
-/**
- * Run the DOM phase inside what is LEFT of the deadline.
- *
- * The banner promises one wall clock for the whole command. Giving this phase
- * a fresh budget of the same size made the worst case twice what was printed,
- * so a spent deadline skips it and says so rather than quietly doubling.
- */
+/** Run the DOM phase in the time left of the deadline: the banner promises one wall clock. */
 async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
@@ -494,8 +459,7 @@ async function domPhase(
       stopped: 'deadline',
     };
   }
-  // The same pinned transport the audit used, unless one was injected: `--dom`
-  // is not a side door around address pinning any more than around the budget.
+  // The same pinned transport as the audit, unless the caller supplied one.
   const policy = new UrlPolicy({ allowPrivateAddresses: args.allowPrivateAddresses });
   const timeoutMs = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const chosen = await transportFor(dependencies.fetch, policy, timeoutMs);
@@ -519,8 +483,8 @@ async function domPhase(
         for (const line of text.split('\n')) output.error(printable(line));
       },
     });
-    // A request of this phase can meet the deadline before the child process
-    // does. The exit code must not depend on which of the two met it first.
+    // A request of this phase can meet the deadline before the child process does. The exit code
+    // must not depend on that order.
     const atDeadline = stop.aborted && dependencies.signal?.aborted !== true;
     return summary.error !== undefined && atDeadline
       ? { ...summary, stopped: 'deadline' }
@@ -530,7 +494,6 @@ async function domPhase(
   }
 }
 
-/** An injected transport as given, or the pinned default, behind one shape. */
 async function transportFor(
   transport: FetchLike | undefined,
   policy: UrlPolicy,
@@ -541,19 +504,14 @@ async function transportFor(
 }
 
 /**
- * Fetch the homepage and its style sheets, and run the DOM rules over them.
- *
- * Each fetch goes through the same URL policy, byte cap, deadline and
- * per-request timeout as the readiness audit, so `--dom` is not a side door
- * around any of them. It had its own hardcoded 30-second budget and never saw
- * `--deadline` or `--timeout`, so `--deadline=2000` was honoured for the audit
- * and ignored for the phase that then took ten seconds.
+ * Fetch the homepage and its style sheets, and run the DOM rules over them. Each fetch goes through
+ * the same URL policy, byte cap, deadline and request timeout as the readiness audit.
  */
 interface RunDomScanOptions {
   readonly site: string;
   readonly policy: UrlPolicy;
   readonly fetchImpl: FetchLike;
-  /** The same wall-clock limit the banner promised, not a second hidden one. */
+  /** The time that is left of the deadline of the command. */
   readonly deadlineMs: number;
   /** The `--deadline` value of the whole command. */
   readonly totalDeadlineMs: number;
@@ -563,7 +521,6 @@ interface RunDomScanOptions {
   /** Stops the requests and the child process: the deadline, or the signal of the caller. */
   readonly stop: AbortSignal;
   readonly child: DomChildOverrides;
-  /** Prints what jsdom wrote to stderr. */
   readonly stderr: (text: string) => void;
 }
 
@@ -575,8 +532,7 @@ async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
       maxRequests: DOM_PAGE_REQUESTS + MAX_STYLE_SHEET_REQUESTS,
       signal: options.stop,
     });
-    // A sheet can be on a host that the user did not name, so the report
-    // lists each host that a request of this phase reached.
+    // A sheet can be on a host that the user did not name, so the report lists each host.
     const hosts = new Set<string>();
     const client = new HttpClient({
       fetchImpl: async (url, init) => {
@@ -600,8 +556,8 @@ async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
           const reason = response.failure?.message ?? `HTTP ${response.status}`;
           return { error: `DOM scan skipped: ${reason}` };
         }
-        // jsdom has no depth limit. A browser stops at `MAX_TREE_DEPTH`, and the
-        // rules read the ancestors of each node, so a deeper tree costs seconds.
+        // jsdom has no depth limit. The rules read the ancestors of each node, so a deeper tree
+        // costs seconds.
         return {
           html: capNestingDepth(response.body),
           url: response.url,

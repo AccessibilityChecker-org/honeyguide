@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * Assert what `npm publish` would actually ship.
+ * Assert what `npm publish` would ship.
  *
- * Two failure modes this catches. Shipping too little: a build that did not run
- * leaves `dist` out and the package installs but does not import. Shipping too
- * much: a stray `.env`, the test build, or the corpus data ending up on the
- * registry. Both are silent without a check like this one.
+ * Too little: a build that did not run leaves `dist` out, and the package installs but does not
+ * import. Too much: a stray `.env`, the test build or the corpus data on the registry. Neither
+ * shows without this check.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -42,9 +41,8 @@ const FORBIDDEN = [
 ];
 
 /**
- * The dependencies the package is documented as having. README, SECURITY.md,
- * SPEC.md and package.json's own comment all describe this list; a new entry
- * has to change them too, so an unreviewed addition fails here first.
+ * The documented dependencies of the package. README, SECURITY.md and SPEC.md describe this list.
+ * A new entry must change them too, so an addition fails here first.
  */
 const DOCUMENTED_DEPENDENCIES = [
   '@apidevtools/swagger-parser',
@@ -59,8 +57,8 @@ const declared = Object.keys(pkg.dependencies ?? {}).sort();
 if (JSON.stringify(declared) !== JSON.stringify(DOCUMENTED_DEPENDENCIES)) {
   console.error(
     `package.json dependencies (${declared.join(', ')}) differ from the documented list ` +
-      `(${DOCUMENTED_DEPENDENCIES.join(', ')}). Update README.md, SECURITY.md, SPEC.md, ` +
-      'package.json "comment" and this script together.',
+      `(${DOCUMENTED_DEPENDENCIES.join(', ')}). Update README.md, SECURITY.md, SPEC.md ` +
+      'and this script together.',
   );
   process.exit(1);
 }

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Check a site's agent readiness: scored 0–100 across essential / recommended / bonus
- * buckets (crawler access, server-rendered content, llms.txt, JSON-LD, MCP/A2A/OpenAPI,
- * transport trust). Passive GETs only unless you pass --probe. Needs Node 24+.
+ * Check the agent readiness of a site: a score from 0 to 100 (crawler access, server-rendered
+ * content, llms.txt, JSON-LD, MCP/A2A/OpenAPI, transport trust). Passive GET requests only,
+ * unless you pass --probe. Needs Node 24 or later.
  *
- * This is the library-API version of what the CLI does; prefer `npx honeyguide <url>`.
+ * This is the library version of the CLI command. Prefer `npx honeyguide <url>`.
  *
  *   node examples/check-readiness.js https://store.example [--probe]
  */

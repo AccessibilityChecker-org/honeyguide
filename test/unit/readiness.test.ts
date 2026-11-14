@@ -308,8 +308,8 @@ describe('readiness: a thin page is not the same as a broken one', () => {
   });
 
   it('headlines a partial as a partial, not as the failure', async () => {
-    // No robots.txt evidences "default-allow, but policy is undeclared", so it
-    // must not be headlined "robots.txt tells AI crawlers to stay out".
+    // A site with no robots.txt allows crawlers by default, with an undeclared policy. The heading
+    // must not say "robots.txt tells AI crawlers to stay out".
     const report = await scanRoutes('https://tiny.example', {
       '/': { headers: { 'content-type': 'text/html' }, chunks: [THIN_SSR] },
     });
@@ -340,10 +340,8 @@ describe('readiness: tiers and the readable floor', () => {
   });
 
   it('gives no floor when the user-agent probes were never run', async () => {
-    // `agent-ua-reachability` is `na` with `--no-ua-probes`, which is "not
-    // measured", not "passed". Accepting it let the flag promote the tier of a
-    // site whose WAF blocks every AI crawler, over a note asserting the site
-    // "is reachable ... so agents can use it today".
+    // `agent-ua-reachability` is `na` with `--no-ua-probes`, which means "not measured", not
+    // "passed". The flag must not raise the tier of a site whose WAF blocks each AI crawler.
     const plain = `<html><body><table><tr><td>${'Story title and discussion text here. '.repeat(30)}</td></tr></table><a href="/news">More</a></body></html>`;
     const routes = { '/': { headers: { 'content-type': 'text/html' }, chunks: [plain] } };
 
@@ -367,8 +365,7 @@ describe('readiness: an app shell is not a published document', () => {
   it('is not fooled by a build-stamp comment above the doctype', async () => {
     const shells = [
       '<!doctype html><html><body><div id=root></div></body></html>',
-      // Routine build output, and nineteen characters was enough to defeat the
-      // prefix match this replaces.
+      // Build tools write a comment above the doctype. The HTML test must skip it.
       '<!-- build 7f3a91c --><!doctype html><html><body><div id=root></div></body></html>',
       '\uFEFF<!doctype html><html><body><div id=root></div></body></html>',
       '<!doctype  html><html><body><div id=root></div></body></html>',
@@ -590,9 +587,8 @@ describe('readiness: API-surface detection', () => {
   });
 
   it('does not treat the bare word "api" in prose as an API surface', async () => {
-    // `\bapi\b` matched "No public api yet." and turned four protocol checks
-    // from `na` into `fail`, which then told a bakery to publish an OpenAPI
-    // document.
+    // `\bapi\b` matches "No public api yet.". That line must not change four protocol checks from
+    // `na` into `fail`.
     const denial = `${MARKDOWN}\n\nNo public api yet.\n`;
     for (const status of await apiChecks(denial)) {
       assert.match(status, /=na$/, `${status} on an llms.txt that denies having an API`);
@@ -667,11 +663,9 @@ describe('readiness: robots directives', () => {
 
     assert.equal(await status('noindex, nofollow'), 'fail', 'site-wide still fails');
 
-    // A scope is honoured only for the directive it is written against.
-    // Carrying it forward is unsound, because duplicate headers arrive joined
-    // as "value, value": a CDN's `googlebot: notranslate` then swallowed the
-    // application's own site-wide `noindex` and the page was reported
-    // indexable. Both spellings of that must fail.
+    // A scope applies only to the directive next to it. Duplicate headers arrive joined as "value,
+    // value", so a scope that continued would let the `googlebot: notranslate` of a CDN hide the
+    // site-wide `noindex` of the application. Both orders must fail.
     assert.equal(await status('noindex, googlebot: notranslate'), 'fail');
     assert.equal(await status('googlebot: notranslate, noindex'), 'fail');
 
@@ -694,10 +688,8 @@ describe('readiness: robots directives', () => {
 
 describe('readiness: a catch-all page is not the page asked for', () => {
   it('credits no page a catch-all site merely echoed', async () => {
-    // A site answering every path with its homepage was credited with
-    // "/pricing page with real content" and "/cart renders server-side" in the
-    // same report that flagged its soft 404 and refused to credit its about
-    // page: three answers to one question.
+    // A site that answers each path with its homepage must not get "/pricing page with real
+    // content" or "/cart renders server-side" in the report that flags its soft 404.
     const home = `<html lang="en"><head><title>Shop</title>
       <meta name="description" content="A shop."></head><body><main><h1>Shop</h1>
       <p>${'Real product copy on the homepage. '.repeat(30)}</p>
@@ -795,10 +787,9 @@ describe('readiness: security headers', () => {
   }
 
   it('reads two Content-Security-Policy headers as two policies', async () => {
-    // Duplicate headers arrive joined as "policy-a, policy-b" -- a CDN adding
-    // a policy on top of the application's is the ordinary deployment.
-    // Splitting on ";" alone merged the last directive of one with the first of
-    // the next and swallowed the rest as a source, losing a real frame rule.
+    // Duplicate headers arrive joined as "policy-a, policy-b", for example when a CDN adds a policy
+    // to that of the application. A split on ";" alone would merge the last directive of one policy
+    // with the first of the next, and lose a real frame rule.
     const one = await headerCheck({
       'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff',
@@ -812,8 +803,8 @@ describe('readiness: security headers', () => {
   });
 
   it('does not count a frame-ancestors source list that permits every origin', async () => {
-    // `frame-ancestors https:` allows framing by any https origin: `*` in all
-    // but spelling, and only the literal `*` was caught.
+    // `frame-ancestors https:` allows each https origin to frame the page, which is the same as
+    // `*`.
     for (const value of [
       'frame-ancestors *',
       'frame-ancestors https:',
@@ -827,10 +818,8 @@ describe('readiness: security headers', () => {
   });
 
   it('does not count a CSP that enforces nothing', async () => {
-    // The file's own rule is that "a header is only protection when its value
-    // is one the browser acts on". CSP was the one header tested by presence:
-    // `frame-ancestors *` permits framing by every origin and counted as both
-    // a CSP and frame protection.
+    // A header protects only when the browser enforces its value. `frame-ancestors *` permits each
+    // origin to frame the page, so it counts neither as a CSP nor as frame protection.
     assert.match(await headerCheck({}), /^fail/);
     assert.match(await headerCheck({ 'content-security-policy': 'frame-ancestors *' }), /^fail/);
     assert.match(await headerCheck({ 'content-security-policy': 'report-uri /csp' }), /^fail/);
@@ -848,9 +837,8 @@ describe('readiness: security headers', () => {
 
 describe('readiness: sitemap probing', () => {
   it('falls back to GET when the server refuses HEAD', async () => {
-    // Frameworks that generate /sitemap.xml from a route handler commonly
-    // answer HEAD with 405 while serving GET perfectly well, and a HEAD-only
-    // probe reported a working sitemap as unreachable.
+    // A framework that generates /sitemap.xml from a route handler often answers HEAD with 405 and
+    // serves GET. The probe must not report such a sitemap as unreachable.
     const home = `<html lang="en"><head><title>Site</title></head><body><main><h1>Site</h1>
       <p>${'Server-rendered copy. '.repeat(30)}</p></main></body></html>`;
     const sitemap =
@@ -882,10 +870,9 @@ describe('readiness: sitemap probing', () => {
 
 describe('readiness: regexes over site-controlled documents', () => {
   it('stays linear on an llms.txt made of blank lines', async () => {
-    // Three patterns over the same untrusted body were quadratic: `\s` matches
-    // a newline, so from every line start the engine ran to the end of the
-    // whitespace run and backtracked one character at a time. 64 KiB of blank
-    // lines cost seconds of blocked event loop, which no deadline can interrupt.
+    // A pattern in which `\s` matches a newline is quadratic on blank lines: from each line start,
+    // the engine runs to the end of the whitespace and backtracks. The body is untrusted, and no
+    // deadline can interrupt a blocked event loop.
     const contextOf = (blankLines: number): ScanContext => {
       const headers = { text: (): string => 'text/plain' };
       const llms = {
@@ -945,11 +932,9 @@ describe('readiness: regexes over site-controlled documents', () => {
   });
 
   it('extracts a URL correctly after a character that changes length in lower case', () => {
-    // Searching a `toLowerCase()` copy and slicing the original is the same
-    // offset desync the tokenizer had: `'İ'.toLowerCase()` is two UTF-16
-    // units, so one such character earlier in a site-controlled llms.txt cut
-    // the URL short from the front, producing `ttps://…` — which is then
-    // dropped as cross-origin, losing the site's real MCP endpoint.
+    // `'İ'.toLowerCase()` is two UTF-16 units, so an index in a lower-case copy does not fit the
+    // original. One such character earlier in an llms.txt must not cut the URL to `ttps://…`, which
+    // the scan would drop as cross-origin.
     const headers = { text: (): string => 'text/plain' };
     const bodies = [
       'See https://example.com/mcp/v1 for tools.',
@@ -997,10 +982,9 @@ describe('readiness: regexes over site-controlled documents', () => {
 
 describe('readiness: challenge-page detection', () => {
   it('is bounded on a body crafted to make the signature backtrack', async () => {
-    // `/Access denied \| .* used Cloudflare/` behind a cheap, repeatable prefix
-    // rescanned the rest of the line from every match position: a crafted
-    // 1 MiB body took 37 seconds with the event loop blocked, so no deadline
-    // or abort signal could fire.
+    // `/Access denied \| .* used Cloudflare/` after a cheap prefix that repeats scans the rest of
+    // the line from each match position. A crafted body must not block the event loop, because no
+    // deadline or abort signal can fire then.
     const hostile = (prefixes: number): string => 'Access denied | '.repeat(prefixes);
 
     assert.equal(isChallengePage(hostile(131_072)), false);
@@ -1024,9 +1008,8 @@ describe('readiness: challenge-page detection', () => {
 
 describe('readiness: interior page sampling', () => {
   it('fetches the URL the site linked to, query string and all', async () => {
-    // Stripping the query turned `/product?sku=A1` into `/product`, a URL a
-    // query-addressed CMS never published: the resulting 404 was then reported
-    // as the site's failure to render interior pages.
+    // Without its query, `/product?sku=A1` becomes `/product`, a URL that a CMS that addresses
+    // pages by query does not publish. The sample must request the URL that the site linked.
     const body = `<p>${'Real product copy that a server rendered in full. '.repeat(20)}</p>`;
     const home = `<html lang="en"><head><title>Shop</title></head><body><main><h1>Shop</h1>
       <p>${'Index copy. '.repeat(30)}</p>
@@ -1152,9 +1135,8 @@ describe('readiness: robots.txt parsing', () => {
   });
 
   it('matches the user-agent product token exactly, case-insensitively', () => {
-    // RFC 9309 matches the product token, not a substring and not a prefix.
-    // `robots-parser` implements that reading; an earlier hand-written matcher
-    // used a prefix, which this codebase no longer asserts.
+    // RFC 9309 matches the product token, not a substring and not a prefix. `robots-parser`
+    // implements that rule.
     assert.equal(parseRobots('User-agent: bot\nDisallow: /\n').isRootDisallowed('GPTBot'), false);
     assert.equal(
       parseRobots('User-agent: ai\nDisallow: /\n').isRootDisallowed('anthropic-ai'),
@@ -1233,8 +1215,8 @@ describe('readiness: DNS is a required control', () => {
 
 describe('readiness: trust pages behind a shared navigation menu', () => {
   it('tells pages apart by their own content, not the chrome they share', async () => {
-    // A long shared nav made every page look like every other page, so real
-    // about, contact and privacy pages were reported as missing.
+    // A long shared nav makes each page look like each other page. Real about, contact and privacy
+    // pages must still count.
     const nav = `<nav>${Array.from({ length: 80 }, (_unused, index) => `<a href="/c${index}">Category number ${index} with a long label</a>`).join('')}</nav>`;
     const page = (title: string, copy: string): string =>
       `<html lang="en"><head><title>${title}</title></head><body><header>${nav}</header>` +
@@ -1374,9 +1356,8 @@ describe('readiness: robots.txt that cannot be fetched', () => {
 
 describe('readiness: trust pages that are nothing but navigation', () => {
   it('does not credit a page whose only content is the shared chrome inside a wrapper', async () => {
-    // Chrome was excluded only as a direct child of <body>; one wrapper div --
-    // the commonest layout there is -- defeated it, and 276 characters of
-    // navigation cleared the threshold as "real content".
+    // The chrome is excluded at each depth, not only as a direct child of <body>: with one wrapper
+    // div, 276 characters of navigation must not pass the threshold as "real content".
     const nav = `<nav>${Array.from({ length: 18 }, (_unused, index) => `<a href="/c${index}">Category ${index}</a>`).join('')}</nav>`;
     const chromeOnly = `<html lang="en"><head><title>T</title></head><body><div class="wrapper"><header>${nav}</header><footer><p>© Shop</p></footer></div></body></html>`;
     const routes = {
@@ -1528,8 +1509,8 @@ describe('readiness: HTTP 429 across the split API and the probes', () => {
 });
 
 describe('readiness: trust pages that the homepage links to', () => {
-  // Shaped on MDN: the root redirects to a locale, the about page lives under
-  // that locale, and the footer links to it. The fixed root paths all 404.
+  // The shape of MDN: the root redirects to a locale, the about page is below that locale, and the
+  // footer links to it. Each fixed root path gives 404.
   const html = { 'content-type': 'text/html' };
   const page = (title: string, body: string): string =>
     `<html lang="en"><head><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`;

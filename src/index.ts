@@ -1,18 +1,11 @@
 /**
- * Honeyguide: an engine for AI-agent accessibility.
- *
- * Honeyguide tests whether an autonomous browser agent can perceive and operate
- * a web page. It ships its own scanning engine -- whose one dependency is
- * dom-accessibility-api, for accessible names -- and, optionally, an adapter
- * for teams already running axe-core.
+ * Honeyguide tests whether a browser agent can perceive and operate a web page.
  *
  *   import { scanDom } from 'honeyguide';
  *   const results = scanDom(document);   // synchronous, no network
- *   console.log(results.honeyguide.worstAgentImpact, results.violations);
  *
- * The site-level readiness audit is a separate entry point, because unlike this
- * one it makes network requests: `import { checkReadiness } from
- * 'honeyguide/readiness'`.
+ * The site-level readiness audit makes network requests, so it is a separate entry point:
+ * `import { checkReadiness } from 'honeyguide/readiness'`.
  */
 
 import { scan as engineScan } from './core/engine.js';
@@ -46,21 +39,17 @@ export {
 } from './errors.js';
 
 /**
- * Scan a Document or Element for agent-accessibility barriers.
- *
- * Synchronous and side-effect free. Returns violations, needs-review findings,
- * passes and inapplicable rules, plus a `honeyguide` summary.
+ * Scan a Document or Element for agent-accessibility barriers. Synchronous, with no side effects.
  *
  * @param root    a Document or Element. Defaults to the global `document`.
- * @param options `{ rules }` to restrict the run to specific rule ids.
- * @throws {InvalidArgumentError} when `root` is not a Document or Element, or
- *         `options` is malformed.
+ * @param options `{ rules }` restricts the run to those rule ids.
+ * @throws {InvalidArgumentError} when `root` or `options` is not valid.
  */
 export function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults {
   return enrich(engineScan(root, options));
 }
 
-/** A rule's metadata by id, with or without the `honeyguide-` prefix. */
+/** The metadata of a rule by id, with or without the `honeyguide-` prefix. */
 export function getRule(id: string): RuleMeta | null {
   if (typeof id !== 'string') return null;
   return metaById.get(id) ?? metaById.get(`${HONEYGUIDE_TAG}-${id}`) ?? null;

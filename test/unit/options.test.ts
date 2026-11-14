@@ -1,12 +1,7 @@
 /**
- * Every option must change observable behaviour.
- *
- * This suite exists because of a bug found while writing it:
- * `probeAllowCrossOrigin` was plumbed all the way through and then compared as
- * a hostname, so setting it did nothing at all. An option that is documented,
- * typed, validated and inert is worse than no option, and it is invisible to
- * tests that only check the happy path. So each one gets an assertion that the
- * outcome differs when it is set.
+ * Each option must change behaviour that a caller can see. An option that is documented, typed,
+ * validated and without effect is invisible to tests of the normal path. So each option gets an
+ * assertion that the outcome differs when it is set.
  */
 
 import assert from 'node:assert/strict';
@@ -51,10 +46,9 @@ describe('options change what the scan does', () => {
   });
 
   it('degrades gracefully instead of collapsing when the budget is small', async () => {
-    // A spent budget used to skip EVERY remaining check, including the ones
-    // that read only the already-fetched homepage. That made all 37 `na`, and
-    // a report in which nothing is measurable scored a healthy site 0 and
-    // called it "not agent-ready" — the exact verdict `na` exists to prevent.
+    // A spent budget must not skip the checks that read only the fetched homepage. With all 37
+    // checks `na`, a healthy site scores 0 and gets "not agent-ready", which is the verdict that
+    // `na` must prevent.
     const full = await scanRoutes('https://store.example', GOOD_ROUTES, { uaProbes: false });
     const tight = await scanRoutes('https://store.example', GOOD_ROUTES, {
       maxRequests: 26,
@@ -74,14 +68,12 @@ describe('options change what the scan does', () => {
   });
 
   it('never turns a refused request into a site failure', async () => {
-    // A refusal comes back as a FAILED RESPONSE rather than an exception, so a
-    // check reading it cannot tell "this site publishes no llms.txt" from "we
-    // never asked" — and would report the site as broken for the scanner's own
-    // frugality.
+    // A refusal comes back as a failed response, not as an exception. A check that reads it cannot
+    // tell "this site publishes no llms.txt" from "the scanner did not ask", and would report the
+    // site as broken because of the budget of the scanner.
     //
-    // The budget is small enough to starve many checks and large enough that
-    // the scan is still scorable: below two thirds of the applicable weight,
-    // `checkReadiness` refuses to report a number at all, which the test below
+    // The budget is small enough to starve many checks and large enough for a score: below two
+    // thirds of the applicable weight, `checkReadiness` gives no score, which the test below
     // covers.
     const report = await scanRoutes('https://store.example', GOOD_ROUTES, {
       maxRequests: 12,
@@ -159,11 +151,9 @@ describe('options change what the scan does', () => {
   });
 
   it('never grades a body the byte budget cut short', async () => {
-    // Reserving the per-response CAP is what makes the budget safe under
-    // concurrency, and it means a request can be granted less than it asked
-    // for. Such a read came back `ok: true` with a short or empty body and no
-    // failure, so checks graded a fragment as the site's content: a site whose
-    // robots.txt declares its sitemap was reported as not declaring it.
+    // A reservation of the per-response cap makes the budget safe under concurrency, so a request
+    // can get less than it asked for. Such a read must not come back `ok: true` with a short or
+    // empty body and no failure: a check would grade a fragment as the content of the site.
     const page = (label: string): string =>
       `<html lang="en"><head><title>${label}</title></head><body><main><h1>${label}</h1>` +
       `<p>${'Real server-rendered copy. '.repeat(300)}</p></main></body></html>`;
@@ -192,9 +182,8 @@ describe('options change what the scan does', () => {
   });
 
   it('leaves an explicitly-set per-response cap alone when the budget can cover it', async () => {
-    // Clamping to total/concurrent unconditionally truncated pages that fit
-    // comfortably: 4 MiB total with a 2 MiB cap became a 699 KiB cap, and a
-    // 1 MiB homepage that used to be read whole came back in part.
+    // The cap goes down only when the total budget cannot cover one full response. With 4 MiB total
+    // and a 2 MiB cap, a homepage of 1 MiB must come back whole.
     const big = `<html lang="en"><head><title>Big</title><meta name="description" content="x">
       </head><body><main><h1>Big</h1><p>${'Real copy. '.repeat(98_000)}</p></main></body></html>`;
     const routes = {
@@ -219,10 +208,9 @@ describe('options change what the scan does', () => {
   });
 
   it('lowers the per-response cap to a share the total budget can honour', async () => {
-    // A response reserves its CAP before reading. With maxTotalBytes below
-    // maxConcurrent * maxResponseBytes the first request claimed everything
-    // and the rest were refused, so a small budget spent almost none of itself
-    // and measured almost nothing.
+    // A response reserves its cap before reading. With maxTotalBytes below maxConcurrent *
+    // maxResponseBytes, the first request could claim the full budget and the budget would refuse
+    // the others.
     const fat = `<html lang="en"><head><title>Fat</title></head><body><main><h1>Fat</h1><p>${'x'.repeat(200_000)}</p></main></body></html>`;
     const routes = {
       ...GOOD_ROUTES,
@@ -235,9 +223,9 @@ describe('options change what the scan does', () => {
     });
 
     assert.ok(report.coverage.bytesRead <= limit, `read ${report.coverage.bytesRead} of ${limit}`);
-    // The point of the clamp: with a 2 MiB cap against a 64 KiB budget, the
-    // homepage claimed the lot and every later request was refused. Lowering
-    // the cap lets the whole scan run inside the same budget.
+    // The purpose of the lower cap: with a 2 MiB cap against a 64 KiB budget, the homepage would
+    // claim the full budget, and the budget would refuse each later request. The lower cap lets the
+    // full scan run inside the same budget.
     assert.ok(report.coverage.requestsMade > 20, `only ${report.coverage.requestsMade} requests`);
     assert.ok(
       report.coverage.unmeasured < report.coverage.checks / 4,
@@ -360,9 +348,8 @@ describe('options change what the scan does', () => {
   });
 
   it('finishes within the deadline end to end, not only per request', async () => {
-    // Every stage -- fetch fan-out, checks, probes -- must be inside the same
-    // clock. A deadline applied per request lets a scan of forty 300ms requests
-    // run for many times its stated bound.
+    // Each stage (the fetches, the checks, the probes) must be inside the same clock. A deadline
+    // for each request lets a scan of forty 300ms requests run for many times its stated limit.
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
     // Like a real transport, the request ends when its signal fires.
     const slowFetch = (async (url: string, init: RequestInit) => {

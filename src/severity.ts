@@ -1,22 +1,16 @@
 /**
- * Honeyguide's agent-impact severity scale.
+ * The agent-impact severity scale. It measures whether an agent can operate the page, not the
+ * effect of a barrier on a person (the `impact` of WCAG tools).
  *
- * Deliberately distinct from the conformance `impact` used by WCAG tooling
- * (minor / moderate / serious / critical), which measures how badly a barrier
- * affects a human against the success criteria. Honeyguide measures something
- * else: whether an autonomous agent can still OPERATE the page. A barrier can
- * be a minor conformance issue and a hard blocker for an agent, and the
- * reverse.
- *
- * Ordered from most to least severe:
  *   blocker  an agent cannot complete the task at this element
- *   serious  the agent will very likely fail or take a wrong action here
+ *   serious  the agent will very likely fail or take a wrong action
  *   moderate the agent can often recover, at a higher error rate
- *   advisory a best-practice signal, unlikely to block on its own
+ *   advisory a best-practice signal, which does not block alone
  */
 
 export type AgentImpact = 'blocker' | 'serious' | 'moderate' | 'advisory';
 
+/** The agent-impact levels as constants. */
 export const AGENT_IMPACT = {
   BLOCKER: 'blocker',
   SERIOUS: 'serious',
@@ -24,18 +18,18 @@ export const AGENT_IMPACT = {
   ADVISORY: 'advisory',
 } as const satisfies Record<string, AgentImpact>;
 
-/** The conformance scale used by axe-core, for the optional adapter. */
+/** The conformance scale of axe-core, for the adapter. */
 export type AxeImpact = 'critical' | 'serious' | 'moderate' | 'minor';
 
 const SEVERITY_ORDER: readonly AgentImpact[] = ['advisory', 'moderate', 'serious', 'blocker'];
 
-/** Numeric rank, higher is worse. Zero for an unrecognised level. */
+/** The rank as a number. Higher is worse. Zero for an unknown level. */
 export function impactRank(level: AgentImpact | null | undefined): number {
   if (level === null || level === undefined) return 0;
   return SEVERITY_ORDER.indexOf(level) + 1;
 }
 
-/** The worst level in a list, or null when the list is empty. */
+/** The worst level in a list, or null for an empty list. */
 export function worstImpact(
   levels: readonly (AgentImpact | null | undefined)[],
 ): AgentImpact | null {
@@ -46,7 +40,7 @@ export function worstImpact(
   return worst;
 }
 
-/** Map an agent impact onto axe's scale, so findings render in axe tooling. */
+/** Map an agent impact to the scale of axe, so axe tools can show the findings. */
 export function toAxeImpact(agentImpact: AgentImpact): AxeImpact {
   switch (agentImpact) {
     case 'blocker':

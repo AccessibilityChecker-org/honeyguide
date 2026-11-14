@@ -1,14 +1,6 @@
 /**
- * Command-line argument parsing and the CI gate.
- *
- * Separated from the renderer so both are unit-testable without spawning a
- * process.
- *
- * The gate has one contract worth stating plainly: `--fail-on` with a TIER name
- * compares TIERS, using the tier the report actually shows including the
- * readable floor. Only a numeric threshold looks at the score. Converting a
- * tier into a score threshold would let the gate fail a report the tool itself
- * labelled `operable`, which is why it does not.
+ * Command-line argument parsing and the CI gate. `--fail-on` with a tier name compares tiers, with
+ * the tier that the report shows, the readable floor included. Only a number compares the score.
  */
 
 import { InvalidArgumentError } from '../errors.js';
@@ -34,7 +26,6 @@ export interface ParsedArgs {
   readonly gate: Gate;
 }
 
-/** Flags that never take a value. */
 const BOOLEAN_FLAGS = [
   'json',
   'dom',
@@ -46,17 +37,15 @@ const BOOLEAN_FLAGS = [
   'allow-private-addresses',
 ] as const;
 
-/** Flags that require `--name=value`. */
 const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline'] as const;
 
-/** Every tier except the best one, which would fail every scan. */
+/** Each tier except the best one, which would fail each scan. */
 const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(' | ');
 
 /**
- * The exit codes are public: a change breaks the CI jobs of users.
- *
- * 1 and 2 follow `grep` and `diff`. The other codes start at 20, clear of
- * Node.js (1 to 14), `sysexits.h` (64 to 78) and the shell (126 and up).
+ * The exit codes are public: a change breaks the CI jobs of users. 1 and 2 follow `grep` and
+ * `diff`. The other codes start at 20, clear of Node.js (1 to 14), `sysexits.h` (64 to 78) and the
+ * shell (126 and up).
  */
 export const EXIT = {
   ok: 0,
@@ -104,9 +93,8 @@ exit codes:
 /**
  * Parse argv.
  *
- * @throws {InvalidArgumentError} on an unknown flag, a missing target, or a
- *         flag value that is out of range. Silently ignoring a misspelled flag
- *         is how a CI gate ends up not gating anything.
+ * @throws {InvalidArgumentError} on an unknown flag, a missing target, or a flag value that is out
+ * of range.
  */
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   const flags = new Map<string, string | true>();
@@ -204,19 +192,12 @@ export function parseGate(value: string | true | undefined): Gate {
   return { kind: 'tier', tier: value as Tier };
 }
 
-/**
- * Should this report fail the build?
- *
- * A tier gate compares the report's FINAL tier, the one printed in the report,
- * including any readable-floor adjustment. A score gate compares the score.
- * Mixing the two is what made the gate contradict its own output.
- */
+/** Does this report fail the build? A tier gate compares the final tier, a score gate the score. */
 export function gateFails(report: Pick<ReadinessReport, 'score' | 'tier'>, gate: Gate): boolean {
   if (gate.kind === 'score') return report.score < gate.minimum;
   return tierRank(report.tier) <= tierRank(gate.tier);
 }
 
-/** How the gate will be described in the failure message. */
 export function describeGate(gate: Gate): string {
   return gate.kind === 'score' ? `score below ${gate.minimum}` : `tier ${gate.tier} or worse`;
 }

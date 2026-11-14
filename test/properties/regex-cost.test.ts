@@ -1,17 +1,11 @@
 /**
- * Every regular expression in `src/`, stress-tested for catastrophic backtracking.
+ * Each regular expression in `src/`, tested for catastrophic backtracking.
  *
- * This exists because fixing them one at a time did not work. A reviewer found
- * one ReDoS; it was fixed; the next pass found three more in the same file; the
- * pass after that found another. Each was the same shape — a quantifier that
- * can match the delimiter it is bounded by — in a different place. Sweeping
- * every pattern at once, mechanically, is the only version of this that
- * converges: a new regex is covered the moment it is written, whether or not
- * anyone thinks to check it.
+ * The usual fault is a quantifier that can match the delimiter that limits it. A test of each
+ * pattern covers a new pattern from the moment that it exists.
  *
- * The patterns are read out of the source with the Oxc parser rather
- * than a regex, because finding regex literals with a regex is exactly the kind
- * of approximation this suite keeps getting wrong.
+ * The Oxc parser reads the patterns from the source, because a regular expression cannot find regex
+ * literals reliably.
  */
 
 import assert from 'node:assert/strict';
@@ -86,12 +80,11 @@ function compile(literal: string): RegExp | null {
 const BASELINE_FILLERS = [' ', '\n', '\t', ';', ',', ':', '/', '"', "'", 'a', 'x', '0', '-', '*'];
 
 /**
- * Literal runs taken from the pattern itself.
+ * The literal runs of the pattern itself.
  *
- * The killer input for `/Access denied \| .* used Cloudflare/` is
- * `'Access denied | '` repeated — a prefix the engine can start matching at
- * every position and then abandon. Only the pattern knows what that prefix is,
- * so it is read back out of the pattern.
+ * The worst input for `/Access denied \| .* used Cloudflare/` is `'Access denied | '` repeated: a
+ * prefix that the engine can start to match at each position. Only the pattern has that prefix, so
+ * the code reads it from the pattern.
  */
 function literalRuns(source: string): string[] {
   const runs: string[] = [];
@@ -116,13 +109,11 @@ function literalRuns(source: string): string[] {
 }
 
 /**
- * Every CONTIGUOUS join of the pattern's literal runs, not just the first two.
+ * Each contiguous join of the literal runs of the pattern, not only the first two.
  *
- * Joining only the first pair missed a pattern that took ninety seconds on a
- * one-megabyte input: `/\]\((https?:\/\/[^)\s]+)\)/g` needs
- * `](https://` (the first THREE runs) and the property test tried `/](https` and
- * reported 1ms. The number of joins is quadratic in the run count, which for
- * a regular expression is small, so this is exhaustive rather than sampled.
+ * `/\]\((https?:\/\/[^)\s]+)\)/g` needs `](https://` (the first three runs), and is fast on
+ * `/](https`. The number of joins is quadratic in the run count, which is small for a regular
+ * expression, so the test tries all of them.
  */
 function fillersFor(source: string): string[] {
   const runs = literalRuns(source);
@@ -143,8 +134,8 @@ const patterns = collectPatterns(repoRoot);
 
 describe('property: no regular expression in src/ backtracks catastrophically', () => {
   it('found patterns to test', () => {
-    // If the extractor silently stops working, this property test would pass by
-    // testing nothing at all — the exact failure mode it is here to prevent.
+    // If the extractor stops working, this test passes without a test of a pattern. This assertion
+    // prevents that.
     assert.ok(patterns.length > 50, `only ${patterns.length} patterns found in src/`);
   });
 

@@ -1,19 +1,8 @@
 /**
- * The browser entry point.
- *
- * This module is bundled to a single self-contained script (`dist/browser/honeyguide.js`)
- * that a page can load directly. It exists so that nobody has to serialise rule
- * functions with `toString()` and rebuild them with `new Function` inside a page:
- * that loses every imported helper and every lexical binding a rule depends on,
- * and it is dynamic code compilation for no reason.
- *
- * With a real script the whole integration is two lines:
+ * The browser entry point, bundled to one script (`dist/browser/honeyguide.js`):
  *
  *   await page.addScriptTag({ path: require.resolve('honeyguide/browser-bundle') });
  *   const results = await page.evaluate(() => window.Honeyguide.scanDom(document));
- *
- * The same bundle is what a service should inject; there is no separate
- * per-rule wiring to repeat on the other side.
  */
 
 import { scan as engineScan } from './core/engine.js';
@@ -28,7 +17,7 @@ import type { AgentImpact } from './severity.js';
 import { toAxePayload } from './adapters/axe.js';
 import type { AxeConfigurePayload } from './adapters/axe.js';
 
-/** A finding flattened for transport across a `page.evaluate` boundary. */
+/** A finding with only the values that pass a `page.evaluate` boundary. */
 export interface SerializableFinding {
   readonly id: string;
   readonly agentImpact: AgentImpact | null;
@@ -42,13 +31,7 @@ export interface SerializableFinding {
   }[];
 }
 
-/**
- * A scan result containing only structured-cloneable values.
- *
- * `page.evaluate` serialises its return value, so handing back the rich result
- * object silently drops anything that will not survive the trip. This shape is
- * explicit about what crosses.
- */
+/** A scan result with only values that structured cloning keeps. */
 export interface SerializableResults {
   readonly url: string;
   readonly violations: readonly SerializableFinding[];
@@ -73,12 +56,7 @@ function flatten(findings: EnrichedResults['violations']): SerializableFinding[]
   }));
 }
 
-/**
- * Scan the page and return only values that survive structured cloning.
- *
- * Use this from `page.evaluate`; use `scanDom` when you are already running inside
- * the page and want the full result object.
- */
+/** Scan the page and return only values that structured cloning keeps, for `page.evaluate`. */
 export function scanSerializable(
   root?: Document | Element,
   options?: DomScanOptions,
@@ -94,21 +72,18 @@ export function scanSerializable(
   };
 }
 
-/** Scan a Document or Element. Identical to the Node entry point's `scanDom`. */
+/** Scan a Document or Element. The same as `scanDom` of the Node entry point. */
 export function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults {
   return enrich(engineScan(root ?? document, options));
 }
 
-/** A rule's metadata by id, with or without the `honeyguide-` prefix. */
+/** The metadata of a rule by id, with or without the `honeyguide-` prefix. */
 export function getRule(id: string): RuleMeta | null {
   if (typeof id !== 'string') return null;
   return metaById.get(id) ?? metaById.get(`${HONEYGUIDE_TAG}-${id}`) ?? null;
 }
 
-/**
- * Register Honeyguide's rules on an axe instance that is already loaded in the
- * page. The rules are real functions here, not rebuilt strings.
- */
+/** Register the Honeyguide rules on an axe instance that the page loaded. */
 export function configureAxe(axe: { configure(payload: AxeConfigurePayload): void }): void {
   axe.configure(toAxePayload());
 }
