@@ -11,6 +11,10 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
+/**
+ * The files that `exports` in package.json does not name. The check reads
+ * the subpath targets from `exports`.
+ */
 const REQUIRED = [
   'src/index.ts',
   'package.json',
@@ -18,15 +22,8 @@ const REQUIRED = [
   'LICENSE',
   'SECURITY.md',
   'bin/honeyguide.js',
-  'dist/index.js',
-  'dist/index.d.ts',
-  'dist/readiness/index.js',
-  'dist/readiness/index.d.ts',
-  'dist/readiness/guidance.js',
-  'dist/adapters/axe.js',
+  // The bin file imports this one.
   'dist/cli/main.js',
-  'dist/html/document.js',
-  'dist/net/url-policy.js',
 ];
 
 /** Nothing matching these may ever be published. */
@@ -69,14 +66,21 @@ if (JSON.stringify(declared) !== JSON.stringify(DOCUMENTED_DEPENDENCIES)) {
 const output = execFileSync('npm', ['pack', '--dry-run', '--json'], { encoding: 'utf8' });
 
 // `npm pack` runs the prepack lifecycle first, and anything those scripts print
-// lands on the same stream as the JSON. Take the JSON array, not the whole
-// stream.
-const start = output.indexOf('[');
+// lands on the same stream as the JSON. Take the JSON, not the whole stream:
+// it starts at the first line that opens an array or an object.
+const start = output.search(/^[[{]/m);
 if (start === -1) {
   console.error(`npm pack produced no JSON:\n${output}`);
   process.exit(1);
 }
-const [manifest] = JSON.parse(output.slice(start));
+// npm 10 and 11 print an array of manifests. npm 12 prints an object with the
+// package name as key.
+const packed = JSON.parse(output.slice(start));
+const manifest = Array.isArray(packed) ? packed[0] : packed[pkg.name];
+if (manifest === undefined) {
+  console.error(`npm pack reported no package with the name ${pkg.name}:\n${output}`);
+  process.exit(1);
+}
 const files = manifest.files.map((entry) => entry.path);
 
 // A subpath whose target is not in the tarball installs and then fails on import.
