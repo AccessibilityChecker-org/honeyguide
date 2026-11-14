@@ -1211,8 +1211,9 @@ describe('readiness: registry integrity', () => {
     for (const check of CHECKS) {
       assert.ok(check.id !== '' && check.name !== '' && check.remediation !== '');
       assert.ok(typeof check.run === 'function');
-      assert.ok(['core', 'extended'].includes(check.bucket));
-      assert.ok(Number.isInteger(check.weight) && check.weight > 0, `bad weight on ${check.id}`);
+      assert.ok(['core', 'extended', 'emerging'].includes(check.bucket));
+      const hasWeight = check.bucket === 'emerging' ? check.weight === 0 : check.weight > 0;
+      assert.ok(Number.isInteger(check.weight) && hasWeight, `bad weight on ${check.id}`);
     }
   });
 });

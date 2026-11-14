@@ -18,7 +18,8 @@
  *   extended (25 pts) agent-specific surfaces. A check that does not APPLY is
  *            `na` and is excluded from the denominator, so inapplicable checks
  *            never penalise.
- *   emerging (up to +5) adoption of standards too new to require.
+ *   emerging (up to +5) adoption of standards too new to require. A check in
+ *            this bucket has weight 0: its result is in the report only.
  *
  * The score maps to a named TIER rather than a letter grade, because the tiers
  * say what actually happens.
@@ -1401,7 +1402,10 @@ function computeProfiles(
   const entries = (Object.keys(PROFILES) as AudienceKey[]).map((audience) => {
     const counted = PROFILES[audience]
       .map((id) => byId.get(id))
-      .filter((check): check is ReadinessCheck => check !== undefined && !isInapplicable(check));
+      .filter(
+        (check): check is ReadinessCheck =>
+          check !== undefined && check.bucket !== 'emerging' && !isInapplicable(check),
+      );
     if (counted.length === 0) return [audience, { score: null, applicable: 0 }] as const;
 
     const { weight, earned, unmeasured } = tally(counted);

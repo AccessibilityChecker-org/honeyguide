@@ -61,6 +61,13 @@ carries its own format version, and any calibration change is listed here.
 
 ### Changed
 
+- Scoring: `a2a-agent-card` and `agents-json` are in the new check bucket `emerging` with
+  weight 0. Each of 44 real sites failed both checks, so a missing document said nothing
+  about a site. The report still has the status and the guidance of each check. The
+  score and the audience scores do not count them. The 25 extended points now come from
+  the other extended checks, so the score of a site that has neither document rises by
+  1.1 at most. `CheckBucket` has the new value `emerging`.
+
 - Breaking: Honeyguide now needs Node 24 or later. Node 18 and 20 are past their end
   of life, and Node 22 gets only maintenance fixes. CI runs the tests on Node 24 and 26.
   On Node 18, 20 or 22, stay on 1.0.0.

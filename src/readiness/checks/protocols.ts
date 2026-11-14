@@ -10,6 +10,10 @@
  * `agents-json` — apply to every site and fail when the surface is absent,
  * because publishing one is the thing being measured. The two groups are not
  * interchangeable; a site with no API can still publish an MCP server.
+ *
+ * `a2a-agent-card` and `agents-json` are in the `emerging` bucket with weight
+ * 0. Almost no site has these documents, so a missing one says nothing about
+ * the site. The report has the result, and the score does not count it.
  */
 
 import { parseJsonObject } from '../../validate.js';
@@ -365,8 +369,8 @@ export const protocolChecks: readonly CheckDefinition[] = [
     id: 'a2a-agent-card',
     name: 'A2A agent card',
     category: 'protocols',
-    bucket: 'extended',
-    weight: 1,
+    bucket: 'emerging',
+    weight: 0,
     remediation:
       'Publish an A2A Agent Card at /.well-known/agent-card.json describing your agent-facing capabilities and endpoints.',
     run: a2aAgentCard,
@@ -375,8 +379,8 @@ export const protocolChecks: readonly CheckDefinition[] = [
     id: 'agents-json',
     name: 'agents.json manifest',
     category: 'protocols',
-    bucket: 'extended',
-    weight: 1,
+    bucket: 'emerging',
+    weight: 0,
     remediation: 'Publish /.well-known/agents.json mapping agent intents to your API flows.',
     run: agentsJson,
   },

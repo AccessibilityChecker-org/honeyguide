@@ -16,8 +16,12 @@ export type CheckCategory =
   | 'protocols'
   | 'commerce';
 
-/** `core` checks test what every site needs. `extended` checks test surfaces for agents. */
-export type CheckBucket = 'core' | 'extended';
+/**
+ * `core` checks test what every site needs. `extended` checks test surfaces for
+ * agents. `emerging` checks test a standard that almost no site has: the report
+ * has their result, and the score does not count it.
+ */
+export type CheckBucket = 'core' | 'extended' | 'emerging';
 
 export type Tier = 'agent-ready' | 'operable' | 'struggling' | 'not-ready';
 

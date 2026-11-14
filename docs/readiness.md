@@ -147,6 +147,10 @@ arguable, and versioned. Open an issue against any weight; that's what they're f
 | Extended | 25       | Agent-specific surfaces. Inapplicable checks are `na` and excluded from the denominator, so they never penalize. Unmeasured checks are not excluded. |
 | Emerging | up to +5 | Adoption of standards too new to require. Never required.                                                                                            |
 
+Two checks are in the `emerging` bucket with weight 0: `a2a-agent-card` and `agents-json`.
+Almost no site has these documents. The report has the result of each check, and the score
+and the audience scores do not count it.
+
 Each check returns `pass` (full weight), `partial` (half), `fail` (0), or `na`
 (excluded), always with human-readable `evidence`, and a copy-pastable `remediation` on
 `fail` and `partial`.
@@ -287,8 +291,8 @@ agents" rather than as unassigned.
 | `scoped-permissions`      | 2   | Named OAuth scopes in the spec's security schemes or `scopes_supported` in discovery metadata.                                                                             | only if API surface                |
 | `json-error-responses`    | 1   | An unknown `/api/…` path returns an HTTP error with a JSON body, not an HTML page.                                                                                         | only if API surface                |
 | `mcp-discovery`           | 2   | `/.well-known/mcp.json`, MCP server card, or llms.txt reference.                                                                                                           | always                             |
-| `a2a-agent-card`          | 1   | `/.well-known/agent-card.json`.                                                                                                                                            | always                             |
-| `agents-json`             | 1   | `/.well-known/agents.json`.                                                                                                                                                | always                             |
+| `a2a-agent-card`          | 0   | `/.well-known/agent-card.json`. Emerging: the score does not count it.                                                                                                     | always                             |
+| `agents-json`             | 0   | `/.well-known/agents.json`. Emerging: the score does not count it.                                                                                                         | always                             |
 | `pricing-discoverable`    | 1   | `/pricing` page or Offer structured data.                                                                                                                                  | only if API or commerce surface    |
 | `cart-reachable`          | 2   | `/cart` answers 200 with server-rendered content.                                                                                                                          | only if commerce surface           |
 | `commerce-protocol`       | 2   | UCP (`/.well-known/ucp`) or ACP (`/.well-known/acp.json`).                                                                                                                 | only if commerce surface           |
