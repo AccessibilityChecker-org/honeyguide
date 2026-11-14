@@ -203,6 +203,10 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- The `html` of a finding escapes the text of an element that it cuts at 80 characters.
+  Before, only shorter text was escaped, so text that a page shows as `&lt;img ...&gt;`
+  came back as an `<img ...>` tag in the snippet. A report that shows `html` as markup
+  then got an element that the page did not have.
 - The URL policy refuses a local name that ends with the dot of the DNS root, such as
   `localhost.` or `redis.internal.`, before DNS. Before, only the name without the dot
   got the `local-hostname` refusal, and the other form went to the resolver.
