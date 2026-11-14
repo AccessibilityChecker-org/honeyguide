@@ -298,6 +298,6 @@ describe('Organization schema fields are typed', () => {
     };
     const result = await organization(wrong);
     assert.doesNotMatch(result, /^pass/);
-    assert.match(result, /missing name/);
+    assert.match(result, /Missing: name/);
   });
 });

@@ -81,7 +81,7 @@ describe('readiness: a well-built store', () => {
     }
 
     assert.match(checks['interior-pages-render']?.evidence ?? '', /\/boots/);
-    assert.match(checks['context-budget']?.evidence ?? '', /3 page\(s\) measured/);
+    assert.match(checks['context-budget']?.evidence ?? '', /measured 3 page\(s\)/);
     // Rounding straight to thousands printed "≈ 0K tokens" for any page under
     // about 2,000 characters, which is most pages.
     assert.doesNotMatch(checks['context-budget']?.evidence ?? '', /≈ 0K tokens/);
@@ -126,7 +126,10 @@ describe('readiness: sites that fail the fundamentals', () => {
     const checks = checksById(report);
 
     assert.equal(checks['server-rendered-content']?.status, 'fail');
-    assert.match(checks['server-rendered-content']?.evidence ?? '', /client-rendered/);
+    assert.match(
+      checks['server-rendered-content']?.evidence ?? '',
+      /an empty element that a JavaScript app fills/,
+    );
     assert.equal(checks['ai-crawler-access']?.status, 'partial');
     assert.equal(checks['document-metadata']?.status, 'fail');
     assert.equal(checks['https-transport']?.status, 'partial');
@@ -212,7 +215,7 @@ describe('readiness: sites that fail the fundamentals', () => {
     const one = await scanWithFetch('https://waf.example', wafFetch(/Claude-User/));
     const reach = checksById(one)['agent-ua-reachability'];
     assert.equal(reach?.status, 'partial', reach?.evidence);
-    assert.match(reach?.evidence ?? '', /^blocked for: Claude-User \(/);
+    assert.match(reach?.evidence ?? '', /blocked 1 of the 3 agent user agents: Claude-User \(/);
     assert.doesNotMatch(reach?.evidence ?? '', /ChatGPT-User/);
   });
 
@@ -282,7 +285,7 @@ describe('readiness: a thin page is not the same as a broken one', () => {
       'partial',
       'no scripts and no app shell is not a rendering failure',
     );
-    assert.match(check?.evidence ?? '', /server-rendered with no scripts/);
+    assert.match(check?.evidence ?? '', /loads no script$/);
     assert.match(check?.problem ?? '', /very little text/);
     assert.doesNotMatch(check?.problem ?? '', /JavaScript/);
   });
@@ -724,7 +727,10 @@ describe('readiness: a catch-all page is not the page asked for', () => {
     ]) {
       assert.equal(byId[id]?.status, 'fail', `${id}: ${byId[id]?.evidence ?? 'missing'}`);
     }
-    assert.match(byId['cart-reachable']?.evidence ?? '', /catch-all/);
+    assert.match(
+      byId['cart-reachable']?.evidence ?? '',
+      /the page that the site gives for each path/,
+    );
   });
 });
 
@@ -1290,8 +1296,8 @@ describe('readiness: robots.txt bot groups', () => {
   it('gives full points for access when robots.txt blocks only training crawlers', async () => {
     const check = await accessWith(blockAll(TRAINING_CRAWLERS));
     assert.equal(check?.status, 'pass', check?.evidence);
-    assert.match(check?.evidence ?? '', /training crawlers.*na.*not scored/);
-    assert.match(check?.evidence ?? '', /9\/9 blocked: GPTBot, ClaudeBot, /);
+    assert.match(check?.evidence ?? '', /training crawlers.*the score does not count them/);
+    assert.match(check?.evidence ?? '', /blocks 9 of 9 training crawlers \(GPTBot, ClaudeBot, /);
   });
 
   it('scores a block of an assistant agent or a search crawler', async () => {
@@ -1299,7 +1305,10 @@ describe('readiness: robots.txt bot groups', () => {
       const check = await accessWith(blockAll([bot]));
       assert.equal(check?.status, 'partial', check?.evidence);
       assert.match(check?.evidence ?? '', new RegExp(bot));
-      assert.equal(check?.problem, 'robots.txt blocks 1 of 7 search crawlers and assistant agents');
+      assert.equal(
+        check?.problem,
+        'robots.txt blocks 1 of the 7 search crawlers and assistant agents',
+      );
     }
   });
 
@@ -1324,7 +1333,10 @@ describe('readiness: robots.txt bot groups', () => {
       .join('\n');
     const few = await accessWith(`User-agent: *\nDisallow: /\n\n${allowed}`);
     assert.equal(few?.status, 'fail', few?.evidence);
-    assert.match(few?.evidence ?? '', /^blocks 2\/7 .*: Perplexity-User, DuckAssistBot; training/);
+    assert.match(
+      few?.evidence ?? '',
+      /blocks 2 of the 7 .*: Perplexity-User, DuckAssistBot\. The file blocks 9 of 9 training/,
+    );
 
     const cut = await accessWith(blockAll([...scored, 'DuckAssistBot']));
     assert.equal(cut?.status, 'fail', cut?.evidence);
@@ -1369,7 +1381,7 @@ describe('readiness: robots.txt that cannot be fetched', () => {
     };
     // RFC 9309 §2.3.1.4: unavailable means fully disallowed until it recovers.
     assert.match(await status(503), /^fail.*disallowed/);
-    assert.match(await status(404), /^partial.*default-allow/);
+    assert.match(await status(404), /^partial.*each crawler is allowed/);
   });
 });
 
@@ -1500,7 +1512,7 @@ describe('readiness: HTTP 429 across the split API and the probes', () => {
     const check = checksById(report)['agent-ua-reachability'];
     assert.equal(check?.status, 'fail', check?.evidence);
     assert.equal(check?.unmeasured, undefined);
-    assert.match(check?.evidence ?? '', /Claude-User \(HTTP 429\)/);
+    assert.match(check?.evidence ?? '', /Claude-User \(answered HTTP 429\)/);
     assert.ok(!report.warnings.some(isRateLimitWarning), report.warnings.join('\n'));
   });
 
@@ -1589,7 +1601,7 @@ describe('readiness: trust pages that the homepage links to', () => {
     delete routes['/en-US/about'];
     const { trust } = await scan('https://docs.example', routes);
     assert.equal(trust.status, 'partial', trust.evidence);
-    assert.match(trust.evidence, /missing: about$/);
+    assert.match(trust.evidence, /It found no page for: about$/);
   });
 
   it('follows neither a link to another origin nor a deep article that only says "Privacy"', async () => {
@@ -1607,7 +1619,7 @@ describe('readiness: trust pages that the homepage links to', () => {
     delete routes['/en-US/legal/privacy-notice'];
     const { trust, urls } = await scan('https://docs.example', routes);
     assert.ok(!urls.some((url) => url.includes('other.example')), 'left the origin');
-    assert.match(trust.evidence, /missing: about, privacy$/);
+    assert.match(trust.evidence, /It found no page for: about, privacy$/);
   });
 
   it('resolves a relative link against the page the homepage landed on', async () => {
@@ -1711,7 +1723,7 @@ describe('readiness: trust pages that the homepage links to', () => {
         chunks: [`<html lang="en"><body><main><p>${'a'.repeat(200)}</p></main></body></html>`],
       },
     });
-    assert.match(trust.evidence, /^about verified/);
+    assert.match(trust.evidence, /own for: about \(\S+\)\. It found/);
   });
 
   it('tries the root path when the linked page is a stub or an error page', async () => {
@@ -1729,7 +1741,7 @@ describe('readiness: trust pages that the homepage links to', () => {
       },
       '/contact': trustPage('Contact'),
     });
-    assert.match(trust.evidence, /^about, contact verified/);
+    assert.match(trust.evidence, /own for: about \(\S+\), contact \(\S+\)\. It found/);
   });
 
   it('tries the root path when the linked page is the homepage again', async () => {
@@ -1739,7 +1751,7 @@ describe('readiness: trust pages that the homepage links to', () => {
       '/info': { headers: html, chunks: [homepage] },
       '/about': trustPage('About'),
     });
-    assert.match(trust.evidence, /^about verified/);
+    assert.match(trust.evidence, /own for: about \(\S+\)\. It found/);
   });
 
   it('does not take a copy of the homepage for a trust page on a scan of another page', async () => {
@@ -1837,8 +1849,14 @@ describe('readiness: the page text that a check reads', () => {
       return requireCheck(report, 'llms-quality').evidence;
     };
 
-    assert.match(await evidence(200), /2 probed links resolve/);
-    assert.match(await evidence(199), /1\/2 probed links do not lead to readable content/);
+    assert.match(
+      await evidence(200),
+      /The 2 links that the scanner requested gave readable content$/,
+    );
+    assert.match(
+      await evidence(199),
+      /1 of the 2 links that the scanner requested gave no readable content: https:/,
+    );
   });
 
   it('reads no content from the body of an error page', async () => {

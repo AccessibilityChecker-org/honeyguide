@@ -157,9 +157,9 @@ describe('terminal output: the text report', () => {
     assert.deepEqual(controlBytes(err), []);
 
     const report = out.join('\n');
-    assert.ok(report.includes(`types: ${VISIBLE}, Organization`), 'the page markup');
+    assert.ok(report.includes(`with the types ${VISIBLE}, Organization`), 'the page markup');
     assert.ok(report.includes(`catalog:read, ${VISIBLE}`), 'the OAuth metadata');
-    assert.ok(report.includes(`UCP ${VISIBLE}`), 'the commerce document');
+    assert.ok(report.includes(`UCP profile (version ${VISIBLE}`), 'the commerce document');
     assert.ok(report.includes(`/mcp (${VISIBLE}).`), 'the name of the MCP server');
     assert.ok(report.includes(`1 tool(s) exposed: ${VISIBLE}`), 'the name of an MCP tool');
   });
@@ -171,7 +171,7 @@ describe('terminal output: the text report', () => {
     assert.deepEqual(controlBytes(err), []);
 
     const report = out.join('\n');
-    assert.ok(report.includes(`types: ${BIDI_VISIBLE}, Organization`), 'the page markup');
+    assert.ok(report.includes(`with the types ${BIDI_VISIBLE}, Organization`), 'the page markup');
     assert.ok(report.includes(`/mcp (${BIDI_VISIBLE}).`), 'the name of the MCP server');
     assert.ok(report.includes(`1 tool(s) exposed: ${BIDI_VISIBLE}`), 'the name of an MCP tool');
   });
@@ -181,7 +181,10 @@ describe('terminal output: the text report', () => {
     const routes = siteThatSends(`${spelled} \u001b[2J`);
     const { out } = await run(ARGS, routedFetch(routes).fetch);
     const report = out.join('\n');
-    assert.ok(report.includes(String.raw`types: safe\\x1b[2J \x1b[2J, Organization`), report);
+    assert.ok(
+      report.includes(String.raw`with the types safe\\x1b[2J \x1b[2J, Organization`),
+      report,
+    );
   });
 
   it('keeps the colours of the CLI, and no other escape sequence', async () => {

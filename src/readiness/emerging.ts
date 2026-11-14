@@ -32,14 +32,14 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
     id: 'llms-full-txt',
     detect: (context: ScanContext): string | null =>
       context.resources.llmsFull.ok && looksLikeText(context.resources.llmsFull)
-        ? 'llms-full.txt published'
+        ? `${context.resources.llmsFull.requestedUrl} answered with a text file`
         : null,
   },
   {
     id: 'web-bot-auth',
     detect: (context: ScanContext): string | null =>
       isUsefulJsonDocument(context.resources.botAuth, REQUIRED_FIELDS.botAuth)
-        ? 'Web Bot Auth key directory (RFC 9421)'
+        ? `${context.resources.botAuth.requestedUrl} answered with a Web Bot Auth key directory (RFC 9421)`
         : null,
   },
   {
@@ -49,28 +49,28 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
         context.resources.oauthProtectedResource,
         REQUIRED_FIELDS.oauthProtectedResource,
       )
-        ? 'RFC 9728 protected-resource metadata'
+        ? `${context.resources.oauthProtectedResource.requestedUrl} answered with protected-resource metadata (RFC 9728)`
         : null,
   },
   {
     id: 'content-signals',
     detect: (context: ScanContext): string | null => {
       if (!context.robots.ok || !/content-signal:/i.test(context.robots.body)) return null;
-      return 'Content-Signal declarations in robots.txt';
+      return `${context.robots.requestedUrl} has Content-Signal lines`;
     },
   },
   {
     id: 'api-catalog',
     detect: (context: ScanContext): string | null =>
       isUsefulJsonDocument(context.resources.apiCatalog, REQUIRED_FIELDS.apiCatalog)
-        ? 'RFC 9727 api-catalog'
+        ? `${context.resources.apiCatalog.requestedUrl} answered with an API catalog (RFC 9727)`
         : null,
   },
   {
     id: 'agent-skills',
     detect: (context: ScanContext): string | null =>
       isUsefulJsonDocument(context.resources.skills, REQUIRED_FIELDS.skills)
-        ? 'Agent Skills index'
+        ? `${context.resources.skills.requestedUrl} answered with an Agent Skills index`
         : null,
   },
   { id: 'webmcp', detect: detectWebMcp },
@@ -79,7 +79,7 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
     detect: (context: ScanContext): string | null =>
       isUsefulJsonDocument(context.resources.ucp, REQUIRED_FIELDS.ucp) &&
       !looksLikeCommerce(context)
-        ? 'UCP profile (beyond detected surfaces)'
+        ? `${context.resources.ucp.requestedUrl} answered with a UCP profile, and the scanner found no shop on the site`
         : null,
   },
   {
@@ -89,17 +89,17 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
       const addressed = AI_BOTS.some((bot) =>
         new RegExp(`user-agent:\\s*${escapeRegExp(bot)}`, 'i').test(context.robots.body),
       );
-      return addressed ? 'robots.txt addresses AI agents by name (deliberate policy)' : null;
+      return addressed ? `${context.robots.requestedUrl} has rules that name AI agents` : null;
     },
   },
   {
     id: 'x402-payments',
     detect: (context: ScanContext): string | null => {
       if (isUsefulJsonDocument(context.resources.x402, REQUIRED_FIELDS.x402)) {
-        return 'x402 payment descriptor at /.well-known/x402';
+        return `${context.resources.x402.requestedUrl} answered with an x402 payment descriptor`;
       }
       if (context.page.headers.has('x-payment-info')) {
-        return 'x-payment-info header on homepage (MPP)';
+        return `${context.page.url} sends an x-payment-info header (MPP)`;
       }
       return null;
     },
@@ -111,7 +111,7 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
       const advertisesPayments =
         isUsefulJsonDocument(card, REQUIRED_FIELDS.a2aCard) && /payment/i.test(card.body);
       if (!advertisesPayments) return null;
-      return 'A2A agent card advertises a payments capability (AP2)';
+      return `the agent card at ${card.requestedUrl} names a payments capability (AP2)`;
     },
   },
   {
@@ -119,7 +119,7 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
     detect: (context: ScanContext): string | null => {
       const report = context.mcpReport;
       if (report === null || report.total < 5 || report.passing < 4) return null;
-      return `live MCP server passed ${report.passing}/${report.total} quality checks (--probe)`;
+      return `the MCP server passed ${report.passing} of ${report.total} quality checks (--probe)`;
     },
   },
 ];

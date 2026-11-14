@@ -18,10 +18,16 @@ import { RICH_HOME } from '../support/fixtures.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { checksById, scanRoutes } from '../support/readiness.js';
 
+const DOCUMENT_URL = 'https://api.example/openapi.json';
+const NO_API = 'the scanner found no sign of an API on the site, so this check does not apply';
+const NOT_VALIDATED =
+  'the scanner has no schema for OpenAPI 3.2.0 and did not validate the document';
+
 const summarize = (spec: unknown): ReturnType<typeof parseOpenApi> =>
   parseOpenApi({
     ok: true,
     status: 200,
+    url: DOCUMENT_URL,
     body: JSON.stringify(spec),
     headers: { text: (): string => 'application/json', has: (): boolean => false },
     failure: null,
@@ -75,6 +81,7 @@ const SWAGGER_20 = {
 };
 
 const VALID_SUMMARY = {
+  url: DOCUMENT_URL,
   operationCount: 1,
   operationIdPercent: 100,
   duplicateOperationIds: [],
@@ -217,12 +224,12 @@ describe('a document that the specification permits and the library refuses', ()
     const checks = await scanDocument(JSON.stringify(spec));
     assert.equal(
       checks['openapi-spec']?.evidence,
-      'OpenAPI spec published (1 operations, OpenAPI 3.2.0 is not validated)',
+      `${DOCUMENT_URL} is an OpenAPI document with 1 operations; ${NOT_VALIDATED}`,
     );
     assert.equal(checks['openapi-spec']?.status, 'pass');
     assert.equal(
       checks['openapi-quality']?.evidence,
-      '1 operations: 100% operationId (unique), 100% described, 100% with schema-typed errors; OpenAPI 3.2.0 is not validated',
+      `${DOCUMENT_URL} has 1 operations: 100% have an operationId of their own, 100% have a description, and 100% have a 4xx or 5xx response with a body schema; ${NOT_VALIDATED}`,
     );
     assert.equal(checks['openapi-quality']?.status, 'pass');
 
@@ -231,8 +238,8 @@ describe('a document that the specification permits and the library refuses', ()
     assert.equal(failed['openapi-quality']?.status, 'fail');
     assert.equal(
       failed['openapi-quality']?.evidence,
-      'operationId on only 0% of operations; descriptions on only 0% of operations; ' +
-        '4xx/5xx responses with a body schema on only 0% of operations; OpenAPI 3.2.0 is not validated',
+      `${DOCUMENT_URL}: only 0% of the operations have an operationId; only 0% of the operations have a description; ` +
+        `only 0% of the operations have a 4xx or 5xx response with a body schema; ${NOT_VALIDATED}`,
     );
   });
 });
@@ -394,7 +401,13 @@ components:
 `;
 
 const summarizeText = (body: string): ReturnType<typeof parseOpenApi> =>
-  parseOpenApi({ ok: true, status: 200, body, truncated: false } as unknown as HttpResponse);
+  parseOpenApi({
+    ok: true,
+    status: 200,
+    url: DOCUMENT_URL,
+    body,
+    truncated: false,
+  } as unknown as HttpResponse);
 
 describe('a YAML document', () => {
   it('gets the summary that the same document gets as JSON', async () => {
@@ -457,7 +470,11 @@ describe('a YAML document', () => {
         [path]: { headers: { 'content-type': 'application/yaml' }, chunks: [YAML_30] },
       });
       const checks = checksById(report);
-      assert.equal(checks['openapi-spec']?.evidence, 'OpenAPI spec published (1 operations)', path);
+      assert.equal(
+        checks['openapi-spec']?.evidence,
+        `https://api.example${path} is an OpenAPI document with 1 operations`,
+        path,
+      );
       assert.equal(checks['openapi-quality']?.status, 'pass', path);
     }
   });
@@ -467,10 +484,7 @@ describe('a YAML document', () => {
       '/': HOME,
       '/openapi.yaml': { status: 404, chunks: [YAML_30] },
     });
-    assert.equal(
-      checksById(report)['openapi-spec']?.evidence,
-      'no API surface detected: check not applicable',
-    );
+    assert.equal(checksById(report)['openapi-spec']?.evidence, NO_API);
   });
 
   it('says which syntax a document that does not parse has', async () => {
@@ -480,10 +494,16 @@ describe('a YAML document', () => {
     });
     const spec = checksById(report)['openapi-spec'];
     assert.equal(spec?.status, 'partial');
-    assert.equal(spec.evidence, 'OpenAPI spec found but not parseable YAML');
+    assert.equal(
+      spec.evidence,
+      'https://api.example/openapi.yaml names an OpenAPI version, and the scanner cannot parse it as YAML',
+    );
     assert.equal(
       checksById(report)['oauth-discovery']?.evidence,
-      'no OAuth/OIDC discovery metadata at well-known paths',
+      'the scanner found no OAuth or OpenID Connect discovery metadata: ' +
+        'https://api.example/.well-known/oauth-authorization-server answered HTTP 404; ' +
+        'https://api.example/.well-known/openid-configuration answered HTTP 404; ' +
+        'https://api.example/.well-known/oauth-protected-resource answered HTTP 404',
     );
   });
 
@@ -509,13 +529,13 @@ describe('a YAML document', () => {
 
     const withKey = await scanCut(`openapi: 3.0.3\npaths:\n${paths}`);
     assert.equal(withKey['openapi-spec']?.status, 'pass');
-    assert.match(withKey['openapi-spec'].evidence, /read the first 16384 bytes only/);
+    assert.match(withKey['openapi-spec'].evidence, /read only the first 16384 bytes/);
     assert.equal(withKey['openapi-quality']?.unmeasured, true);
 
     const keyAfterCap = await scanCut(`paths:\n${paths}openapi: 3.0.3\n`);
     for (const id of ['openapi-spec', 'openapi-quality']) {
       assert.equal(keyAfterCap[id]?.unmeasured, true, id);
-      assert.match(keyAfterCap[id].evidence, /too large to check/, id);
+      assert.match(keyAfterCap[id].evidence, /is larger than 16384 bytes/, id);
     }
   });
 
@@ -530,11 +550,7 @@ describe('a YAML document', () => {
         '/': HOME,
         '/openapi.yaml': { chunks: [body] },
       });
-      assert.equal(
-        checksById(report)['openapi-spec']?.evidence,
-        'no API surface detected: check not applicable',
-        body,
-      );
+      assert.equal(checksById(report)['openapi-spec']?.evidence, NO_API, body);
     }
   });
 });
@@ -627,7 +643,7 @@ describe('a large document', () => {
     const checks = await scanDocument(body);
     assert.match(
       checks['openapi-spec']?.evidence ?? '',
-      /^OpenAPI spec published \(\d+ operations\)$/,
+      /openapi\.json is an OpenAPI document with \d+ operations$/,
     );
     assert.equal(checks['openapi-quality']?.status, 'pass');
   });
@@ -641,8 +657,8 @@ describe('a large document', () => {
   const CAP = 64 * 1024;
   const WARNING = (path: string): string =>
     `https://api.example${path} was larger than the response cap, so the OpenAPI checks did not read it`;
-  const PUBLISHED = `OpenAPI spec published (the scanner read the first ${CAP} bytes only; raise maxResponseBytes)`;
-  const NOT_MEASURED = `not measured: the OpenAPI document is too large to check (more than ${CAP} bytes; raise maxResponseBytes)`;
+  const PUBLISHED = `is an OpenAPI document. The scanner read only the first ${CAP} bytes (raise maxResponseBytes).`;
+  const NOT_MEASURED = `is larger than ${CAP} bytes, and the scanner read only that part (raise maxResponseBytes)`;
   const JSON_TYPE = { 'content-type': 'application/vnd.oai.openapi+json' };
 
   function cutReport(route: StubResponseSpec, path = '/openapi.json'): Promise<ReadinessReport> {
@@ -672,14 +688,14 @@ describe('a large document', () => {
       const checks = checksById(report);
       assert.equal(checks['openapi-spec']?.status, 'pass');
       assert.equal(checks['openapi-spec']?.unmeasured, undefined);
-      assert.equal(checks['openapi-spec']?.evidence, PUBLISHED);
+      assert.equal(checks['openapi-spec']?.evidence, `https://api.example${path} ${PUBLISHED}`);
       assert.equal(checks['openapi-quality']?.status, 'na');
       assert.equal(checks['openapi-quality']?.unmeasured, true);
-      assert.equal(checks['openapi-quality']?.evidence, NOT_MEASURED);
-      assert.notEqual(
-        checks['oauth-discovery']?.evidence,
-        'no API surface detected: check not applicable',
+      assert.equal(
+        checks['openapi-quality']?.evidence,
+        `not measured: https://api.example${path} ${NOT_MEASURED}`,
       );
+      assert.notEqual(checks['oauth-discovery']?.evidence, NO_API);
     });
   }
 
@@ -700,7 +716,7 @@ describe('a large document', () => {
       for (const id of ['openapi-spec', 'openapi-quality']) {
         assert.equal(checks[id]?.status, 'na', id);
         assert.equal(checks[id]?.unmeasured, true, id);
-        assert.equal(checks[id]?.evidence, NOT_MEASURED, id);
+        assert.equal(checks[id]?.evidence, `not measured: ${DOCUMENT_URL} ${NOT_MEASURED}`, id);
       }
     });
   }
@@ -713,7 +729,7 @@ describe('a large document', () => {
     });
     assert.deepEqual(report.warnings, []);
     const checks = checksById(report);
-    assert.equal(checks['openapi-spec']?.evidence, 'no API surface detected: check not applicable');
+    assert.equal(checks['openapi-spec']?.evidence, NO_API);
     assert.equal(checks['openapi-quality']?.unmeasured, undefined);
   });
 
@@ -742,10 +758,7 @@ describe('a large document', () => {
       );
       assert.deepEqual(report.warnings, []);
       const checks = checksById(report);
-      assert.equal(
-        checks['openapi-spec']?.evidence,
-        'no API surface detected: check not applicable',
-      );
+      assert.equal(checks['openapi-spec']?.evidence, NO_API);
       assert.equal(checks['openapi-spec']?.unmeasured, undefined);
       assert.equal(checks['openapi-quality']?.unmeasured, undefined);
     }
@@ -753,7 +766,10 @@ describe('a large document', () => {
 
   it('still reports a complete document that is not JSON', async () => {
     const checks = await scanDocument('{"openapi":"3.0.3","paths":{');
-    assert.equal(checks['openapi-spec']?.evidence, 'OpenAPI spec found but not parseable JSON');
+    assert.equal(
+      checks['openapi-spec']?.evidence,
+      `${DOCUMENT_URL} names an OpenAPI version, and the scanner cannot parse it as JSON`,
+    );
     assert.equal(checks['openapi-spec']?.unmeasured, undefined);
   });
 });

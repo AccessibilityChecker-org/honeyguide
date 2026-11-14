@@ -69,7 +69,7 @@ import { classifyAccess, describeBlock } from './bot-protection.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
 import { probeMcpQuality, probeOrigin } from './mcp-probe.js';
-import { describeStatus, nowIso } from './support.js';
+import { describeResponse, nowIso } from './support.js';
 import type {
   AudienceKey,
   BucketSummary,
@@ -1048,7 +1048,7 @@ async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
 /** The result of a check that grades the HTML of a page that gave no HTML, or null. */
 function unreadPage(context: ScanContext, definition: CheckDefinition): ReadinessCheck | null {
   if (context.page.ok || !PAGE_HTML_CHECKS.has(definition.id)) return null;
-  const evidence = `the page answered ${describeStatus(context.page)}, so the scanner did not read its HTML`;
+  const evidence = `${describeResponse(context.page)}, so the scanner did not read its HTML`;
   return buildCheck(definition, { status: 'fail', evidence }, false);
 }
 

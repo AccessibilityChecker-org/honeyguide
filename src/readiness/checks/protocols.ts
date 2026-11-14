@@ -20,7 +20,8 @@ import { parseJsonObject } from '../../validate.js';
 import { probeOrigin } from '../mcp-probe.js';
 import type { CheckDefinition, CheckResult, OpenApiSummary, ScanContext } from '../types.js';
 import {
-  describeStatus,
+  describeMissing,
+  describeResponse,
   hasApiSurface,
   isCutOpenApi,
   isCutOpenApiDocument,
@@ -37,6 +38,7 @@ import { REQUIRED_FIELDS } from '../required-fields.js';
 const OPERATION_ID_TARGET = 90;
 const DESCRIPTION_TARGET = 80;
 const TYPED_ERROR_TARGET = 50;
+const NO_API = 'the scanner found no sign of an API on the site, so this check does not apply';
 /** The error probe only needs enough body to tell JSON from HTML. */
 const PROBE_CAP = 256 * 1024;
 
@@ -46,7 +48,7 @@ function tooLargeToCheck(context: ScanContext): CheckResult | null {
   if (cut === undefined) return null;
   return {
     status: 'na',
-    evidence: `not measured: the OpenAPI document is too large to check (more than ${cut.byteLength} bytes; raise maxResponseBytes)`,
+    evidence: `not measured: ${cut.url} is larger than ${cut.byteLength} bytes, and the scanner read only that part (raise maxResponseBytes)`,
     unmeasured: true,
   };
 }
@@ -54,24 +56,26 @@ function tooLargeToCheck(context: ScanContext): CheckResult | null {
 /** Says that no schema check ran, so that a reader does not take silence for "valid". */
 function unvalidatedNote(spec: OpenApiSummary, separator: string): string {
   if (spec.unvalidatedVersion === null) return '';
-  return `${separator}OpenAPI ${spec.unvalidatedVersion} is not validated`;
+  return `${separator}the scanner has no schema for OpenAPI ${spec.unvalidatedVersion} and did not validate the document`;
 }
 
 function openapiSpec(context: ScanContext): CheckResult {
   if (context.openapi !== null) {
     const validity =
-      context.openapi.validationProblem === null ? '' : ', not valid against the OpenAPI schema';
-    const unvalidated = unvalidatedNote(context.openapi, ', ');
+      context.openapi.validationProblem === null
+        ? ''
+        : '. The document is not valid against the OpenAPI schema';
+    const unvalidated = unvalidatedNote(context.openapi, '; ');
     return {
       status: 'pass',
-      evidence: `OpenAPI spec published (${context.openapi.operationCount} operations${validity}${unvalidated})`,
+      evidence: `${context.openapi.url} is an OpenAPI document with ${context.openapi.operationCount} operations${validity}${unvalidated}`,
     };
   }
   const cut = openApiCandidates(context).find(isCutOpenApiDocument);
   if (cut !== undefined) {
     return {
       status: 'pass',
-      evidence: `OpenAPI spec published (the scanner read the first ${cut.byteLength} bytes only; raise maxResponseBytes)`,
+      evidence: `${cut.url} is an OpenAPI document. The scanner read only the first ${cut.byteLength} bytes (raise maxResponseBytes).`,
     };
   }
   const tooLarge = tooLargeToCheck(context);
@@ -79,14 +83,16 @@ function openapiSpec(context: ScanContext): CheckResult {
   const found = openApiCandidates(context).find(looksLikeOpenApi);
   if (found !== undefined) {
     const syntax = startsAsJsonObject(found.body) ? 'JSON' : 'YAML';
-    return { status: 'partial', evidence: `OpenAPI spec found but not parseable ${syntax}` };
+    return {
+      status: 'partial',
+      evidence: `${found.url} names an OpenAPI version, and the scanner cannot parse it as ${syntax}`,
+    };
   }
-  if (!hasApiSurface(context)) {
-    return { status: 'na', evidence: 'no API surface detected: check not applicable' };
-  }
+  if (!hasApiSurface(context)) return { status: 'na', evidence: NO_API };
   return {
     status: 'fail',
-    evidence: 'API surface detected but no OpenAPI spec at a known path or in a Link header',
+    evidence:
+      'the site has an API, and the scanner found no OpenAPI document at a known path or in a Link header',
   };
 }
 
@@ -96,78 +102,80 @@ function openapiQuality(context: ScanContext): CheckResult {
     return (
       tooLargeToCheck(context) ?? {
         status: 'na',
-        evidence: 'no parseable OpenAPI spec: check not applicable',
+        evidence: 'the scanner parsed no OpenAPI document, so this check does not apply',
       }
     );
   }
   if (spec.operationCount === 0) {
-    return { status: 'fail', evidence: 'spec has no operations' };
+    return { status: 'fail', evidence: `${spec.url} has no operations` };
   }
 
   const unvalidated = unvalidatedNote(spec, '; ');
   const problems: string[] = [];
   if (spec.validationProblem !== null) {
     // A generated client or an agent's tool loader will refuse it outright.
-    problems.push(`not valid OpenAPI: ${spec.validationProblem}`);
+    problems.push(`the document is not valid OpenAPI: ${spec.validationProblem}`);
   }
   if (spec.operationIdPercent < OPERATION_ID_TARGET) {
-    problems.push(`operationId on only ${spec.operationIdPercent}% of operations`);
+    problems.push(`only ${spec.operationIdPercent}% of the operations have an operationId`);
   }
   if (spec.duplicateOperationIds.length > 0) {
     // operationId must be unique across the whole document; a duplicate makes
     // generated clients collide, so full marks for coverage would be wrong.
     const listed = spec.duplicateOperationIds.slice(0, 3).join(', ');
-    problems.push(`operationId reused: ${listed}`);
+    problems.push(`more than one operation has the operationId ${listed}`);
   }
   if (spec.describedPercent < DESCRIPTION_TARGET) {
-    problems.push(`descriptions on only ${spec.describedPercent}% of operations`);
+    problems.push(`only ${spec.describedPercent}% of the operations have a description`);
   }
   if (spec.typedErrorPercent < TYPED_ERROR_TARGET) {
     problems.push(
-      `4xx/5xx responses with a body schema on only ${spec.typedErrorPercent}% of operations`,
+      `only ${spec.typedErrorPercent}% of the operations have a 4xx or 5xx response with a body schema`,
     );
   }
 
   if (problems.length === 0) {
     return {
       status: 'pass',
-      evidence: `${spec.operationCount} operations: ${spec.operationIdPercent}% operationId (unique), ${spec.describedPercent}% described, ${spec.typedErrorPercent}% with schema-typed errors${unvalidated}`,
+      evidence: `${spec.url} has ${spec.operationCount} operations: ${spec.operationIdPercent}% have an operationId of their own, ${spec.describedPercent}% have a description, and ${spec.typedErrorPercent}% have a 4xx or 5xx response with a body schema${unvalidated}`,
     };
   }
   return {
     status: problems.length === 1 ? 'partial' : 'fail',
-    evidence: problems.join('; ') + unvalidated,
+    evidence: `${spec.url}: ${problems.join('; ')}${unvalidated}`,
   };
 }
 
 function oauthDiscovery(context: ScanContext): CheckResult {
-  if (!hasApiSurface(context)) {
-    return { status: 'na', evidence: 'no API surface detected: check not applicable' };
-  }
+  if (!hasApiSurface(context)) return { status: 'na', evidence: NO_API };
   const { oauthAuthorizationServer, openidConfiguration, oauthProtectedResource } =
     context.resources;
   const found = [
     isUsefulJsonDocument(oauthAuthorizationServer, REQUIRED_FIELDS.oauthAuthorizationServer)
-      ? 'oauth-authorization-server'
+      ? oauthAuthorizationServer.requestedUrl
       : null,
     isUsefulJsonDocument(openidConfiguration, REQUIRED_FIELDS.openidConfiguration)
-      ? 'openid-configuration'
+      ? openidConfiguration.requestedUrl
       : null,
     isUsefulJsonDocument(oauthProtectedResource, REQUIRED_FIELDS.oauthProtectedResource)
-      ? 'oauth-protected-resource'
+      ? oauthProtectedResource.requestedUrl
       : null,
-  ].filter((name): name is string => name !== null);
+  ].filter((url): url is string => url !== null);
 
   if (found.length > 0) {
-    return { status: 'pass', evidence: `discovery metadata: ${found.join(', ')}` };
+    return { status: 'pass', evidence: `${found.join(', ')} answered with discovery metadata` };
   }
-  return { status: 'fail', evidence: 'no OAuth/OIDC discovery metadata at well-known paths' };
+  const tried = [oauthAuthorizationServer, openidConfiguration, oauthProtectedResource]
+    .map((response) => describeMissing(response, 'discovery metadata'))
+    .join('; ');
+  return {
+    status: 'fail',
+    evidence: `the scanner found no OAuth or OpenID Connect discovery metadata: ${tried}`,
+  };
 }
 
 function scopedPermissions(context: ScanContext): CheckResult {
-  if (!hasApiSurface(context)) {
-    return { status: 'na', evidence: 'no API surface detected: check not applicable' };
-  }
+  if (!hasApiSurface(context)) return { status: 'na', evidence: NO_API };
   const { oauthProtectedResource, oauthAuthorizationServer, openidConfiguration } =
     context.resources;
   const scopes = new Set<string>([
@@ -180,19 +188,18 @@ function scopedPermissions(context: ScanContext): CheckResult {
   if (scopes.size > 0) {
     return {
       status: 'pass',
-      evidence: `${scopes.size} named scope(s): ${[...scopes].slice(0, 5).join(', ')}`,
+      evidence: `the site names ${scopes.size} OAuth scope(s) in its OpenAPI document or its discovery metadata: ${[...scopes].slice(0, 5).join(', ')}`,
     };
   }
   return {
     status: 'fail',
-    evidence: 'no machine-readable OAuth scopes in OpenAPI security schemes or discovery metadata',
+    evidence:
+      'the scanner found no OAuth scope in the OpenAPI document or in the discovery metadata of the site',
   };
 }
 
 async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
-  if (!hasApiSurface(context)) {
-    return { status: 'na', evidence: 'no API surface detected: check not applicable' };
-  }
+  if (!hasApiSurface(context)) return { status: 'na', evidence: NO_API };
   // One probe per origin, however many pages are scanned against it.
   const probes = context.originProbes;
   probes.apiError ??= context.http.get(
@@ -207,39 +214,38 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
 
   if (response.status === 0) {
     const reason = response.failure?.message ?? 'network error';
-    return { status: 'partial', evidence: `API error probe failed (${reason})` };
+    return { status: 'partial', evidence: `${describeResponse(response)}: ${reason}` };
   }
+  const probe = `${response.requestedUrl}, an API path that does not exist, answered HTTP ${response.status}`;
   const isJsonBody = parseJsonObject(response.body) !== null;
-  if (response.status >= 400 && isJsonBody) {
-    return {
-      status: 'pass',
-      evidence: `unknown API path returns HTTP ${response.status} with a JSON body`,
-    };
-  }
   if (response.status >= 400) {
     return {
-      status: 'fail',
-      evidence: `unknown API path returns HTTP ${response.status} with a non-JSON body`,
+      status: isJsonBody ? 'pass' : 'fail',
+      evidence: `${probe} with a body that is ${isJsonBody ? '' : 'not '}JSON`,
     };
   }
   return {
     status: 'fail',
-    evidence: `unknown API path returns HTTP ${response.status}: agents cannot tell an API miss from a hit`,
+    evidence: `${probe}, so a client cannot know that the path does not exist`,
   };
 }
 
 async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   const { mcpJson, mcpCard, llms } = context.resources;
   if (isUsefulJsonDocument(mcpJson, REQUIRED_FIELDS.mcpJson)) {
-    return { status: 'pass', evidence: '/.well-known/mcp.json present' };
+    return {
+      status: 'pass',
+      evidence: `${mcpJson.requestedUrl} answered with an MCP discovery document`,
+    };
   }
   if (isUsefulJsonDocument(mcpCard, REQUIRED_FIELDS.mcpCard)) {
-    return { status: 'pass', evidence: 'MCP server card present' };
+    return { status: 'pass', evidence: `${mcpCard.requestedUrl} answered with an MCP server card` };
   }
+  const missing = `${describeMissing(mcpJson, 'an MCP discovery document')}, and ${describeMissing(mcpCard, 'an MCP server card')}`;
   if (llms.ok && /mcp/i.test(llms.body)) {
     return {
       status: 'partial',
-      evidence: 'MCP referenced in llms.txt but no well-known discovery document',
+      evidence: `${llms.requestedUrl} names MCP, and the site has no discovery document: ${missing}`,
     };
   }
   const platform = storefrontMcp(context);
@@ -249,18 +255,17 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
     // llms.txt reference, not a pass.
     return {
       status: 'partial',
-      evidence: `${platform.platform} storefront declares an MCP endpoint (${platform.endpoint}) but no well-known discovery document`,
-      problem:
-        'The MCP endpoint is only declared in page script, not at a discovery path agents look up',
+      evidence: `a script on ${context.page.url} declares the MCP endpoint ${platform.endpoint} of ${platform.platform}, and the site has no discovery document: ${missing}`,
+      problem: 'A page script declares the MCP endpoint, and no discovery path does',
     };
   }
   if (context.options.probe && (await answersJsonRpc(context))) {
     return {
       status: 'partial',
-      evidence: 'live MCP endpoint at /api/mcp but no discovery document',
+      evidence: `${probeOrigin(context)}/api/mcp answered a JSON-RPC request, and the site has no discovery document: ${missing}`,
     };
   }
-  return { status: 'fail', evidence: 'no MCP discovery document' };
+  return { status: 'fail', evidence: missing };
 }
 
 /**
@@ -285,23 +290,32 @@ async function answersJsonRpc(context: ScanContext): Promise<boolean> {
 function a2aAgentCard(context: ScanContext): CheckResult {
   const { a2aCard } = context.resources;
   if (isUsefulJsonDocument(a2aCard, REQUIRED_FIELDS.a2aCard)) {
-    return { status: 'pass', evidence: 'agent-card.json present' };
+    return { status: 'pass', evidence: `${a2aCard.requestedUrl} answered with an agent card` };
   }
   if (a2aCard.ok) {
-    return { status: 'fail', evidence: 'agent-card.json present but names no agent or endpoint' };
+    return {
+      status: 'fail',
+      evidence: `${describeResponse(a2aCard)} with a body that names no agent and no endpoint`,
+    };
   }
-  return { status: 'fail', evidence: `no agent-card.json (${describeStatus(a2aCard)})` };
+  return { status: 'fail', evidence: describeResponse(a2aCard) };
 }
 
 function agentsJson(context: ScanContext): CheckResult {
   const { agentsJson: response } = context.resources;
   if (isUsefulJsonDocument(response, REQUIRED_FIELDS.agentsJson)) {
-    return { status: 'pass', evidence: 'agents.json present' };
+    return {
+      status: 'pass',
+      evidence: `${response.requestedUrl} answered with an agents.json document`,
+    };
   }
   if (response.ok) {
-    return { status: 'fail', evidence: 'agents.json present but declares no flows or actions' };
+    return {
+      status: 'fail',
+      evidence: `${describeResponse(response)} with a body that declares no flow and no action`,
+    };
   }
-  return { status: 'fail', evidence: `no agents.json (${describeStatus(response)})` };
+  return { status: 'fail', evidence: describeResponse(response) };
 }
 
 export const protocolChecks: readonly CheckDefinition[] = [

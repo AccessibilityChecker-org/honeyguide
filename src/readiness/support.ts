@@ -189,6 +189,27 @@ export function describeStatus(response: HttpResponse): string {
   return failure.kind === 'timeout' ? 'no response: timed out' : `no response: ${failure.kind}`;
 }
 
+/** What a request got, as the end of a sentence: "answered HTTP 404" or "gave no response (timeout)". */
+export function describeAnswer(response: HttpResponse): string {
+  if (response.status !== 0) return `answered HTTP ${response.status}`;
+  const kind = response.failure?.kind;
+  return kind === undefined ? 'gave no response' : `gave no response (${kind})`;
+}
+
+/** The URL that the scanner requested and what it got, for an evidence text. */
+export function describeResponse(response: HttpResponse): string {
+  return `${response.requestedUrl} ${describeAnswer(response)}`;
+}
+
+/**
+ * What a request for a document got, when the answer is not that document. A
+ * site that answers each path with HTTP 200 gives a page, not the document.
+ */
+export function describeMissing(response: HttpResponse, document: string): string {
+  if (!response.ok) return describeResponse(response);
+  return `${describeResponse(response)} with a body that is not ${document}`;
+}
+
 // ---------------------------------------------------------------------------
 // JSON-LD
 // ---------------------------------------------------------------------------
@@ -552,6 +573,7 @@ export async function parseOpenApi(
   const withTypedErrors = operations.filter(hasTypedErrorResponse).length;
 
   return {
+    url: response.url,
     operationCount: operations.length,
     operationIdPercent: percent(operationIds.length),
     duplicateOperationIds: findDuplicates(operationIds),
@@ -964,7 +986,9 @@ function hasRootPurchaseLink(context: ScanContext): boolean {
 /** A one-line description of a UCP profile for the evidence string. */
 export function describeUcp(response: HttpResponse): string {
   const profile = parseJsonObject(response.body);
-  if (profile === null) return 'UCP profile present (unparseable JSON)';
+  if (profile === null) {
+    return `${response.requestedUrl} answered with a UCP profile that is not valid JSON`;
+  }
   const version =
     asString(asRecord(profile['ucp'])?.['version']) ?? asString(profile['version']) ?? '?';
   const capabilities: string[] = [];
@@ -972,8 +996,8 @@ export function describeUcp(response: HttpResponse): string {
     capabilities.push(...recordKeys(asRecord(service)?.['capabilities']));
   }
   const listed =
-    capabilities.length === 0 ? '' : ` · capabilities: ${capabilities.slice(0, 4).join(', ')}`;
-  return `UCP ${version}${listed}`;
+    capabilities.length === 0 ? '' : `, capabilities: ${capabilities.slice(0, 4).join(', ')}`;
+  return `${response.requestedUrl} answered with a UCP profile (version ${version}${listed})`;
 }
 
 // ---------------------------------------------------------------------------

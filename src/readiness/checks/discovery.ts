@@ -7,7 +7,7 @@
 import type { CheckDefinition, CheckResult, ScanContext, SitemapReport } from '../types.js';
 import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
 import { isChallengePage } from '../bot-protection.js';
-import { describeStatus, parseRobots } from '../support.js';
+import { describeAnswer, describeResponse, parseRobots } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
@@ -21,13 +21,13 @@ const LISTED_BOTS = 6;
  * pass or a block here is evidence about the user-agent rules only.
  */
 const PROBE_ORIGIN_NOTE =
-  'a probe carries the user-agent name only and does not come from the IP addresses of its provider';
+  'A probe has only the name of the user agent. It does not come from the IP addresses of the provider of the agent.';
 
 function httpAccessibility(context: ScanContext): CheckResult {
   const { page } = context;
   if (!page.ok) {
-    const detail = page.failure === null ? '' : ` (${page.failure.message})`;
-    return { status: 'fail', evidence: `homepage returned ${describeStatus(page)}${detail}` };
+    const detail = page.failure === null ? '' : `: ${page.failure.message}`;
+    return { status: 'fail', evidence: `${describeResponse(page)}${detail}` };
   }
   const contentType = page.headers.text('content-type');
   // `page.ok` is any 2xx, so the status has to be read rather than assumed: a
@@ -35,10 +35,13 @@ function httpAccessibility(context: ScanContext): CheckResult {
   if (!contentType.includes('html')) {
     return {
       status: 'partial',
-      evidence: `HTTP ${page.status} but Content-Type is "${contentType}"`,
+      evidence: `${page.url} answered HTTP ${page.status} with the Content-Type "${contentType}", which is not HTML`,
     };
   }
-  return { status: 'pass', evidence: `HTTP ${page.status}, ${contentType}` };
+  return {
+    status: 'pass',
+    evidence: `${page.url} answered HTTP ${page.status} with the Content-Type ${contentType}`,
+  };
 }
 
 /** Every directive name the robots meta tag and `X-Robots-Tag` define. */
@@ -143,30 +146,34 @@ function metaRobotsIndexable(context: ScanContext): CheckResult {
     .map((entry) => entry.name);
   const declared = metaRobots || headerRobots;
 
+  const url = context.page.url;
   if (directives.includes('noindex') || directives.includes('none')) {
-    return { status: 'fail', evidence: `noindex directive found (${declared})` };
+    return { status: 'fail', evidence: `${url} has a noindex directive (${declared})` };
   }
   if (directives.includes('nofollow')) {
-    return { status: 'partial', evidence: `nofollow directive found (${declared})` };
+    return { status: 'partial', evidence: `${url} has a nofollow directive (${declared})` };
   }
   return {
     status: 'pass',
     evidence:
-      declared === '' ? 'no restrictive robots directives' : `robots directives: ${declared}`,
+      declared === ''
+        ? `${url} has no robots directive`
+        : `${url} has the robots directives "${declared}", and none of them restricts an index`,
   };
 }
 
 function agentUaReachability(context: ScanContext): CheckResult {
   const probes = context.uaProbes;
   if (probes === null) {
-    return { status: 'na', evidence: 'user-agent probes disabled (--no-ua-probes)' };
+    return { status: 'na', evidence: 'the user-agent probes are off (--no-ua-probes)' };
   }
   if (!context.page.ok) {
     return {
       status: 'na',
-      evidence: 'homepage unreachable for the baseline client: see http-accessibility',
+      evidence: `${describeResponse(context.page)} for the scanner (see http-accessibility), so this check does not apply`,
     };
   }
+  const site = context.origin;
 
   // A probe that never received an HTTP response cannot support a claim about
   // what the server did with it. The check used to fold these into `blocked`,
@@ -180,7 +187,7 @@ function agentUaReachability(context: ScanContext): CheckResult {
     const names = noAnswer.map((probe) => probe.name).join(', ');
     return {
       status: 'partial',
-      evidence: `no response for any AI agent user-agent (${names}): connection failed, which may be a block or a transient fault`,
+      evidence: `${site} gave no response to each agent user agent (${names}). The cause can be a block or a network fault.`,
     };
   }
 
@@ -191,17 +198,14 @@ function agentUaReachability(context: ScanContext): CheckResult {
     const names = probes.map((probe) => probe.name).join(', ');
     return {
       status: 'pass',
-      evidence: `homepage served to all ${probes.length} AI agent user-agents (${names}); ${PROBE_ORIGIN_NOTE}`,
+      evidence: `${site} answered each of the ${probes.length} agent user agents with the homepage (${names}). ${PROBE_ORIGIN_NOTE}`,
     };
   }
   const describe = (): string =>
-    blocked.map((probe) => `${probe.name} (${describeStatus(probe.response)})`).join(', ');
-  if (blocked.length < probes.length) {
-    return { status: 'partial', evidence: `blocked for: ${describe()}; ${PROBE_ORIGIN_NOTE}` };
-  }
+    blocked.map((probe) => `${probe.name} (${describeAnswer(probe.response)})`).join(', ');
   return {
-    status: 'fail',
-    evidence: `all AI agent user-agents blocked: ${describe()}; ${PROBE_ORIGIN_NOTE}`,
+    status: blocked.length < probes.length ? 'partial' : 'fail',
+    evidence: `${site} blocked ${blocked.length} of the ${probes.length} agent user agents: ${describe()}. ${PROBE_ORIGIN_NOTE}`,
   };
 }
 
@@ -222,7 +226,7 @@ function robotsFile(context: ScanContext): string {
 
 function aiCrawlerAccess(context: ScanContext): CheckResult {
   const { robots } = context;
-  const file = robotsFile(context);
+  const file = robots.requestedUrl;
   // RFC 9309 §2.3.1.4: a 5xx for robots.txt means "unavailable", and a crawler
   // MUST assume the whole site is disallowed until it recovers. That is the
   // opposite of the 4xx case, and reporting both as "default-allow" credited a
@@ -230,16 +234,17 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   if (robots.status >= 500) {
     return {
       status: 'fail',
-      evidence: `${file} returned ${describeStatus(robots)}: crawlers must treat the site as fully disallowed while it does`,
+      evidence: `${describeResponse(robots)}. A crawler must treat the full site as disallowed until the file answers.`,
       // The generic heading and its steps talk about Disallow rules; there is
       // no file to review. The fix is to make the path answer at all.
-      problem: 'robots.txt is failing to load, which crawlers treat as a blanket disallow',
+      problem:
+        'robots.txt gives a server error, and crawlers then treat the full site as disallowed',
     };
   }
   if (!robots.ok) {
     return {
       status: 'partial',
-      evidence: `no ${file} (${describeStatus(robots)}): default-allow, but policy is undeclared`,
+      evidence: `${describeResponse(robots)}, so each crawler is allowed and the site declares no policy`,
     };
   }
   const groups = parseRobots(robots.body, context.finalOrigin);
@@ -247,13 +252,13 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   const note =
     training.length === 0
       ? ''
-      : `; training crawlers: na (not scored), ${training.length}/${TRAINING_BOTS.length} blocked: ${training.join(', ')}`;
+      : `. The file blocks ${training.length} of ${TRAINING_BOTS.length} training crawlers (${training.join(', ')}), and the score does not count them`;
   const blocked = SCORED_BOTS.filter((bot) => groups.isRootDisallowed(bot));
   const scope = `${SCORED_BOTS.length} search crawlers and assistant agents`;
   if (blocked.length === 0) {
     return {
       status: 'pass',
-      evidence: `${file} present; none of ${scope} blocked from /${note}`,
+      evidence: `${file} blocks none of the ${scope} from /${note}`,
     };
   }
   const cut = blocked.length > LISTED_BOTS ? '…' : '';
@@ -261,15 +266,15 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   if (blocked.length >= SCORED_BOTS.length * FAIL_SHARE || groups.isRootDisallowed('*')) {
     return {
       status: 'fail',
-      evidence: `blocks ${blocked.length}/${scope} from /: ${listed}${cut}${note}`,
+      evidence: `${file} blocks ${blocked.length} of the ${scope} from /: ${listed}${cut}${note}`,
     };
   }
   // The generic partial heading says there is no robots.txt; there is one, and
   // it blocks some crawlers. The heading has to describe THIS outcome.
   return {
     status: 'partial',
-    evidence: `blocks ${blocked.length}/${scope} from /: ${listed}${note}`,
-    problem: `robots.txt blocks ${blocked.length} of ${scope}`,
+    evidence: `${file} blocks ${blocked.length} of the ${scope} from /: ${listed}${note}`,
+    problem: `robots.txt blocks ${blocked.length} of the ${scope}`,
   };
 }
 
@@ -331,28 +336,33 @@ function unreadSitemap(sitemap: SitemapReport, file: string): CheckResult {
 function agentFriendly404(context: ScanContext): CheckResult {
   const { notFound } = context;
   const status = notFound.status;
-  const host = landedHost(context);
-  const path = host === null ? 'nonexistent path' : `nonexistent path on ${host}`;
+  const probe = `${notFound.requestedUrl}, a path that does not exist,`;
   if (status === 404 || status === 410) {
     const helpful = /sitemap|llms\.txt/i.test(notFound.body) || notFound.body.includes('href=');
-    const extra = helpful ? ' and the body links somewhere useful' : '';
-    return { status: 'pass', evidence: `${path} returns HTTP ${status}${extra}` };
+    const extra = helpful ? ' with a page that has links' : '';
+    return { status: 'pass', evidence: `${probe} answered HTTP ${status}${extra}` };
   }
   if (status === 200) {
     return {
       status: 'fail',
-      evidence: `${path} returns HTTP 200 (soft 404): agents cannot tell a miss from a hit`,
+      evidence: `${probe} answered HTTP 200, so a client cannot know that the page is missing`,
     };
   }
   if (status === 0) {
     const reason = notFound.failure?.message ?? 'network error';
-    return { status: 'partial', evidence: `probe failed (${reason})` };
+    return { status: 'partial', evidence: `${describeResponse(notFound)}: ${reason}` };
   }
-  return { status: 'partial', evidence: `${path} returns HTTP ${status}` };
+  return { status: 'partial', evidence: `${probe} answered HTTP ${status}` };
 }
 
 function redirectHygiene(context: ScanContext): CheckResult {
-  if (!context.page.ok) return { status: 'na', evidence: 'homepage unreachable' };
+  const { page } = context;
+  if (!page.ok) {
+    return {
+      status: 'na',
+      evidence: `${describeResponse(page)}, so this check does not apply`,
+    };
+  }
 
   const metaRefresh = context.document
     .elements('meta')
@@ -360,7 +370,7 @@ function redirectHygiene(context: ScanContext): CheckResult {
   if (metaRefresh) {
     return {
       status: 'fail',
-      evidence: 'homepage is a meta-refresh stub: non-JS agents never leave it',
+      evidence: `${page.url} redirects with a meta refresh tag, which a client that is not a browser does not follow`,
     };
   }
 
@@ -370,9 +380,15 @@ function redirectHygiene(context: ScanContext): CheckResult {
   const hasAffordances = context.document.links().length > 0 || context.document.has('form');
   const scripts = context.document.inlineScriptBodies().join('\n');
   if (tiny && !hasAffordances && JS_REDIRECT.test(scripts)) {
-    return { status: 'fail', evidence: 'homepage is a near-empty JavaScript-redirect stub' };
+    return {
+      status: 'fail',
+      evidence: `${page.url} has almost no text and redirects with JavaScript, which a client without JavaScript does not follow`,
+    };
   }
-  return { status: 'pass', evidence: 'no meta-refresh or JavaScript-redirect stubs' };
+  return {
+    status: 'pass',
+    evidence: `${page.url} has no meta refresh tag and is no page that only redirects with JavaScript`,
+  };
 }
 
 export const discoveryChecks: readonly CheckDefinition[] = [

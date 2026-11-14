@@ -40,7 +40,7 @@ describe('site list: a schema.org subtype of Organization', () => {
   it('grades the fields of a GovernmentOrganization node', async () => {
     const check = requireCheck(await scanHome(page(ministry, '')), 'org-schema-completeness');
     assert.equal(check.status, 'partial');
-    assert.match(check.evidence, /missing:? contactPoint, address, sameAs/);
+    assert.match(check.evidence, /Missing: contactPoint, address, sameAs$/);
   });
 
   it('counts a GovernmentOrganization node as the identity type of the page', async () => {
@@ -101,7 +101,7 @@ describe('site list: a homepage that answers HTTP 404', () => {
     const report = await scanHome(notFound);
     assert.equal(requireCheck(report, 'heading-hierarchy').status, 'pass');
     assert.equal(requireCheck(report, 'meta-robots-indexable').status, 'pass');
-    assert.match(requireCheck(report, 'img-alt-coverage').evidence, /0\/1 images/);
+    assert.match(requireCheck(report, 'img-alt-coverage').evidence, /0 of 1 images/);
   });
 });
 

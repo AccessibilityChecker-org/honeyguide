@@ -337,6 +337,8 @@ export interface JsonLdSummary {
 }
 
 export interface OpenApiSummary {
+  /** The URL that answered with the document. */
+  readonly url: string;
   readonly operationCount: number;
   readonly operationIdPercent: number;
   /** The operation ids that occur more than once. OpenAPI requires each id to be unique. */

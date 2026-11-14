@@ -6,6 +6,7 @@
 import type { HtmlDocument } from '../../html/document.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
 import { isChallengePage } from '../bot-protection.js';
+import { describeResponse } from '../support.js';
 
 const SPA_ROOT_IDS: ReadonlySet<string> = new Set(['root', 'app', '__next', '__nuxt']);
 const LANDMARK_TAGS = ['main', 'nav', 'header', 'footer'] as const;
@@ -44,19 +45,31 @@ function hasSpaMountPoint(document: HtmlDocument): boolean {
 }
 
 function serverRenderedContent(context: ScanContext): CheckResult {
-  if (!context.page.ok) return { status: 'fail', evidence: 'homepage not fetchable' };
+  const { page } = context;
+  if (!page.ok) {
+    return { status: 'fail', evidence: `${describeResponse(page)}, so the scanner got no page` };
+  }
 
   const length = context.text.length;
   const hasH1 = context.headings.some((heading) => heading.level === 1);
   if (length >= 500 && hasH1) {
-    return { status: 'pass', evidence: `${length} chars of server-rendered text with an H1` };
+    return {
+      status: 'pass',
+      evidence: `${page.url} has ${length} characters of text and an H1 in its HTML`,
+    };
   }
   if (length >= 500) {
-    return { status: 'partial', evidence: `${length} chars of text but no H1 in raw HTML` };
+    return {
+      status: 'partial',
+      evidence: `${page.url} has ${length} characters of text and no H1 in its HTML`,
+    };
   }
   if (length >= 200) {
-    const missingH1 = hasH1 ? '' : ', no H1';
-    return { status: 'partial', evidence: `only ${length} chars of text in raw HTML${missingH1}` };
+    const missingH1 = hasH1 ? '' : ' and no H1';
+    return {
+      status: 'partial',
+      evidence: `${page.url} has only ${length} characters of text${missingH1} in its HTML`,
+    };
   }
   // A short page is only a client-rendering failure if there is client
   // rendering to blame. A complete document with no app shell and no scripts is
@@ -66,14 +79,17 @@ function serverRenderedContent(context: ScanContext): CheckResult {
   const hasScripts = context.document.has('script');
   if (spaRoot || hasScripts) {
     const cause = spaRoot
-      ? ' (client-rendered app shell detected)'
-      : ' (scripts present: content may arrive after JavaScript)';
-    return { status: 'fail', evidence: `${length} chars of visible text in raw HTML${cause}` };
+      ? 'The page has an empty element that a JavaScript app fills.'
+      : 'The page loads scripts, so the content can come from JavaScript.';
+    return {
+      status: 'fail',
+      evidence: `${page.url} has ${length} characters of text in its HTML. ${cause}`,
+    };
   }
   const missingH1 = hasH1 ? '' : ' and no H1';
   return {
     status: 'partial',
-    evidence: `only ${length} chars of visible text in raw HTML, but it is server-rendered with no scripts${missingH1}`,
+    evidence: `${page.url} has only ${length} characters of text${missingH1} in its HTML, and loads no script`,
   };
 }
 
@@ -91,22 +107,23 @@ function documentMetadata(context: ScanContext): CheckResult {
 
   const present = signals.filter(([ok]) => ok).map(([, name]) => name);
   const missing = signals.filter(([ok]) => !ok).map(([, name]) => name);
+  const found = `${context.page.url} has ${present.length} of 6 identity signals`;
   if (present.length >= 5) {
-    const note = missing.length === 0 ? '' : ` (missing ${missing.join(', ')})`;
-    return { status: 'pass', evidence: `${present.length}/6 identity signals${note}` };
-  }
-  if (present.length >= 3) {
-    return { status: 'partial', evidence: `${present.length}/6: missing: ${missing.join(', ')}` };
+    const note = missing.length === 0 ? '' : `. Missing: ${missing.join(', ')}`;
+    return { status: 'pass', evidence: `${found}${note}` };
   }
   return {
-    status: 'fail',
-    evidence: `only ${present.length}/6 identity signals present (missing ${missing.join(', ')})`,
+    status: present.length >= 3 ? 'partial' : 'fail',
+    evidence: `${found}. Missing: ${missing.join(', ')}`,
   };
 }
 
 function headingHierarchy(context: ScanContext): CheckResult {
   const headings = context.headings;
-  if (headings.length === 0) return { status: 'fail', evidence: 'no headings in raw HTML' };
+  const url = context.page.url;
+  if (headings.length === 0) {
+    return { status: 'fail', evidence: `${url} has no heading in its HTML` };
+  }
 
   const h1Count = headings.filter((heading) => heading.level === 1).length;
   let skips = 0;
@@ -120,17 +137,17 @@ function headingHierarchy(context: ScanContext): CheckResult {
   if (h1Count === 1 && skips === 0) {
     return {
       status: 'pass',
-      evidence: `${headings.length} headings, single H1, no level skips`,
+      evidence: `${url} has ${headings.length} headings, one H1 and no skipped level`,
     };
   }
   const problems = [
     h1Count === 0 ? 'no H1' : null,
-    h1Count > 1 ? `${h1Count} H1s` : null,
-    skips > 0 ? `${skips} level skips` : null,
+    h1Count > 1 ? `${h1Count} H1 elements` : null,
+    skips > 0 ? `${skips} skipped levels` : null,
   ].filter((problem): problem is string => problem !== null);
   return {
     status: 'partial',
-    evidence: `${headings.length} headings but ${problems.join(', ')}`,
+    evidence: `${url} has ${headings.length} headings, with ${problems.join(' and ')}`,
   };
 }
 
@@ -146,17 +163,17 @@ function semanticLandmarks(context: ScanContext): CheckResult {
   }
 
   const distinct = new Set<string>([...tags, ...roles]);
-  const roleNote = roles.size === 0 ? '' : ` (+roles: ${[...roles].join(', ')})`;
+  const url = context.page.url;
   if (distinct.size >= 3) {
-    return { status: 'pass', evidence: `landmarks present: ${tags.join(', ')}${roleNote}` };
+    return { status: 'pass', evidence: `${url} has the landmarks ${[...distinct].join(', ')}` };
   }
   if (distinct.size >= 1) {
     return {
       status: 'partial',
-      evidence: `only ${distinct.size} landmark(s): ${[...distinct].join(', ')}`,
+      evidence: `${url} has only ${distinct.size} of the 4 landmarks: ${[...distinct].join(', ')}`,
     };
   }
-  return { status: 'fail', evidence: 'no semantic landmarks in raw HTML' };
+  return { status: 'fail', evidence: `${url} has no landmark element in its HTML` };
 }
 
 function linkTextQuality(context: ScanContext): CheckResult {
@@ -166,47 +183,42 @@ function linkTextQuality(context: ScanContext): CheckResult {
     .filter((text) => text !== '')
     .slice(0, LINK_SAMPLE_LIMIT);
   if (texts.length === 0) {
-    return { status: 'partial', evidence: 'no text links found in raw HTML' };
+    return {
+      status: 'partial',
+      evidence: `${context.page.url} has no link with text in its HTML`,
+    };
   }
 
   const generic = texts.filter((text) => GENERIC_LINK_TEXT.has(text)).length;
   const percent = Math.round((generic / texts.length) * 100);
-  if (percent <= 5) {
-    return { status: 'pass', evidence: `${texts.length} links sampled, ${percent}% generic` };
-  }
-  if (percent <= 20) {
-    return {
-      status: 'partial',
-      evidence: `${generic}/${texts.length} links have generic text ("read more", "here"…)`,
-    };
-  }
-  return {
-    status: 'fail',
-    evidence: `${generic}/${texts.length} (${percent}%) links have generic text`,
-  };
+  const evidence = `${context.page.url}: ${generic} of ${texts.length} sampled links (${percent}%) have generic text such as "read more" or "here"`;
+  if (percent <= 5) return { status: 'pass', evidence };
+  return { status: percent <= 20 ? 'partial' : 'fail', evidence };
 }
 
 function imageAltCoverage(context: ScanContext): CheckResult {
   const images = context.document.elements('img');
   if (images.length === 0) {
-    return { status: 'pass', evidence: 'no <img> elements in raw HTML' };
+    return { status: 'pass', evidence: `${context.page.url} has no <img> element in its HTML` };
   }
   const withAlt = images.filter((image) => image.hasAttr('alt')).length;
   const percent = Math.round((withAlt / images.length) * 100);
-  const evidence = `${withAlt}/${images.length} images carry alt (${percent}%)`;
+  const evidence = `${context.page.url}: ${withAlt} of ${images.length} images (${percent}%) have an alt attribute`;
   if (percent >= 90) return { status: 'pass', evidence };
-  if (percent >= 50) return { status: 'partial', evidence };
-  return { status: 'fail', evidence: `only ${evidence}` };
+  return { status: percent >= 50 ? 'partial' : 'fail', evidence };
 }
 
 function interiorPagesRender(context: ScanContext): CheckResult {
   const pages = context.interiorPages;
   if (pages.length === 0) {
-    return { status: 'na', evidence: 'no same-origin interior links found on the homepage' };
+    return {
+      status: 'na',
+      evidence: `${context.originHome.url} has no link to another page of the site, so this check does not apply`,
+    };
   }
 
   const verdicts = pages.map((page) => ({
-    path: pathOf(page.url),
+    path: page.url,
     rendered:
       page.response.ok && !isChallengePage(page.response.body) && page.document.text.length >= 300,
   }));
@@ -216,7 +228,7 @@ function interiorPagesRender(context: ScanContext): CheckResult {
   if (good.length === verdicts.length) {
     return {
       status: 'pass',
-      evidence: `all ${verdicts.length} sampled interior pages are server-rendered (${paths})`,
+      evidence: `each of the ${verdicts.length} sampled pages has its text in the HTML: ${paths}`,
     };
   }
   const bad = verdicts
@@ -226,21 +238,13 @@ function interiorPagesRender(context: ScanContext): CheckResult {
   if (good.length > 0) {
     return {
       status: 'partial',
-      evidence: `${good.length}/${verdicts.length} sampled interior pages render without JS: thin or blocked: ${bad}`,
+      evidence: `${good.length} of ${verdicts.length} sampled pages have their text in the HTML. These pages have little text or gave an error: ${bad}`,
     };
   }
   return {
     status: 'fail',
-    evidence: `none of ${verdicts.length} sampled interior pages carry server-rendered content (${bad})`,
+    evidence: `none of the ${verdicts.length} sampled pages has its text in the HTML: ${bad}`,
   };
-}
-
-function pathOf(url: string): string {
-  try {
-    return new URL(url).pathname;
-  } catch {
-    return url;
-  }
 }
 
 export const contentChecks: readonly CheckDefinition[] = [
