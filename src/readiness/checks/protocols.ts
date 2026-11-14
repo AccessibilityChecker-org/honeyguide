@@ -6,7 +6,8 @@
 
 import { parseJsonObject } from '../../validate.js';
 import { probeOrigin } from '../mcp-probe.js';
-import type { CheckDefinition, CheckResult, OpenApiSummary, ScanContext } from '../types.js';
+import { defineChecks } from '../types.js';
+import type { CheckResult, OpenApiSummary, ScanContext } from '../types.js';
 import {
   describeStatus,
   hasApiSurface,
@@ -284,13 +285,14 @@ function agentsJson(context: ScanContext): CheckResult {
   return { status: 'fail', evidence: `no agents.json (${describeStatus(response)})` };
 }
 
-export const protocolChecks: readonly CheckDefinition[] = [
+export const protocolChecks = defineChecks([
   {
     id: 'openapi-spec',
     name: 'OpenAPI specification',
     category: 'protocols',
     bucket: 'extended',
     weight: 3,
+    audiences: ['api_tool_readiness'],
     remediation:
       'You have an API but no machine-discoverable description of it. Drop an OpenAPI document at /openapi.json or /.well-known/openapi.json so tooling can find your endpoints without reading docs pages.',
     run: openapiSpec,
@@ -301,6 +303,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     category: 'protocols',
     bucket: 'extended',
     weight: 2,
+    audiences: ['api_tool_readiness'],
     remediation:
       'The spec exists but reads poorly as a tool definition. Every operation needs its own operationId and a real description, and the error responses (4xx/5xx) should be part of the schema, not folklore.',
     run: openapiQuality,
@@ -311,6 +314,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     category: 'protocols',
     bucket: 'extended',
     weight: 2,
+    audiences: ['api_tool_readiness'],
     remediation:
       'There is no discoverable auth metadata. Publish RFC 8414 authorization-server metadata or an openid-configuration document; without it a client has to hit a 401 and guess.',
     run: oauthDiscovery,
@@ -321,6 +325,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     category: 'protocols',
     bucket: 'extended',
     weight: 2,
+    audiences: ['api_tool_readiness'],
     remediation:
       'Your OAuth scopes are not published anywhere a machine can read them. List them in the OpenAPI security schemes or as scopes_supported in your discovery metadata; documentation prose does not count.',
     run: scopedPermissions,
@@ -331,6 +336,8 @@ export const protocolChecks: readonly CheckDefinition[] = [
     category: 'protocols',
     bucket: 'extended',
     weight: 1,
+    audiences: ['api_tool_readiness'],
+    probesOrigin: true,
     remediation:
       'API routes answer errors with HTML. Return JSON errors with a code and message instead; an HTML error page is unreadable to whatever called the API.',
     run: jsonErrorResponses,
@@ -341,6 +348,8 @@ export const protocolChecks: readonly CheckDefinition[] = [
     category: 'protocols',
     bucket: 'extended',
     weight: 2,
+    audiences: ['api_tool_readiness'],
+    probesOrigin: true,
     remediation:
       'The MCP server has no discovery path. Point to it from /.well-known/mcp.json, a server card, or your llms.txt; a server nobody can find might as well be off.',
     run: mcpDiscovery,
@@ -351,6 +360,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     category: 'protocols',
     bucket: 'extended',
     weight: 1,
+    audiences: ['api_tool_readiness'],
     remediation:
       'Publish an A2A Agent Card at /.well-known/agent-card.json describing your agent-facing capabilities and endpoints.',
     run: a2aAgentCard,
@@ -361,7 +371,8 @@ export const protocolChecks: readonly CheckDefinition[] = [
     category: 'protocols',
     bucket: 'extended',
     weight: 1,
+    audiences: ['api_tool_readiness'],
     remediation: 'Publish /.well-known/agents.json mapping agent intents to your API flows.',
     run: agentsJson,
   },
-];
+]);

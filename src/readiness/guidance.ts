@@ -4,10 +4,10 @@
  * and that each entry has a check.
  */
 
-import type { GuidanceEntry } from './types.js';
+import type { CheckId, GuidanceEntry } from './types.js';
 
 /** The fix guidance of each check, by check id. */
-export const GUIDANCE: Readonly<Record<string, GuidanceEntry>> = {
+export const GUIDANCE: Readonly<Record<CheckId, GuidanceEntry>> = {
   // Discovery
   'http-accessibility': {
     problem: 'Your homepage does not answer a plain HTTP request cleanly',

@@ -2,7 +2,8 @@
 
 import parsePolicy from 'content-security-policy-parser';
 
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
+import { defineChecks } from '../types.js';
+import type { CheckResult, ScanContext } from '../types.js';
 
 /**
  * `max-age=0` removes an HSTS policy, so the header alone is not a pass.
@@ -196,13 +197,14 @@ function securityHeaders(context: ScanContext): CheckResult {
   };
 }
 
-export const securityChecks: readonly CheckDefinition[] = [
+export const securityChecks = defineChecks([
   {
     id: 'https-transport',
     name: 'HTTPS with HSTS',
     category: 'security',
     bucket: 'core',
     weight: 4,
+    audiences: [],
     remediation:
       'Serve over HTTPS and send Strict-Transport-Security. Agents deprioritise or refuse plaintext origins.',
     run: httpsTransport,
@@ -213,8 +215,9 @@ export const securityChecks: readonly CheckDefinition[] = [
     category: 'security',
     bucket: 'core',
     weight: 4,
+    audiences: [],
     remediation:
       'Add Content-Security-Policy, X-Content-Type-Options: nosniff, a frame-protection policy, and Referrer-Policy. Agents use these to judge whether an origin is safe to transact with.',
     run: securityHeaders,
   },
-];
+]);

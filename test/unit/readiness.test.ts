@@ -1191,7 +1191,7 @@ describe('readiness: registry integrity', () => {
     const ids = CHECKS.map((check) => check.id);
     assert.equal(new Set(ids).size, ids.length, 'duplicate check id');
     for (const check of CHECKS) {
-      assert.ok(check.id !== '' && check.name !== '' && check.remediation !== '');
+      assert.ok(check.name !== '' && check.remediation !== '');
       assert.ok(typeof check.run === 'function');
       assert.ok(['core', 'extended'].includes(check.bucket));
       assert.ok(Number.isInteger(check.weight) && check.weight > 0, `bad weight on ${check.id}`);

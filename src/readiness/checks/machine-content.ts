@@ -1,7 +1,8 @@
 /** The checks of the documents and markup that a site publishes for machines. */
 
 import type { HttpResponse } from '../../net/http-client.js';
-import type { CheckDefinition, CheckResult, ScanContext, TrustPageKind } from '../types.js';
+import { defineChecks } from '../types.js';
+import type { CheckResult, ScanContext, TrustPageKind } from '../types.js';
 import { describeStatus, hasMeaningfulValue, looksLikeText, pageDocument } from '../support.js';
 import { carriesNoEvidence } from '../../net/http-client.js';
 import { isRecord } from '../../validate.js';
@@ -400,13 +401,14 @@ function contextBudget(context: ScanContext): CheckResult {
   };
 }
 
-export const machineContentChecks: readonly CheckDefinition[] = [
+export const machineContentChecks = defineChecks([
   {
     id: 'llms-txt',
     name: 'llms.txt guide',
     category: 'machine-content',
     bucket: 'extended',
     weight: 3,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Publish /llms.txt: a short Markdown map of what your site offers and where, written for LLMs.',
     run: llmsTxt,
@@ -417,6 +419,8 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 2,
+    audiences: ['ai_search_visibility'],
+    probesOrigin: true,
     remediation:
       'Treat llms.txt like a table of contents: heading at the top, links out to the pages that matter, nothing bloated. Close every code fence, and test the links; a link that returns your app shell is a dead end for a machine reader.',
     run: llmsQuality,
@@ -427,6 +431,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 2,
+    audiences: [],
     remediation:
       'Publish /AGENTS.md with instructions for agents operating your site: what they may do, when to use you, rate expectations, key entry points.',
     run: agentsMd,
@@ -437,6 +442,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 2,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Answer `Accept: text/markdown` with a Markdown rendition (and `Vary: Accept`). Serving agents Markdown instead of HTML cuts their token cost roughly tenfold.',
     run: markdownNegotiation,
@@ -447,6 +453,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 3,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Add JSON-LD with Organization and WebSite schema to every page (and Product/Article/FAQ types where relevant). It is the highest-leverage machine-readable signal for AI search.',
     run: jsonLd,
@@ -457,6 +464,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 2,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Mark up your core entities: Product plus Offer for stores, Article and Author for content, FAQPage for support, BreadcrumbList for navigation.',
     run: highValueSchema,
@@ -467,6 +475,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 2,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Fill out the Organization node: who you are, how to reach you (contactPoint), where you are (address), and where else you exist (sameAs). Sparse Organization markup gives AI nothing to anchor your identity to.',
     run: organizationSchema,
@@ -477,6 +486,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 2,
+    audiences: [],
     remediation:
       'Publish about, contact and privacy pages with substance, not stubs, and link to them from the homepage. A machine follows those links, or tries /about, /contact and /privacy, when it decides whether a business is real.',
     run: trustPages,
@@ -487,6 +497,7 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 1,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Expose when content changed: a Last-Modified header, article:modified_time or og:updated_time meta, or dateModified in JSON-LD. Agents rank stale-looking sources down.',
     run: contentFreshness,
@@ -497,8 +508,9 @@ export const machineContentChecks: readonly CheckDefinition[] = [
     category: 'machine-content',
     bucket: 'extended',
     weight: 1,
+    audiences: ['browser_agent_usability'],
     remediation:
       'This page is too long for a model to read in one pass. Break giant reference pages into smaller linked documents; anything past roughly 100K characters of text gets cut off before a model sees the end.',
     run: contextBudget,
   },
-];
+]);

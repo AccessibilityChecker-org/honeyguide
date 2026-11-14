@@ -1,7 +1,8 @@
 /** Commerce and payment checks. They apply only to a site with commerce, and are `na` otherwise. */
 
 import { isChallengePage } from '../bot-protection.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
+import { defineChecks } from '../types.js';
+import type { CheckResult, ScanContext } from '../types.js';
 import {
   describeStatus,
   describeUcp,
@@ -84,13 +85,14 @@ function commerceProtocol(context: ScanContext): CheckResult {
   return { status: 'fail', evidence: 'commerce site with no UCP/ACP profile' };
 }
 
-export const commerceChecks: readonly CheckDefinition[] = [
+export const commerceChecks = defineChecks([
   {
     id: 'pricing-discoverable',
     name: 'Pricing discoverable',
     category: 'commerce',
     bucket: 'extended',
     weight: 1,
+    audiences: ['agentic_commerce'],
     remediation:
       'Price information is locked inside marketing pages. Put it at /pricing or express it as schema.org Offer data so the cost question has a machine-readable answer.',
     run: pricingDiscoverable,
@@ -101,6 +103,7 @@ export const commerceChecks: readonly CheckDefinition[] = [
     category: 'commerce',
     bucket: 'extended',
     weight: 2,
+    audiences: ['agentic_commerce'],
     remediation:
       '/cart does not render without JavaScript. The cart is the one page a shopping agent must be able to read before paying; serve it from the server.',
     run: cartReachable,
@@ -111,8 +114,9 @@ export const commerceChecks: readonly CheckDefinition[] = [
     category: 'commerce',
     bucket: 'extended',
     weight: 2,
+    audiences: ['agentic_commerce'],
     remediation:
       'Expose a machine checkout path: UCP (/.well-known/ucp) or ACP (/.well-known/acp.json) so shopping agents can transact instead of scraping.',
     run: commerceProtocol,
   },
-];
+]);

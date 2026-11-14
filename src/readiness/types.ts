@@ -1,6 +1,12 @@
 import type { HtmlDocument, Heading } from '../html/document.js';
 import type { ScanBudget } from '../net/budget.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
+import type { commerceChecks } from './checks/commerce.js';
+import type { contentChecks } from './checks/content.js';
+import type { discoveryChecks } from './checks/discovery.js';
+import type { machineContentChecks } from './checks/machine-content.js';
+import type { protocolChecks } from './checks/protocols.js';
+import type { securityChecks } from './checks/security.js';
 
 /** The outcome of a check. The score does not count a `na` check, unless it is also unmeasured. */
 export type CheckStatus = 'pass' | 'partial' | 'fail' | 'na';
@@ -36,14 +42,35 @@ export interface CheckResult {
   readonly unmeasured?: true;
 }
 
-export interface CheckDefinition {
-  readonly id: string;
+/** The id of a check, from the check definitions. */
+export type CheckId = (
+  | typeof discoveryChecks
+  | typeof contentChecks
+  | typeof securityChecks
+  | typeof machineContentChecks
+  | typeof protocolChecks
+  | typeof commerceChecks
+)[number]['id'];
+
+export interface CheckDefinition<Id extends string = CheckId> {
+  readonly id: Id;
   readonly name: string;
   readonly category: CheckCategory;
   readonly bucket: CheckBucket;
   readonly weight: number;
+  /** The audiences whose sub-score counts this check. A check with none is foundational. */
+  readonly audiences: readonly AudienceKey[];
+  /** True when the check sends requests about the origin at check time. */
+  readonly probesOrigin?: true;
   readonly remediation: string;
   run(context: ScanContext): CheckResult | Promise<CheckResult>;
+}
+
+/** Keeps the id of each definition as a literal type, so `CheckId` is a union of the ids. */
+export function defineChecks<Id extends string>(
+  checks: readonly CheckDefinition<Id>[],
+): readonly CheckDefinition<Id>[] {
+  return checks;
 }
 
 export interface CodeSample {
@@ -83,7 +110,7 @@ export interface GuidanceEntry {
 }
 
 export interface ReadinessCheck {
-  readonly id: string;
+  readonly id: CheckId;
   readonly name: string;
   readonly category: CheckCategory;
   readonly bucket: CheckBucket;

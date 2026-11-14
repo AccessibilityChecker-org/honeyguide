@@ -57,6 +57,7 @@ import type {
   CheckBucket,
   CheckGuidance,
   CheckDefinition,
+  CheckId,
   CheckResult,
   CheckStatus,
   EmergingSignal,
@@ -168,49 +169,20 @@ export const AUDIENCES: Readonly<Record<AudienceKey, { label: string; meaning: s
 };
 
 /** Which checks feed each audience sub-score. A check in none is foundational. */
-export const PROFILES: Readonly<Record<AudienceKey, readonly string[]>> = {
-  ai_search_visibility: [
-    'http-accessibility',
-    'meta-robots-indexable',
-    'ai-crawler-access',
-    'sitemap',
-    'document-metadata',
-    'content-freshness',
-    'json-ld',
-    'high-value-schema',
-    'org-schema-completeness',
-    'llms-txt',
-    'llms-quality',
-    'markdown-negotiation',
-  ],
-  browser_agent_usability: [
-    'agent-ua-reachability',
-    'server-rendered-content',
-    'interior-pages-render',
-    'heading-hierarchy',
-    'semantic-landmarks',
-    'link-text-quality',
-    'img-alt-coverage',
-    'redirect-hygiene',
-    'agent-friendly-404',
-    'context-budget',
-  ],
-  api_tool_readiness: [
-    'openapi-spec',
-    'openapi-quality',
-    'oauth-discovery',
-    'scoped-permissions',
-    'json-error-responses',
-    'mcp-discovery',
-    'a2a-agent-card',
-    'agents-json',
-  ],
-  agentic_commerce: ['commerce-protocol', 'cart-reachable', 'pricing-discoverable'],
+export const PROFILES: Readonly<Record<AudienceKey, readonly CheckId[]>> = {
+  ai_search_visibility: idsFor('ai_search_visibility'),
+  browser_agent_usability: idsFor('browser_agent_usability'),
+  api_tool_readiness: idsFor('api_tool_readiness'),
+  agentic_commerce: idsFor('agentic_commerce'),
 };
 
+function idsFor(audience: AudienceKey): readonly CheckId[] {
+  return CHECKS.filter((check) => check.audiences.includes(audience)).map((check) => check.id);
+}
+
 /** The audiences whose sub-score counts this check. */
-export function audiencesFor(id: string): AudienceKey[] {
-  return (Object.keys(PROFILES) as AudienceKey[]).filter((key) => PROFILES[key].includes(id));
+export function audiencesFor(id: string): readonly AudienceKey[] {
+  return CHECKS.find((check) => check.id === id)?.audiences ?? [];
 }
 
 /** The options of `checkReadiness`, `scanOrigin` and `scanPage`. */
@@ -628,10 +600,9 @@ async function runOriginProbes(
   // This run puts the check-time responses about the origin in its memo, so a page scan sends one
   // request.
   await Promise.all(
-    ORIGIN_PROBING_CHECKS.map(async (id) => {
-      const definition = CHECKS.find((check) => check.id === id);
+    CHECKS.filter((check) => check.probesOrigin === true).map(async (definition) => {
       try {
-        await definition?.run(homepage);
+        await definition.run(homepage);
       } catch {
         // The page scan runs the check again and reports the failure.
       }
@@ -651,9 +622,6 @@ async function runOriginProbes(
     context.warnings.push(`the MCP probe did not complete: ${errorMessage(error)}`);
   }
 }
-
-/** The checks whose check-time requests are about the origin. See `runOriginProbes`. */
-const ORIGIN_PROBING_CHECKS = ['llms-quality', 'json-error-responses', 'mcp-discovery'] as const;
 
 interface PageScan {
   readonly originContext: OriginContext;
@@ -929,9 +897,9 @@ function buildCheck(
     bucket: definition.bucket,
     weight: definition.weight,
     impact: checkImpact(definition.weight, definition.bucket),
-    audiences: audiencesFor(definition.id),
-    standards: guidance?.standards ?? [],
-    wcag: guidance?.wcag ?? null,
+    audiences: definition.audiences,
+    standards: guidance.standards,
+    wcag: guidance.wcag ?? null,
     status: result.status,
     evidence: result.evidence,
     ...(unmeasured ? { unmeasured: true } : {}),
@@ -943,21 +911,19 @@ function buildCheck(
 function advice(
   definition: CheckDefinition,
   result: CheckResult,
-  guidance: GuidanceEntry | undefined,
+  guidance: GuidanceEntry,
 ): Partial<Pick<ReadinessCheck, 'problem' | 'remediation' | 'guidance'>> {
   const { status } = result;
   if (status !== 'fail' && status !== 'partial') return {};
-  const heading = result.problem ?? problemFor(status, guidance);
   return {
-    ...(heading === undefined ? {} : { problem: heading }),
+    problem: result.problem ?? problemFor(status, guidance),
     remediation: definition.remediation,
-    ...(guidance === undefined ? {} : { guidance: fixSteps(guidance) }),
+    guidance: fixSteps(guidance),
   };
 }
 
 /** A partial result is not a failure: a site with no robots.txt allows crawlers by default. */
-function problemFor(status: CheckStatus, guidance: GuidanceEntry | undefined): string | undefined {
-  if (guidance === undefined) return undefined;
+function problemFor(status: CheckStatus, guidance: GuidanceEntry): string {
   if (status === 'partial' && guidance.partialProblem !== undefined) {
     return guidance.partialProblem;
   }
@@ -1099,7 +1065,7 @@ function applyTier(
     return { tier: band.id, label: band.label, tierNote: null };
   }
 
-  const statusOf = (id: string): CheckStatus | undefined =>
+  const statusOf = (id: CheckId): CheckStatus | undefined =>
     checks.find((check) => check.id === id)?.status;
   const renderStatus = statusOf('server-rendered-content');
   // Each clause must be measured and must pass: `--no-ua-probes` makes `agent-ua-reachability`

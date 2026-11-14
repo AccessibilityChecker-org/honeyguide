@@ -16,13 +16,13 @@ import {
   audiencesFor,
   checkImpact,
 } from '../../src/readiness/index.js';
-import type { Impact } from '../../src/readiness/types.js';
+import type { CheckDefinition, CheckResult, Impact } from '../../src/readiness/types.js';
 import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
 
 describe('guidance catalog', () => {
   it('covers every check and nothing else', () => {
-    const ids = new Set(CHECKS.map((check) => check.id));
+    const ids = new Set<string>(CHECKS.map((check) => check.id));
     for (const check of CHECKS) {
       const entry = GUIDANCE[check.id];
       assert.ok(entry, `${check.id} has no guidance entry`);
@@ -110,6 +110,28 @@ describe('impact levels', () => {
   });
 });
 
+describe('check ids', () => {
+  it('rejects an unknown check id at compile time', () => {
+    // @ts-expect-error The catalog has no entry for an unknown id.
+    const entry: unknown = GUIDANCE['no-such-check'];
+    assert.equal(entry, undefined);
+
+    const definition = {
+      id: 'no-such-check',
+      name: 'Unknown',
+      category: 'content',
+      bucket: 'core',
+      weight: 1,
+      remediation: 'None.',
+      audiences: [],
+      run: (): CheckResult => ({ status: 'pass', evidence: '' }),
+    } as const;
+    // @ts-expect-error A definition with an unknown id is not a check of the registry.
+    const unknown: CheckDefinition = definition;
+    assert.equal(unknown.id, 'no-such-check');
+  });
+});
+
 describe('audience profiles', () => {
   it('reports membership consistent with the profile table', () => {
     for (const [audience, ids] of Object.entries(PROFILES)) {
@@ -122,6 +144,20 @@ describe('audience profiles', () => {
         );
       }
     }
+  });
+
+  it('gives no audience to an id that is not a check', () => {
+    assert.deepEqual(audiencesFor('no-such-check'), []);
+  });
+
+  it('puts the audiences of each check in the report', async () => {
+    const report = await scanRoutes('https://store.example', GOOD_ROUTES, { uaProbes: false });
+    for (const check of report.checks) {
+      assert.deepEqual(check.audiences, audiencesFor(check.id), check.id);
+    }
+    assert.deepEqual(report.checks.find((check) => check.id === 'sitemap')?.audiences, [
+      'ai_search_visibility',
+    ]);
   });
 
   it('reports an empty list for foundational checks rather than a wrong one', () => {

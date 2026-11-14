@@ -1,6 +1,7 @@
 /** Discovery checks: can an agent find the site and get its pages? */
 
-import type { CheckDefinition, CheckResult, ScanContext, SitemapReport } from '../types.js';
+import { defineChecks } from '../types.js';
+import type { CheckResult, ScanContext, SitemapReport } from '../types.js';
 import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
 import { isChallengePage } from '../bot-protection.js';
 import { describeStatus, parseRobots } from '../support.js';
@@ -333,13 +334,14 @@ function redirectHygiene(context: ScanContext): CheckResult {
   return { status: 'pass', evidence: 'no meta-refresh or JavaScript-redirect stubs' };
 }
 
-export const discoveryChecks: readonly CheckDefinition[] = [
+export const discoveryChecks = defineChecks([
   {
     id: 'http-accessibility',
     name: 'Site reachable over plain HTTP',
     category: 'discovery',
     bucket: 'core',
     weight: 7,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Serve the homepage with HTTP 200 and Content-Type text/html to a generic client. Agents cannot recover from challenge pages or 403s on the front door.',
     run: httpAccessibility,
@@ -350,6 +352,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 3,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Remove noindex from the homepage meta robots tag and X-Robots-Tag header. A noindexed homepage is invisible to every AI search surface.',
     run: metaRobotsIndexable,
@@ -360,6 +363,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 7,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Your WAF or bot manager is turning away AI agents at the door. Add the assistant agents you want to serve (ChatGPT-User, Claude-User, Perplexity-User) to its allow rules. This check tests real requests, so fixing robots.txt alone will not change the result.',
     run: agentUaReachability,
@@ -370,6 +374,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 5,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Review robots.txt: allow at least the agentic fetchers (Claude-User, ChatGPT-User, Perplexity-User) on user-facing paths. Blocking training crawlers is a legitimate choice; blocking on-demand agents turns customers away.',
     run: aiCrawlerAccess,
@@ -380,6 +385,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 4,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Publish an XML sitemap, declare it in robots.txt with a `Sitemap:` line, and list only URLs that answer, so agents can enumerate your pages without crawling.',
     run: sitemapDiscoverable,
@@ -390,6 +396,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 4,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Missing pages should answer with status 404, not a 200 that renders the app shell. A soft 404 makes every URL look valid to a machine. Bonus points for a 404 body that links somewhere useful.',
     run: agentFriendly404,
@@ -400,8 +407,9 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 3,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Use HTTP-level redirects (301/302) instead of a meta refresh or a script that sets location. A client that does not run JavaScript stops at the stub page and goes no further.',
     run: redirectHygiene,
   },
-];
+]);

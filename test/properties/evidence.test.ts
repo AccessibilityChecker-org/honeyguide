@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { PROBE_USER_AGENTS, checkReadiness } from '../../src/readiness/index.js';
-import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
+import type { CheckId, ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
 import { honeyguideError } from '../support/errors.js';
 import { APP_SHELL, GOOD_ROUTES, MINIMAL_HOME, RICH_HOME } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
@@ -378,7 +378,7 @@ describe('property: evidence strings are readable and honest', () => {
     const byId = new Map(report.checks.map((check) => [check.id, check]));
     assert.equal(byId.get('agent-friendly-404')?.status, 'fail', 'the soft 404 must be detected');
 
-    const mustNotClaim: readonly [string, RegExp][] = [
+    const mustNotClaim: readonly [CheckId, RegExp][] = [
       ['pricing-discoverable', /\/pricing page with real content/i],
       ['cart-reachable', /renders server-side|chars of content/i],
       ['trust-pages', /verified|all present/i],
