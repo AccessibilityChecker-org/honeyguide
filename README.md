@@ -49,6 +49,7 @@ source rather than hand-maintained. Two layers:
 ```bash
 npx honeyguide yoursite.com                       # pretty report
 npx honeyguide yoursite.com --json                # machine-readable
+npx honeyguide yoursite.com --format=markdown     # for a coding assistant
 npx honeyguide yoursite.com --probe               # + live MCP server quality suite
 npx honeyguide yoursite.com --fail-on=struggling  # exit 1 when struggling or worse
 npx honeyguide yoursite.com --deadline=30000      # bound the whole scan
@@ -117,6 +118,33 @@ its text can change. Some codes add fields:
 `kind` is `dns`, `network`, `timeout` or `rate-limited`. A wrong argument gives the
 error document when `--json` is one of the arguments. `--help` prints the usage text
 and no JSON.
+
+### A report for a coding assistant
+
+```bash
+npx honeyguide yoursite.com --format=markdown > report.md
+```
+
+`--format=markdown` prints the report as one Markdown document: the score, the result
+and the evidence of each check, and the fix steps of each check that fails. Use it when
+you give the report to a coding assistant.
+
+The evidence quotes the scanned site, and a site can put an instruction in its text. So
+each text that the site controls is in a code block of its own: the evidence, the
+warnings, the URLs and the MCP fields. A quote is one line of 200 characters at most,
+and a longer text ends with `…`. A backtick, a line break, a control character and each
+character that a person does not see become a visible escape, such as `\x60`, `\n` and
+`\u202e`. The text around the code blocks is text of Honeyguide. The report starts and
+ends with a note that the quoted text is data.
+
+A code block does not stop a model from following the text in it. Read
+[SECURITY.md](./SECURITY.md) before you give a report of a site that you do not trust to
+an assistant that runs commands.
+
+`--format` takes `text` (the default), `json` (the same as `--json`) and `markdown`. The
+exit codes are the same for each format. When a run gives no report, `text` and
+`markdown` print nothing on stdout, and `json` prints the error document. `--json`
+with another format is a wrong argument (exit code 2).
 
 ### Fix one check: `explain` and `verify`
 

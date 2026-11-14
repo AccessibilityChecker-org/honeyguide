@@ -42,7 +42,7 @@ import {
   parseExplainArgs,
   parseVerifyArgs,
 } from './args.js';
-import type { ParsedArgs } from './args.js';
+import type { Format, ParsedArgs } from './args.js';
 import { explainDocument, explainLines, verificationExit, verificationLines } from './commands.js';
 import { compareWithBaseline, readBaseline } from './baseline.js';
 import type { BaselineChange } from './baseline.js';
@@ -54,6 +54,7 @@ import {
   MAX_STYLE_SHEET_TOTAL_BYTES,
   requestSheet,
 } from './style-sheets.js';
+import { renderMarkdown } from './markdown.js';
 import { printable, printableCopy, toJson } from './terminal.js';
 
 const CATEGORY_LABELS: Readonly<Record<CheckCategory, string>> = {
@@ -138,7 +139,7 @@ export async function main(
     printArgumentError(error, output);
     // The arguments did not parse, so the token is the only sign that the
     // caller reads stdout as JSON.
-    if (argv.includes('--json')) output.log(errorDocument(error));
+    if (argv.some((argument) => JSON_ARGUMENTS.has(argument))) output.log(errorDocument(error));
     return EXIT.usage;
   }
 
@@ -148,6 +149,8 @@ export async function main(
     return scanFailure(error, output, args.json);
   }
 }
+
+const JSON_ARGUMENTS: ReadonlySet<string> = new Set(['--json', '--format=json']);
 
 type Command = (
   argv: readonly string[],
@@ -299,13 +302,27 @@ async function runScan(
   const change = baseline === null ? null : compareWithBaseline(report, baseline);
   const failures = gateFailures(report, args, change);
 
-  if (args.json) {
-    output.log(toJson({ ...report, dom, baseline: change }));
-  } else {
-    renderReport(printableCopy(report), { dom: printableCopy(dom), change }, renderer);
+  printReport(args.format, report, { dom, change }, renderer);
+  if (!args.json) {
     for (const failure of failures) output.error(paint(RED, `  gate failed: ${failure}`));
   }
   return exitCodeOf(failures.length > 0, dom);
+}
+
+function printReport(
+  format: Format,
+  report: ReadinessReport,
+  extras: ReportExtras,
+  renderer: Renderer,
+): void {
+  const { dom, change } = extras;
+  if (format === 'json') {
+    renderer.output.log(toJson({ ...report, dom, baseline: change }));
+  } else if (format === 'markdown') {
+    renderer.output.log(renderMarkdown(report, extras));
+  } else {
+    renderReport(printableCopy(report), { dom: printableCopy(dom), change }, renderer);
+  }
 }
 
 /** Carriage return, then the escape sequence that erases the line. */

@@ -57,6 +57,16 @@ is the only answer on a runtime without Node's `net`.
 **Content you scan is not sanitised.** Evidence strings quote what a site returned.
 Anything that renders a report should treat those strings as untrusted text.
 
+**A report for a coding assistant.** A site can put an instruction in its text, and an
+assistant that reads the report can follow it. `--format=markdown` puts each text of the
+site in a code block of one line and 200 characters at most. A backtick, a line break, a
+control character and each character that a person does not see become a visible escape,
+so the text cannot end its code block or hide a part of itself. The report starts and
+ends with a note that the quoted text is data. This does not make the text safe: a model
+still reads it, and it can follow an instruction in a code block. Do not give a report of
+a site that you do not trust to an assistant that can run commands without your
+approval. The text report and the `--json` report have no such quoting.
+
 ## Embedding the scanner in a service
 
 Honeyguide ships a library and a CLI. It deliberately does **not** ship an HTTP service,

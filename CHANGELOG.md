@@ -14,6 +14,12 @@ change increases the `scoringVersion` of the report.
   as `SCORING_VERSION`. It is 1 now. It increases when a weight, a point total, a tier
   threshold or the pass condition of a check changes. `version` stays the version of the
   report format.
+- `--format=markdown` prints the report as Markdown for a coding assistant. Each text
+  that the scanned site controls is in a code block of one line and 200 characters at
+  most. A backtick, a line break, a control character and each character that a person
+  does not see become a visible escape. The report starts and ends with a note that the
+  quoted text is data. `--format=json` is the same as `--json`, and `--format=text` is the
+  default.
 - `honeyguide explain <check-id>` prints the guidance of one check and sends no request.
 - `honeyguide verify <domain-or-url> <check-id>` runs one check on the homepage. It exits
   with code 0 when the check passes or does not apply, with code 1 when the check fails

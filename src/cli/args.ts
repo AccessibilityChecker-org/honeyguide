@@ -19,8 +19,15 @@ export type Gate =
   | { readonly kind: 'tier'; readonly tier: Tier }
   | { readonly kind: 'score'; readonly minimum: number };
 
+/** What the scan prints on stdout. */
+export type Format = (typeof FORMATS)[number];
+
+const FORMATS = ['text', 'json', 'markdown'] as const;
+
 export interface ParsedArgs {
   readonly target: string;
+  readonly format: Format;
+  /** True when `format` is `json`. */
   readonly json: boolean;
   readonly dom: boolean;
   readonly styleSheets: boolean;
@@ -63,7 +70,7 @@ const BOOLEAN_FLAGS = [
 ] as const;
 
 /** Flags that require `--name=value`. */
-const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline', 'baseline'] as const;
+const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline', 'baseline', 'format'] as const;
 
 /** Every tier except the best one, which would fail every scan. */
 const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(' | ');
@@ -96,6 +103,10 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
 
   --json                    one JSON document on stdout: the report, or
                             { "error": { "code", "message", ... } } when there is none
+  --format=<text|json|markdown>
+                            what stdout holds (default: text). --format=json is --json.
+                            markdown is for a coding assistant: each text of the site
+                            is in a code block, 200 characters at most
   --dom                     also run the DOM rules against the homepage HTML and its
                             style sheets (needs jsdom 31)
   --no-style-sheets         with --dom, do not fetch the style sheets of the page
@@ -231,9 +242,11 @@ function readArguments(argv: readonly string[]): Arguments {
 
 function scanArgs(target: string, flags: ReadonlyMap<string, string | true>): ParsedArgs {
   const baseline = flags.get('baseline');
+  const format = readFormat(flags);
   return {
     target,
-    json: flags.has('json'),
+    format,
+    json: format === 'json',
     dom: flags.has('dom'),
     styleSheets: !flags.has('no-style-sheets'),
     probe: flags.has('probe'),
@@ -263,6 +276,22 @@ function assertKnownFlag(name: string, value: string | true): void {
   }
   if (name === 'help') return;
   throw new InvalidArgumentError(`unknown option --${name}.\n\n${USAGE}`);
+}
+
+function readFormat(flags: ReadonlyMap<string, string | true>): Format {
+  const value = flags.get('format');
+  const json = flags.has('json');
+  if (value === undefined) return json ? 'json' : 'text';
+  const format = FORMATS.find((candidate) => candidate === value);
+  if (format === undefined) {
+    throw new InvalidArgumentError(
+      `unknown --format value "${String(value)}". Use one of: ${FORMATS.join(', ')}`,
+    );
+  }
+  if (json && format !== 'json') {
+    throw new InvalidArgumentError(`--json and --format=${format} name two formats. Use one`);
+  }
+  return format;
 }
 
 function readMilliseconds(value: string | true | undefined, name: string): number | undefined {
