@@ -3,11 +3,23 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Semantic Versioning.
 
 Scoring weights and tier thresholds may be recalibrated in minor versions. The report
-carries its own format version, and any calibration change is listed here.
+carries its own format version, and any calibration change is listed here. Such a
+change increases the `scoringVersion` of the report.
 
 ## Unreleased
 
 ### Added
+
+- Each report has `scoringVersion`, and `honeyguide/readiness` exports the same number
+  as `SCORING_VERSION`. It is 1 now. It increases when a weight, a point total, a tier
+  threshold or the pass condition of a check changes. `version` stays the version of the
+  report format.
+- `--baseline=<report.json>` compares a scan with the `--json` report of an earlier scan.
+  The CLI prints the score change and each check that has another status. It exits with
+  code 1 when the score is lower. The `--json` report has the comparison under
+  `baseline`, and `baseline` is `null` without the option. The CLI refuses a file that is
+  not a report, and a report with another scoring version or with none. It then sends no
+  request and exits with code 2.
 
 - A site that blocks the scanner gets no score. When the homepage answers HTTP 401 or
   403, or with a bot challenge, the scanner makes no other request. It throws the new

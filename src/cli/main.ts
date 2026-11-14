@@ -33,6 +33,8 @@ import type {
 } from '../readiness/types.js';
 import { EXIT, USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
+import { compareWithBaseline, readBaseline } from './baseline.js';
+import type { BaselineChange } from './baseline.js';
 import { scanInChild } from './dom-scan.js';
 import type { DomChildOverrides, DomStop } from './dom-scan.js';
 import {
@@ -215,25 +217,40 @@ async function runScan(
   dependencies: MainDependencies,
 ): Promise<number> {
   const { output, paint } = renderer;
+  // Before the first request: a file that does not compare must not cost a scan.
+  const baseline = args.baseline === undefined ? null : await readBaseline(args.baseline);
   if (!args.json) output.error(paint(DIM, banner(args)));
 
   const report = await checkReadiness(args.target, scanOptionsFrom(args, dependencies));
   const dom = args.dom ? await domPhase(args, report, dependencies, output) : null;
   // The DOM phase reports each failure in its summary, so an abort needs this.
   if (dependencies.signal?.aborted === true) throw new AbortedError();
-  const failed = gateFails(report, args.gate);
+  const change = baseline === null ? null : compareWithBaseline(report, baseline);
+  const failures = gateFailures(report, args, change);
 
   if (args.json) {
-    output.log(toJson({ ...report, dom }));
-    return exitCodeOf(failed, dom);
+    output.log(toJson({ ...report, dom, baseline: change }));
+  } else {
+    renderReport(printableCopy(report), { dom: printableCopy(dom), change }, renderer);
+    for (const failure of failures) output.error(paint(RED, `  gate failed: ${failure}`));
   }
+  return exitCodeOf(failures.length > 0, dom);
+}
 
-  renderReport(printableCopy(report), printableCopy(dom), renderer);
-  if (failed) {
-    const detail = `${describeGate(args.gate)} (got ${report.score}, ${report.tier})`;
-    output.error(paint(RED, `  gate failed: ${detail}`));
+/** Each reason for exit code 1: the `--fail-on` gate, and a score below the baseline score. */
+function gateFailures(
+  report: ReadinessReport,
+  args: ParsedArgs,
+  change: BaselineChange | null,
+): string[] {
+  const failures: string[] = [];
+  if (gateFails(report, args.gate)) {
+    failures.push(`${describeGate(args.gate)} (got ${report.score}, ${report.tier})`);
   }
-  return exitCodeOf(failed, dom);
+  if (change !== null && report.score < change.score) {
+    failures.push(`the score ${report.score} is lower than the baseline score ${change.score}`);
+  }
+  return failures;
 }
 
 /**
@@ -269,8 +286,14 @@ interface DomSummary {
   readonly hosts?: readonly string[];
 }
 
-function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer: Renderer): void {
+interface ReportExtras {
+  readonly dom: DomSummary | null;
+  readonly change: BaselineChange | null;
+}
+
+function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: Renderer): void {
   const { output, paint } = renderer;
+  const { dom, change } = extras;
   const statusIcon: Readonly<Record<CheckStatus, string>> = {
     pass: paint(GREEN, '✓'),
     partial: paint(YELLOW, '~'),
@@ -305,6 +328,7 @@ function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer:
   renderProfiles(report, renderer);
   renderFixes(report, renderer);
   if (dom !== null) renderDom(dom, renderer);
+  if (change !== null) renderChange(report, change, renderer);
   renderWarnings(report, renderer);
   output.log('');
 }
@@ -464,6 +488,21 @@ function renderStyleSheets(dom: DomSummary, { output, paint }: Renderer): void {
   output.log(
     `      ${paint(DIM, 'They can hide an element that has a finding here, and they can give a pointer cursor.')}`,
   );
+}
+
+function renderChange(
+  report: ReadinessReport,
+  change: BaselineChange,
+  { output, paint }: Renderer,
+): void {
+  const sign = change.scoreChange > 0 ? '+' : '';
+  const difference = change.scoreChange === 0 ? 'no change' : `${sign}${change.scoreChange}`;
+  output.log('');
+  output.log(`  ${paint(BOLD, 'Change from the baseline')}`);
+  output.log(`    score ${report.score}, was ${change.score} (${difference})`);
+  for (const check of change.checks) {
+    output.log(`    ${check.id}  ${paint(DIM, `${check.from} → ${check.to}`)}`);
+  }
 }
 
 function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): void {

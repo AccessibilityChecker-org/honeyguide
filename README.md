@@ -52,6 +52,7 @@ npx honeyguide yoursite.com --json                # machine-readable
 npx honeyguide yoursite.com --probe               # + live MCP server quality suite
 npx honeyguide yoursite.com --fail-on=struggling  # exit 1 when struggling or worse
 npx honeyguide yoursite.com --deadline=30000      # bound the whole scan
+npx honeyguide yoursite.com --baseline=main.json  # exit 1 when the score is lower
 npx honeyguide --help                             # every flag
 ```
 
@@ -65,7 +66,7 @@ scanner could not read:
 | Code | Meaning                                                                                                               |
 | ---- | --------------------------------------------------------------------------------------------------------------------- |
 | 0    | The scan finished and the `--fail-on` gate passed.                                                                    |
-| 1    | The `--fail-on` gate failed. Reserved also for a planned `--baseline` comparison.                                     |
+| 1    | The `--fail-on` gate failed, or the score is lower than the score of the `--baseline` report.                         |
 | 2    | A wrong argument, or a target that Honeyguide does not scan (a private address).                                      |
 | 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.                                       |
 | 21   | The site blocked the scanner: HTTP 401 or 403, a bot challenge, or a consent or login page on another site. No score. |
@@ -108,6 +109,29 @@ its text can change. Some codes add fields:
 `kind` is `dns`, `network`, `timeout` or `rate-limited`. A wrong argument gives the
 error document when `--json` is one of the arguments. `--help` prints the usage text
 and no JSON.
+
+### Compare with an earlier scan
+
+```bash
+npx honeyguide yoursite.com --json > main.json            # the report to compare with
+npx honeyguide preview.yoursite.com --baseline=main.json  # in the CI job of a change
+```
+
+`--baseline` compares the scan with the `--json` report in the file. The command prints
+the score change and each check that has another status, and exits with code 1 when the
+score is lower. With `--json`, the report has the comparison under `baseline`: `score`
+(the score of the file), `scoreChange`, and `checks` with `id`, `from` and `to`. Without
+the option, `baseline` is `null`. The two reports can be of different URLs, such as the
+live site and a preview deployment.
+
+Each report has a `scoringVersion`. The number increases when a weight, a point total, a
+tier threshold or the pass condition of a check changes, because an update of Honeyguide
+can then change a score with no change on the site. `--baseline` refuses a report with
+another scoring version, or with none. The command then sends no request and exits with
+code 2. Make a new report for the baseline after such an update.
+
+A check that the scan could not measure counts as zero. A scan that the deadline stops
+early can thus give a lower score than the baseline.
 
 **Scoring.** One score, 0-100, three parts. Core (75 pts) is what every public site needs
 for agents to reach and read it. Extended (25 pts) is agent-specific surfaces: llms.txt,

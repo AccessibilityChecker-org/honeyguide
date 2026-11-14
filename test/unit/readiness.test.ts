@@ -4,12 +4,17 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, it, vi } from 'vitest';
 
 import {
   CHECKS,
   CORE_POINTS,
+  EMERGING_CAP,
+  EXTENDED_POINTS,
   PROBE_USER_AGENTS,
+  SCORING_VERSION,
+  TIERS,
   checkReadiness,
   scanOrigin,
   scanPage,
@@ -1188,6 +1193,40 @@ describe('readiness: robots.txt parsing', () => {
     assert.deepEqual(
       [...groups.sitemaps()],
       ['https://s.example/a.xml', 'https://s.example/b.xml'],
+    );
+  });
+});
+
+describe('readiness: the scoring version', () => {
+  it('is in the report of a site scan and of a page scan', async () => {
+    assert.ok(Number.isInteger(SCORING_VERSION) && SCORING_VERSION >= 1);
+    const report = await scanRoutes('https://store.example', GOOD_ROUTES);
+    assert.equal(report.scoringVersion, SCORING_VERSION);
+
+    const { fetch: routed } = routedFetch(GOOD_ROUTES);
+    const options = { fetch: routed, resolveDns: stubResolver({}) };
+    const origin = await scanOrigin('https://store.example', options);
+    const page = await scanPage('https://store.example/about', origin, options);
+    assert.equal(page.scoringVersion, SCORING_VERSION);
+  });
+
+  // One line for each scoring version. The digest covers the points of each
+  // part, the tier thresholds, and the bucket and weight of each check.
+  const SCORING_DIGESTS: Readonly<Record<number, string>> = {
+    1: '95312baf6d096240',
+  };
+
+  it('changes when a weight, a bucket, a point total or a tier threshold changes', () => {
+    const scoring = {
+      points: [CORE_POINTS, EXTENDED_POINTS, EMERGING_CAP],
+      tiers: TIERS.map((band) => [band.id, band.minimum]),
+      checks: CHECKS.map((check) => [check.id, check.bucket, check.weight]),
+    };
+    const digest = createHash('sha256').update(JSON.stringify(scoring)).digest('hex').slice(0, 16);
+    assert.equal(
+      digest,
+      SCORING_DIGESTS[SCORING_VERSION],
+      'the scoring changed: increase SCORING_VERSION, add its digest here, and add a CHANGELOG line',
     );
   });
 });

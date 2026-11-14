@@ -222,7 +222,13 @@ export interface ScanCoverage {
 }
 
 export interface ReadinessReport {
+  /** The version of the report format. */
   readonly version: 1;
+  /**
+   * The version of the scoring: `SCORING_VERSION` of the package that made the
+   * report. Two scores compare only when their scoring versions are equal.
+   */
+  readonly scoringVersion: number;
   readonly site: string;
   /**
    * The URL that answered, after redirects. A site can redirect by the location

@@ -32,6 +32,8 @@ export interface ParsedArgs {
   readonly timeoutMs: number | undefined;
   readonly deadlineMs: number | undefined;
   readonly gate: Gate;
+  /** The path of the `--baseline` report. */
+  readonly baseline: string | undefined;
 }
 
 /** Flags that never take a value. */
@@ -47,7 +49,7 @@ const BOOLEAN_FLAGS = [
 ] as const;
 
 /** Flags that require `--name=value`. */
-const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline'] as const;
+const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline', 'baseline'] as const;
 
 /** Every tier except the best one, which would fail every scan. */
 const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(' | ');
@@ -88,11 +90,13 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
   --fail-on=<tier|score>    exit 1 when the result lands in <tier> or worse, or
                             below a numeric score. Tiers: ${GATEABLE_TIERS}
                             (default: not-ready)
+  --baseline=<report.json>  compare with the --json report of an earlier scan, and
+                            exit 1 when the score is lower
   --help                    this message
 
 exit codes:
   ${EXIT.ok}   the scan finished and the --fail-on gate passed
-  ${EXIT.gateFailed}   the --fail-on gate failed
+  ${EXIT.gateFailed}   the --fail-on gate failed, or the score is lower than the --baseline score
   ${EXIT.usage}   a wrong argument, or a target that honeyguide does not scan
   ${EXIT.unreachable}  the site gave no answer (DNS, connection, timeout, HTTP 429)
   ${EXIT.blocked}  the site blocked the scanner (HTTP 401 or 403, a bot challenge, or a
@@ -134,6 +138,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     );
   }
 
+  const baseline = flags.get('baseline');
   return {
     target,
     json: flags.has('json'),
@@ -147,6 +152,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     timeoutMs: readMilliseconds(flags.get('timeout'), 'timeout'),
     deadlineMs: readMilliseconds(flags.get('deadline'), 'deadline'),
     gate: parseGate(flags.get('fail-on')),
+    baseline: baseline === true ? undefined : baseline,
   };
 }
 

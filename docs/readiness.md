@@ -167,6 +167,13 @@ whatever its score; the report carries a `tierNote` saying so. Plain-HTML sites 
 News is the canonical case) score low on modern surfaces while being perfectly usable by
 every agent; the floor keeps the verdict honest.
 
+**The scoring version.** Each report has `scoringVersion`, and `honeyguide/readiness`
+exports the same number as `SCORING_VERSION`. `version` is the version of the report
+format. `scoringVersion` increases when a weight, a point total, a tier threshold or the
+pass condition of a check changes. Compare two scores only when their scoring versions
+are equal: `honeyguide --baseline=<report.json>` refuses the comparison otherwise. The
+CHANGELOG lists each increase.
+
 ## What each check tells you
 
 Every check in the report carries the same shape:
