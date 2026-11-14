@@ -899,7 +899,7 @@ describe('readiness: regexes over site-controlled documents', () => {
         finalOrigin: 'https://x.example',
         openapi: null,
         text: '',
-        document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+        document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
         resources: {
           llms,
           mcpJson: llms,
@@ -936,7 +936,7 @@ describe('readiness: regexes over site-controlled documents', () => {
       return {
         origin: 'https://x.example',
         finalOrigin: 'https://x.example',
-        document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+        document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
         resources: { llms, mcpJson: llms, mcpCard: llms },
       } as unknown as ScanContext;
     };
@@ -962,7 +962,7 @@ describe('readiness: regexes over site-controlled documents', () => {
       const context = {
         origin: 'https://example.com',
         finalOrigin: 'https://example.com',
-        document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+        document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
         resources: { llms, mcpJson: llms, mcpCard: llms },
       } as unknown as ScanContext;
       const urls = discoverMcpEndpoints(context)
@@ -984,7 +984,7 @@ describe('readiness: regexes over site-controlled documents', () => {
     const context = {
       origin: 'https://acme.example',
       finalOrigin: 'https://acme.example',
-      document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+      document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
       resources: { llms, mcpJson: llms, mcpCard: llms },
     } as unknown as ScanContext;
 

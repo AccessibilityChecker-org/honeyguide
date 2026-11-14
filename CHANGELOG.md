@@ -290,6 +290,17 @@ carries its own format version, and any calibration change is listed here.
   "OpenAPI 3.2.0 is not validated". The other measurements count.
 - An OpenAPI 3.1 document with `components` and no `paths` is valid.
 
+- `org-schema-completeness` and `json-ld` count each schema.org subtype of
+  `Organization`, for example `GovernmentOrganization` or `Restaurant`. Before, only
+  `Organization`, `OnlineStore`, `Corporation` and `LocalBusiness` counted.
+- A page that answers with an HTTP error status fails the ten checks that read only
+  its HTML, and the evidence states the status. Before, `img-alt-coverage` and
+  `meta-robots-indexable` passed, and the other checks described an empty page.
+- A homepage that loads Swagger UI is an API, so the API checks apply to it.
+- An "API Reference" heading in `llms.txt` does not make a site an API. The
+  documentation of a library has that heading. A link to an API path, or one of the
+  terms `openapi`, `graphql`, `REST API` and `API endpoint`, still does.
+
 ## 1.0.0
 
 First public release. Two layers over one idea: can an AI agent find, read and use this

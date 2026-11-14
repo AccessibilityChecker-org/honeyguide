@@ -32,6 +32,7 @@ import type {
   ResourceMap,
   ScanContext,
 } from './types.js';
+import { isOrganizationType } from './organization-types.js';
 import { REQUIRED_FIELDS } from './required-fields.js';
 
 /**
@@ -192,8 +193,6 @@ export function describeStatus(response: HttpResponse): string {
 // JSON-LD
 // ---------------------------------------------------------------------------
 
-const ORGANIZATION_TYPE = /^(?:Organization|OnlineStore|Corporation|LocalBusiness)$/i;
-
 /**
  * How deep a JSON-LD graph is walked, and how many nodes are visited.
  *
@@ -257,11 +256,14 @@ function collectTypes(node: unknown, into: Set<string>): void {
 }
 
 /** The first node in the graph whose `@type` matches. */
-function findNodeOfType(node: unknown, pattern: RegExp): Readonly<Record<string, unknown>> | null {
+function findNodeOfType(
+  node: unknown,
+  matches: (type: string) => boolean,
+): Readonly<Record<string, unknown>> | null {
   for (const record of walkJson(node)) {
     const declared = record['@type'];
     const types = Array.isArray(declared) ? declared : [declared];
-    if (types.some((type) => typeof type === 'string' && pattern.test(type))) return record;
+    if (types.some((type) => typeof type === 'string' && matches(type))) return record;
   }
   return null;
 }
@@ -283,7 +285,7 @@ export function summarizeJsonLd(document: HtmlDocument): JsonLdSummary {
       continue;
     }
     collectTypes(parsed, types);
-    organization ??= findNodeOfType(parsed, ORGANIZATION_TYPE);
+    organization ??= findNodeOfType(parsed, isOrganizationType);
     if (!hasDateModified && hasPlausibleDateDeep(parsed, 'dateModified')) hasDateModified = true;
   }
   return { blocks: blocks.length, types, invalid, organization, hasDateModified };
@@ -784,11 +786,11 @@ const API_LINK_PATH = /(?:\/docs\/api|\/api\/docs)/i;
  *
  * `\bapi\b` matched "No public api yet." and turned four protocol checks from
  * `na` into `fail`, which then told a bakery to publish an OpenAPI document.
- * These require the shape of a reference: a heading, a link, or a named
- * artefact — not the noun on its own.
+ * These require the shape of a reference: a link, or a named artefact, not the
+ * noun on its own. A heading does not count: the documentation of a library
+ * has an "API Reference" heading and no web API.
  */
-const LLMS_API_HEADING = /^[ \t]*#{1,6}[ \t].*\bapi\b/i;
-const LLMS_API_TERM = /\b(?:openapi|graphql|rest api|api reference|api docs|api endpoint)\b/i;
+const LLMS_API_TERM = /\b(?:openapi|graphql|rest api|api endpoint)\b/i;
 const API_WORD = /\bapi\b/i;
 
 /**
@@ -835,7 +837,7 @@ const MAX_LINK_TARGET = 2048;
 function mentionsApiSurface(body: string): boolean {
   if (LLMS_API_TERM.test(body)) return true;
   for (const line of body.split('\n')) {
-    if (LLMS_API_HEADING.test(line) || linkTargetMentionsApi(line)) return true;
+    if (linkTargetMentionsApi(line)) return true;
   }
   return false;
 }
@@ -866,7 +868,16 @@ export function hasApiSurface(context: ScanContext): boolean {
   // claim the site makes about having an API.
   const { llms } = resources;
   if (llms.ok && looksLikeText(llms) && mentionsApiSurface(llms.body)) return true;
-  return linksShowApi(context);
+  return isSwaggerUi(context.document) || linksShowApi(context);
+}
+
+const SWAGGER_UI_SCRIPT = /(?:^|\/)swagger-ui-bundle(?:\.min)?\.js(?:[?#]|$)/i;
+
+/** A page that loads Swagger UI shows the operations of an API. */
+function isSwaggerUi(document: HtmlDocument): boolean {
+  return document
+    .elements('script')
+    .some((script) => SWAGGER_UI_SCRIPT.test(script.attr('src') ?? ''));
 }
 
 function linksShowApi(context: ScanContext): boolean {

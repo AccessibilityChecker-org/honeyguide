@@ -61,7 +61,7 @@ function contextFor(body: string): ScanContext {
     origin: 'https://sweep.example',
     openapi: null,
     text: '',
-    document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+    document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
     resources: {
       llms: response,
       llmsFull: absent,

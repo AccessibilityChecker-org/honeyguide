@@ -68,7 +68,7 @@ import { classifyAccess, describeBlock } from './bot-protection.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
 import { probeMcpQuality, probeOrigin } from './mcp-probe.js';
-import { nowIso } from './support.js';
+import { describeStatus, nowIso } from './support.js';
 import type {
   AudienceKey,
   BucketSummary,
@@ -1009,6 +1009,23 @@ function gateError(origin: string, home: HttpResponse, host: string): TargetBloc
 
 const VALID_STATUSES: ReadonlySet<string> = new Set(['pass', 'partial', 'fail', 'na']);
 
+/**
+ * The checks that grade only the HTML of the page. A page that does not answer
+ * with HTTP 2xx gives them an error page, and an agent gets that page too.
+ */
+const PAGE_HTML_CHECKS: ReadonlySet<string> = new Set([
+  'meta-robots-indexable',
+  'document-metadata',
+  'heading-hierarchy',
+  'semantic-landmarks',
+  'link-text-quality',
+  'img-alt-coverage',
+  'json-ld',
+  'high-value-schema',
+  'org-schema-completeness',
+  'content-freshness',
+]);
+
 function isCheckResult(value: unknown): value is CheckResult {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as { status?: unknown; evidence?: unknown };
@@ -1022,9 +1039,16 @@ function isCheckResult(value: unknown): value is CheckResult {
 async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
   const results: ReadinessCheck[] = [];
   for (const definition of CHECKS) {
-    results.push(await runOneCheck(context, definition));
+    results.push(unreadPage(context, definition) ?? (await runOneCheck(context, definition)));
   }
   return results;
+}
+
+/** The result of a check that grades the HTML of a page that gave no HTML, or null. */
+function unreadPage(context: ScanContext, definition: CheckDefinition): ReadinessCheck | null {
+  if (context.page.ok || !PAGE_HTML_CHECKS.has(definition.id)) return null;
+  const evidence = `the page answered ${describeStatus(context.page)}, so the scanner did not read its HTML`;
+  return buildCheck(definition, { status: 'fail', evidence }, false);
 }
 
 /**

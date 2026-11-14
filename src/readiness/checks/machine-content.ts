@@ -8,6 +8,7 @@ import type { CheckDefinition, CheckResult, ScanContext, TrustPageKind } from '.
 import { describeStatus, hasMeaningfulValue, looksLikeText, pageDocument } from '../support.js';
 import { carriesNoEvidence } from '../../net/http-client.js';
 import { isRecord } from '../../validate.js';
+import { isOrganizationType } from '../organization-types.js';
 
 /** UTF-8 size, since evidence describes these numbers as bytes. */
 function byteLength(text: string): number {
@@ -42,7 +43,6 @@ function normaliseDate(value: string): string {
 
 const HIGH_VALUE_TYPES =
   /^(?:Product|Offer|AggregateOffer|FAQPage|Article|NewsArticle|BlogPosting|BreadcrumbList|HowTo|Event|Recipe|SoftwareApplication|Service)$/i;
-const ORGANIZATION_OR_SITE = /^(?:Organization|OnlineStore|Corporation|LocalBusiness|WebSite)$/i;
 
 const LLMS_PLACEHOLDER_CHARS = 100;
 const LLMS_MAX_CHARS = 30_000;
@@ -299,7 +299,9 @@ function jsonLd(context: ScanContext): CheckResult {
   if (blocks === 0) return { status: 'fail', evidence: 'no JSON-LD on homepage HTML' };
 
   const listed = [...types];
-  const hasIdentityType = listed.some((type) => ORGANIZATION_OR_SITE.test(type));
+  const hasIdentityType = listed.some(
+    (type) => isOrganizationType(type) || /^WebSite$/i.test(type),
+  );
   if (hasIdentityType && invalid === 0) {
     return {
       status: 'pass',
