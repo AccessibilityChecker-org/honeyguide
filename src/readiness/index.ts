@@ -304,8 +304,9 @@ const LIMITS = {
 } as const satisfies Record<string, NumberBounds>;
 
 /**
- * The largest per-response cap that the total budget can honour. A response reserves its cap before
- * reading, so a `maxTotalBytes` below the cap makes the cap `maxTotalBytes / maxConcurrent`.
+ * The largest per-response cap that the total budget can honour. A body that the budget cuts below
+ * its cap is a refusal, so a `maxTotalBytes` below the cap makes the cap
+ * `maxTotalBytes / maxConcurrent`.
  */
 function affordableResponseCap(requested: number, totalBytes: number, concurrent: number): number {
   if (requested <= totalBytes) return requested;

@@ -503,10 +503,6 @@ async function transportFor(
   return createPinnedFetch({ policy, connectTimeoutMs });
 }
 
-/**
- * Fetch the homepage and its style sheets, and run the DOM rules over them. Each fetch goes through
- * the same URL policy, byte cap, deadline and request timeout as the readiness audit.
- */
 interface RunDomScanOptions {
   readonly site: string;
   readonly policy: UrlPolicy;
@@ -524,6 +520,10 @@ interface RunDomScanOptions {
   readonly stderr: (text: string) => void;
 }
 
+/**
+ * Fetch the homepage and its style sheets, and run the DOM rules over them. Each fetch goes through
+ * the same URL policy, byte cap, deadline and request timeout as the readiness audit.
+ */
 async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
   try {
     const budget = new ScanBudget({

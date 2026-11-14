@@ -151,8 +151,8 @@ describe('options change what the scan does', () => {
   });
 
   it('never grades a body the byte budget cut short', async () => {
-    // A reservation of the per-response cap makes the budget safe under concurrency, so a request
-    // can get less than it asked for. Such a read must not come back `ok: true` with a short or
+    // The client reserves the bytes of a response in slices of 64 KiB, so a small budget can give a
+    // request less than its body needs. Such a read must not come back `ok: true` with a short or
     // empty body and no failure: a check would grade a fragment as the content of the site.
     const page = (label: string): string =>
       `<html lang="en"><head><title>${label}</title></head><body><main><h1>${label}</h1>` +
@@ -208,9 +208,9 @@ describe('options change what the scan does', () => {
   });
 
   it('lowers the per-response cap to a share the total budget can honour', async () => {
-    // A response reserves its cap before reading. With maxTotalBytes below maxConcurrent *
-    // maxResponseBytes, the first request could claim the full budget and the budget would refuse
-    // the others.
+    // The client reserves the bytes of a response in slices of 64 KiB (`RESERVATION_SLICE`), and a
+    // body that the budget cuts below its cap is a refusal. So a cap above maxTotalBytes makes each
+    // large response a refusal.
     const fat = `<html lang="en"><head><title>Fat</title></head><body><main><h1>Fat</h1><p>${'x'.repeat(200_000)}</p></main></body></html>`;
     const routes = {
       ...GOOD_ROUTES,
@@ -224,8 +224,8 @@ describe('options change what the scan does', () => {
 
     assert.ok(report.coverage.bytesRead <= limit, `read ${report.coverage.bytesRead} of ${limit}`);
     // The purpose of the lower cap: with a 2 MiB cap against a 64 KiB budget, the homepage would
-    // claim the full budget, and the budget would refuse each later request. The lower cap lets the
-    // full scan run inside the same budget.
+    // spend the full budget and still be a refusal. With the lower cap, the homepage is cut at its
+    // cap and the full scan runs inside the same budget.
     assert.ok(report.coverage.requestsMade > 20, `only ${report.coverage.requestsMade} requests`);
     assert.ok(
       report.coverage.unmeasured < report.coverage.checks / 4,

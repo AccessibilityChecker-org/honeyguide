@@ -121,7 +121,6 @@ function axeImpact(value: unknown): EnrichedFinding['impact'] {
   return value as RuleResult['impact'];
 }
 
-/** One node of a finding. The spread keeps `failureSummary` and the check detail of axe. */
 /**
  * axe writes a shadow-DOM target as a nested array. The selectors are joined with `>>>`, the
  * piercing combinator of Playwright and Puppeteer.
@@ -139,6 +138,7 @@ function targetSelectors(value: unknown): readonly string[] {
   return selectors;
 }
 
+/** One node of a finding. The spread keeps `failureSummary` and the check detail of axe. */
 function toNode(value: unknown): EnrichedNodeResult {
   if (!isRecord(value)) return { target: [], html: '', data: null, relatedTargets: [] };
   return {

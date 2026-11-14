@@ -145,10 +145,10 @@ function describeRoot(value: unknown): string {
   return `a ${typeof value}`;
 }
 
-/** Validate `options` and turn it into the set of rules to run. */
 /** Everything `scan` understands. A key outside this list is a caller mistake. */
 const KNOWN_SCAN_OPTIONS = ['rules'] as const;
 
+/** Validate `options` and turn it into the set of rules to run. */
 function selectRules(options: unknown): readonly Rule[] {
   const parsed = optionsObject(options, 'scanDom(options)');
   // Without this, a misspelled option silently gives the default scan.

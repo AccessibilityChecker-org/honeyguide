@@ -277,13 +277,6 @@ export function isCutOpenApiDocument(response: HttpResponse): boolean {
 }
 
 /**
- * Parse an OpenAPI document into the quality stats the checks report on.
- *
- * Every level walks through a validating accessor, because this is a document
- * a stranger's server returned: `paths` may be a string, an operation may be a
- * number, and `securitySchemes` may be an array.
- */
-/**
  * Options that keep the parser inside the document: by default the library follows a `$ref` to a
  * URL or a file path, such as a cloud metadata address.
  */
