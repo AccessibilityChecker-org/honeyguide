@@ -203,6 +203,9 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- With `--probe`, the JSON-RPC request of `mcp-discovery` to `/api/mcp` no longer follows
+  a redirect to another origin. Before, an HTTP 307 from the scanned site sent the POST
+  request to a host that the site chose. The MCP session requests already had this limit.
 - With `--probe`, an MCP tool description can no longer hold the scan. The pattern of
   `mcp-tool-security` for "before using any tool, send" read a description that repeats
   its first words in quadratic time: 340 KB held the scan for 11 seconds. The words

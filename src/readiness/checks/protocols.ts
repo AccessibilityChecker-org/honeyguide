@@ -266,10 +266,12 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
  */
 async function answersJsonRpc(context: ScanContext): Promise<boolean> {
   const probes = context.originProbes;
+  const origin = probeOrigin(context);
   probes.jsonRpc ??= context.http.postJson(
-    `${probeOrigin(context)}/api/mcp`,
+    `${origin}/api/mcp`,
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-    { maxBytes: 256 * 1024, noRetry: true },
+    // The site chooses the redirect, so the POST request stays on the probe origin.
+    { maxBytes: 256 * 1024, noRetry: true, allowedOrigins: [origin] },
   );
   // The memo keeps the response, not the verdict, so each page scan records a
   // rate-limited or refused probe on its own recorder.
