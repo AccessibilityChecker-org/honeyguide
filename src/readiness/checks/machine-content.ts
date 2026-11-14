@@ -300,7 +300,7 @@ function jsonLd(context: ScanContext): CheckResult {
 
   const listed = [...types];
   const hasIdentityType = listed.some(
-    (type) => isOrganizationType(type) || /^WebSite$/i.test(type),
+    (type) => isOrganizationType(type) || type.toLowerCase() === 'website',
   );
   if (hasIdentityType && invalid === 0) {
     return {

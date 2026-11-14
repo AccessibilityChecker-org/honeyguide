@@ -68,6 +68,11 @@ describe('site list: the differences from the saved result', () => {
     ]);
   });
 
+  it('names a check that the new result does not have', () => {
+    const now: SiteResult = { ...SAVED, checks: { sitemap: 'pass' } };
+    assert.deepEqual(differences(SAVED, now), ['llms-txt: fail -> no check']);
+  });
+
   it('names a site that now blocks the scanner', () => {
     const now: SiteResult = { error: 'TARGET_BLOCKED', access: 'challenged' };
     assert.deepEqual(differences(SAVED, now), [

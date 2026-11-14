@@ -49,9 +49,21 @@ describe('site list: a schema.org subtype of Organization', () => {
   });
 
   it('does not take a type that is no organization for one', async () => {
-    const person = jsonLd({ '@type': 'Person', name: 'A. Writer' });
-    const check = requireCheck(await scanHome(page(person, '')), 'org-schema-completeness');
-    assert.equal(check.status, 'fail');
+    for (const type of ['Person', '']) {
+      const node = jsonLd({ '@type': type, name: 'A. Writer' });
+      const report = await scanHome(page(node, ''));
+      assert.equal(requireCheck(report, 'org-schema-completeness').status, 'fail', type);
+      assert.equal(requireCheck(report, 'json-ld').status, 'partial', type);
+    }
+  });
+
+  it('counts a WebSite node as the identity type of the page, and a WebSiteElement node not', async () => {
+    const statusFor = async (type: string): Promise<string> =>
+      requireCheck(await scanHome(page(jsonLd({ '@type': type, name: 'Example' }), '')), 'json-ld')
+        .status;
+    assert.equal(await statusFor('WebSite'), 'pass');
+    assert.equal(await statusFor('WebSiteElement'), 'partial');
+    assert.equal(await statusFor('MyWebSite'), 'partial');
   });
 });
 
@@ -100,6 +112,19 @@ describe('site list: a site that is an API', () => {
       '<div id="swagger-ui"></div><script src="./swagger-ui-bundle.js" charset="UTF-8"> </script>',
     );
     assert.deepEqual(apiStatuses(await scanHome(swaggerUi)), ['fail', 'fail', 'fail']);
+  });
+
+  it('applies the API checks when the Swagger UI script comes from another host', async () => {
+    const cdn = page(
+      '',
+      '<script src="https://cdn.example/swagger-ui-dist@5/swagger-ui-bundle.min.js?v=5"></script>',
+    );
+    assert.deepEqual(apiStatuses(await scanHome(cdn)), ['fail', 'fail', 'fail']);
+  });
+
+  it('does not apply the API checks for a script that is not Swagger UI', async () => {
+    const other = page('', '<script src="/assets/bundle.js"></script><script>start()</script>');
+    assert.deepEqual(apiStatuses(await scanHome(other)), ['na', 'na', 'na']);
   });
 });
 

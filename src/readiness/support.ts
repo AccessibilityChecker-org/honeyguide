@@ -871,7 +871,7 @@ export function hasApiSurface(context: ScanContext): boolean {
   return isSwaggerUi(context.document) || linksShowApi(context);
 }
 
-const SWAGGER_UI_SCRIPT = /(?:^|\/)swagger-ui-bundle(?:\.min)?\.js(?:[?#]|$)/i;
+const SWAGGER_UI_SCRIPT = /swagger-ui-bundle/i;
 
 /** A page that loads Swagger UI shows the operations of an API. */
 function isSwaggerUi(document: HtmlDocument): boolean {
