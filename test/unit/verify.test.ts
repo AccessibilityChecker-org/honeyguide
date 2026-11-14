@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { checkReadiness, verifyCheck } from '../../src/readiness/index.js';
-import type { ReadinessOptions } from '../../src/readiness/index.js';
+import type { ReadinessOptions, ScanProgress } from '../../src/readiness/index.js';
 import { honeyguideError } from '../support/errors.js';
 import { APP_SHELL, GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
@@ -88,14 +88,25 @@ describe('readiness: verifyCheck', () => {
     }
   });
 
-  it('gives the progress of both steps', async () => {
-    const phases: string[] = [];
+  it('gives the progress of both steps, with the place of the check in the report', async () => {
+    const seen: ScanProgress[] = [];
     const { options } = scan(GOOD_ROUTES);
+    const report = await checkReadiness(SITE, scan(GOOD_ROUTES).options);
     await verifyCheck(SITE, 'llms-txt', {
       ...options,
-      onProgress: (progress) => phases.push(progress.phase),
+      onProgress: (progress) => seen.push(progress),
     });
-    assert.deepEqual(phases, ['homepage', 'check', 'homepage', 'site', 'check']);
+    assert.deepEqual(
+      seen.map((progress) => progress.phase),
+      ['homepage', 'check', 'homepage', 'site', 'check'],
+    );
+    assert.deepEqual(seen[1], {
+      phase: 'check',
+      id: 'llms-txt',
+      name: 'llms.txt guide',
+      index: report.checks.findIndex((check) => check.id === 'llms-txt') + 1,
+      total: report.checks.length,
+    });
   });
 
   it('refuses an id that no check has, and sends no request', async () => {
