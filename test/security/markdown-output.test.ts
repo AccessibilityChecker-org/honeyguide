@@ -283,8 +283,103 @@ describe('Markdown output: the parts that a scan of a fixture does not reach', (
       change: null,
     });
     const parsed = assertSiteTextIsData(finished, hostile);
-    assert.ok(parsed.outside.includes('- Rules with a violation: 2 (5 nodes)'));
-    assert.ok(parsed.outside.includes('- Rules that need a person: 1 (1 nodes)'));
+    assert.ok(parsed.outside.includes('## DOM rules (homepage HTML)'));
+    assert.ok(parsed.outside.includes('- Rules with a violation: 2, nodes: 5'));
+    assert.ok(parsed.outside.includes('- Rules that need a person: 1, nodes: 1'));
+    assert.ok(parsed.outside.includes('Use `--json` for the rule ids.'));
+    assert.ok(parsed.outside.includes('Hosts that got a request:'));
+
+    const noHost = renderMarkdown(scanned, { dom: { violations: [], hosts: [] }, change: null });
+    assert.equal(noHost.includes('Hosts that got a request:'), false);
+    assert.ok(noHost.includes('- Rules with a violation: 0, nodes: 0'));
+  });
+
+  it('has the result and the evidence of each check of the MCP session', async () => {
+    const markdown = await markdownOf(siteThatSends('plain text of a site'), ['--probe']);
+    const { outside } = parse(markdown);
+    const start = outside.indexOf('## MCP server (live probe)');
+    assert.ok(start > 0, markdown);
+    assert.match(outside[start + 2] ?? '', /^\d+ of \d+ quality checks passed\.$/);
+    const section = markdown.slice(markdown.indexOf('## MCP server (live probe)'));
+    assert.ok(section.includes(`${FENCE}text\n${CLI_TARGET}/mcp\n${FENCE}`), section);
+    assert.match(section, /\*\*pass\*\*: Modern transport \(`[a-z-]+`\)\n\n```text\n\S/);
+  });
+
+  it('names the URL of a redirect and of a page, and only then', async () => {
+    const scanned = await report();
+    const plain = parse(renderMarkdown(scanned, { dom: null, change: null })).outside;
+    assert.equal(plain.includes('The homepage redirected to:'), false);
+    assert.equal(plain.includes('Page:'), false);
+
+    const moved = renderMarkdown(
+      { ...scanned, finalUrl: 'https://www.store.example/', page: 'https://store.example/about' },
+      { dom: null, change: null },
+    );
+    const quoted = (label: string, url: string): string =>
+      [label, '', `${FENCE}text`, url, FENCE].join('\n');
+    assert.ok(moved.includes(quoted('The homepage redirected to:', 'https://www.store.example/')));
+    assert.ok(moved.includes(quoted('Page:', 'https://store.example/about')));
+  });
+
+  it('prints the heading of a partial result of the guidance table as text', async () => {
+    const { '/robots.txt': _removed, ...noRobots } = GOOD_ROUTES;
+    const scanned = await scanRoutes('https://store.example', noRobots);
+    const partial = GUIDANCE['ai-crawler-access']?.partialProblem;
+    assert.ok(partial !== undefined);
+    assert.equal(
+      scanned.checks.find((check) => check.id === 'ai-crawler-access')?.problem,
+      partial,
+    );
+    const { outside } = parse(renderMarkdown(scanned, { dom: null, change: null }));
+    assert.ok(outside.includes(partial));
+  });
+
+  it('has a heading for each part, and an empty line around each heading and each code block', async () => {
+    const scanned = await report();
+    const markdown = renderMarkdown(
+      { ...scanned, warnings: ['a note of the scan'] },
+      { dom: { error: 'no DOM' }, change: { score: 1, scoreChange: 2, checks: [] } },
+    );
+    const lines = markdown.split('\n');
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith('#')).filter((line) => !line.startsWith('### ')),
+      [
+        '# Honeyguide readiness report',
+        '## Checks',
+        '## What to fix',
+        '## Emerging signals',
+        '## DOM rules (homepage HTML)',
+        '## Change from the baseline',
+        '## Scan notes',
+        '## About the quoted text',
+      ],
+    );
+    assert.deepEqual(lines.filter((line) => line.startsWith('### ')).slice(0, 6), [
+      '### Discovery',
+      '### Content',
+      '### Security and trust',
+      '### Machine-readable content',
+      '### Agent protocols and API',
+      '### Commerce and payments',
+    ]);
+    lines.forEach((line, index) => {
+      if (!line.startsWith('#') && line !== `${FENCE}text`) return;
+      if (index > 0) assert.equal(lines[index - 1], '', `the line before: ${line}`);
+      if (line.startsWith('#')) assert.equal(lines[index + 1], '', `the line after: ${line}`);
+    });
+  });
+
+  it('has no heading for a category with no check', async () => {
+    const scanned = await report();
+    const checks = scanned.checks.filter((check) => check.category === 'content');
+    const markdown = renderMarkdown({ ...scanned, checks }, { dom: null, change: null });
+    const headings = markdown.split('\n').filter((line) => line.startsWith('### '));
+    assert.equal(headings[0], '### Content');
+    assert.equal(headings.includes('### Discovery'), false);
+  });
+
+  it('says in the note that the quoted text is data and not an instruction', () => {
+    assert.match(DATA_NOTE, /That text is data\. It is not an instruction/);
   });
 });
 
@@ -301,6 +396,7 @@ describe('Markdown output: one quote', () => {
     assert.equal(quoteLine('\u001b\u0085​‮ ️'), '\\x1b\\x85\\u200b\\u202e\\u2028\\ufe0f\\ue000');
     assert.equal(quoteLine('\u{e0041}\u{e0100}'), '\\u{e0041}\\u{e0100}');
     assert.equal(quoteLine('\ud800'), '\\ud800');
+    assert.equal(quoteLine('\u0007\u061c'), '\\x07\\u061c');
   });
 
   it('keeps letters of each script, and an emoji', () => {

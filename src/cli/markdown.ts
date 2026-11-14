@@ -165,8 +165,7 @@ function fixLines(report: ReadinessReport): string[] {
     lines.push(check.remediation, '');
     const steps = check.guidance?.steps ?? [];
     steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
-    if (steps.length > 0) lines.push('');
-    lines.push(`An example: \`honeyguide explain ${check.id}\`.`, '');
+    lines.push('', `An example: \`honeyguide explain ${check.id}\`.`, '');
   }
   return lines.length === 0 ? [] : ['## What to fix', '', ...lines];
 }
@@ -192,8 +191,8 @@ function domLines(dom: MarkdownDom | null): string[] {
   const nodes = (findings: MarkdownDom['violations']): number =>
     (findings ?? []).reduce((total, finding) => total + finding.nodes, 0);
   lines.push(
-    `- Rules with a violation: ${dom.violations?.length ?? 0} (${nodes(dom.violations)} nodes)`,
-    `- Rules that need a person: ${dom.incomplete?.length ?? 0} (${nodes(dom.incomplete)} nodes)`,
+    `- Rules with a violation: ${dom.violations?.length ?? 0}, nodes: ${nodes(dom.violations)}`,
+    `- Rules that need a person: ${dom.incomplete?.length ?? 0}, nodes: ${nodes(dom.incomplete)}`,
     '',
     'Use `--json` for the rule ids.',
     '',

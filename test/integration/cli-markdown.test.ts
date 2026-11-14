@@ -168,6 +168,12 @@ describe('CLI: --format=json and --format=text', () => {
     }
   });
 
+  it('prints no gate line on stderr with --format=json', async () => {
+    const run = await runCli([...CLI_SCAN_ARGS, '--format=json', '--fail-on=99']);
+    assert.equal(run.code, 1);
+    assert.deepEqual(run.err, []);
+  });
+
   it('prints the error document for a wrong argument with --format=json', async () => {
     const run = await runCli([...CLI_SCAN_ARGS, '--format=json', '--timeout=soon']);
     assert.equal(run.code, 2);
