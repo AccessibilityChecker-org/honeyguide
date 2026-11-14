@@ -14,6 +14,13 @@ change increases the `scoringVersion` of the report.
   as `SCORING_VERSION`. It is 1 now. It increases when a weight, a point total, a tier
   threshold or the pass condition of a check changes. `version` stays the version of the
   report format.
+- `honeyguide explain <check-id>` prints the guidance of one check and sends no request.
+- `honeyguide verify <domain-or-url> <check-id>` runs one check on the homepage. It exits
+  with code 0 when the check passes or does not apply, with code 1 when the check fails
+  or passes in part, and with code 22 when the scan could not measure the check. A check
+  that reads only the homepage costs one request. Both commands take `--json`.
+- `verifyCheck(site, checkId)` in `honeyguide/readiness` is the same function for a
+  program. It returns the new `CheckVerification` type.
 - `checkReadiness`, `scanOrigin` and `scanPage` take an `onProgress` function. The scan
   calls it when it starts a step: the homepage, the other files of the site, the MCP
   session of `probe`, and each check. The new `ScanProgress` type describes a step.

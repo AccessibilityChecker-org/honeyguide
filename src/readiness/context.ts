@@ -312,7 +312,9 @@ export async function buildOriginContext(
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
-  options.onProgress({ phase: 'site' });
+  // Each request below gets a refusal then, and no check grades a refusal.
+  if (options.homepageOnly) http.budget.stopRequests();
+  else options.onProgress({ phase: 'site' });
 
   // One fan-out. Interior pages depend only on the homepage's links, so they
   // go out alongside the well-known documents rather than in a second wave

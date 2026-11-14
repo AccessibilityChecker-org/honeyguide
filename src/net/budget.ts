@@ -63,6 +63,7 @@ export class ScanBudget {
    */
   private bytesReserved = 0;
   private requestsRefused = 0;
+  private requestsStopped = false;
 
   constructor(options: ScanBudgetOptions) {
     this.deadlineMs = options.deadlineMs;
@@ -87,7 +88,17 @@ export class ScanBudget {
   }
 
   get requestsRemaining(): number {
+    if (this.requestsStopped) return 0;
     return Math.max(0, this.maxRequests - this.requestsMade);
+  }
+
+  /**
+   * Send no more requests. The budget turns each later request away, as it
+   * does for a request over `maxRequests`, so a check that needs one is
+   * unmeasured.
+   */
+  stopRequests(): void {
+    this.requestsStopped = true;
   }
 
   /** True once any limit is spent. Callers use this to stop queuing work. */
@@ -120,6 +131,7 @@ export class ScanBudget {
   get exhaustionReason(): string | null {
     if (this.aborted) return 'the scan was cancelled';
     if (this.remainingMs === 0) return `the ${this.deadlineMs}ms scan deadline was reached`;
+    if (this.requestsStopped) return 'the scan read the homepage only';
     if (this.requestsRemaining === 0) return `the ${this.maxRequests}-request budget was spent`;
     if (this.bytesRemaining === 0) {
       return `the ${this.maxTotalBytes}-byte response budget was spent`;

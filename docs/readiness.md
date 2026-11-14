@@ -66,6 +66,25 @@ in. Each bucket reports how many checks were `unmeasured` and how many were
 `notApplicable`, and a scan that measured less than two thirds of the applicable weight
 throws instead of returning a number.
 
+## One check
+
+`verifyCheck` runs one check on the homepage, to confirm one fix without the cost of a
+full scan:
+
+```js
+import { verifyCheck } from 'honeyguide/readiness';
+const { check, requestsMade } = await verifyCheck('https://store.example', 'llms-txt');
+// check is the entry that checkReadiness gives in report.checks
+```
+
+The scan first sends the request for the homepage and turns each other request away. A
+check that reads only that page is then measured, and `requestsMade` is 1 plus the
+redirect hops. A check that needs another file is unmeasured after that step, so the scan
+runs once more with each request of `checkReadiness`. The function takes the options of
+`checkReadiness`, except that `probe` does not apply. It throws the errors of
+`checkReadiness`, and `InvalidArgumentError` for an id that no check has. The CLI has the
+same function as `honeyguide verify <site> <check-id>`.
+
 ## Progress
 
 A scan takes some seconds. `onProgress` tells the caller which step the scan starts, so

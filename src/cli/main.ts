@@ -22,7 +22,7 @@ import {
   isHoneyguideError,
 } from '../errors.js';
 import type { HoneyguideError, HoneyguideErrorCode } from '../errors.js';
-import { checkReadiness } from '../readiness/index.js';
+import { checkReadiness, verifyCheck } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
 import type {
   CheckCategory,
@@ -32,8 +32,18 @@ import type {
   ReadinessReport,
   ScanProgress,
 } from '../readiness/types.js';
-import { EXIT, USAGE, describeGate, gateFails, parseArgs } from './args.js';
+import { BOLD, CYAN, DIM, GREEN, RED, RESET, YELLOW } from './ansi.js';
+import {
+  EXIT,
+  USAGE,
+  describeGate,
+  gateFails,
+  parseArgs,
+  parseExplainArgs,
+  parseVerifyArgs,
+} from './args.js';
 import type { ParsedArgs } from './args.js';
+import { explainDocument, explainLines, verificationExit, verificationLines } from './commands.js';
 import { compareWithBaseline, readBaseline } from './baseline.js';
 import type { BaselineChange } from './baseline.js';
 import { scanInChild } from './dom-scan.js';
@@ -45,14 +55,6 @@ import {
   requestSheet,
 } from './style-sheets.js';
 import { printable, printableCopy, toJson } from './terminal.js';
-
-const BOLD = '\u001b[1m';
-const DIM = '\u001b[2m';
-const RESET = '\u001b[0m';
-const GREEN = '\u001b[32m';
-const YELLOW = '\u001b[33m';
-const RED = '\u001b[31m';
-const CYAN = '\u001b[36m';
 
 const CATEGORY_LABELS: Readonly<Record<CheckCategory, string>> = {
   discovery: 'Discovery',
@@ -126,6 +128,9 @@ export async function main(
     return argv.includes('--help') ? EXIT.ok : EXIT.usage;
   }
 
+  const command = COMMANDS.get(argv[0] ?? '');
+  if (command !== undefined) return runCommand(command, argv, { output, paint }, dependencies);
+
   let args: ParsedArgs;
   try {
     args = parseArgs(argv);
@@ -142,6 +147,61 @@ export async function main(
   } catch (error) {
     return scanFailure(error, output, args.json);
   }
+}
+
+type Command = (
+  argv: readonly string[],
+  renderer: Renderer,
+  dependencies: MainDependencies,
+) => number | Promise<number>;
+
+/** The first argument that starts a command. Each other first argument is a site to scan. */
+const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
+  ['explain', explain],
+  ['verify', verify],
+]);
+
+async function runCommand(
+  command: Command,
+  argv: readonly string[],
+  renderer: Renderer,
+  dependencies: MainDependencies,
+): Promise<number> {
+  try {
+    return await command(argv.slice(1), renderer, dependencies);
+  } catch (error) {
+    return scanFailure(error, renderer.output, argv.includes('--json'));
+  }
+}
+
+function explain(argv: readonly string[], { output, paint }: Renderer): number {
+  const args = parseExplainArgs(argv);
+  if (args.json) output.log(toJson(explainDocument(args.checkId)));
+  else for (const line of explainLines(args.checkId, paint)) output.log(line);
+  return EXIT.ok;
+}
+
+async function verify(
+  argv: readonly string[],
+  { output, paint }: Renderer,
+  dependencies: MainDependencies,
+): Promise<number> {
+  const args = parseVerifyArgs(argv);
+  if (!args.json) {
+    const cost = `1 request, or about ${ESTIMATED_REQUESTS} more when the check needs other files of the site`;
+    output.error(paint(DIM, `  running ${args.checkId} on ${printable(args.target)}: ${cost}`));
+  }
+  const line = progressLine(dependencies);
+  const result = await verifyCheck(args.target, args.checkId, {
+    ...scanOptionsFrom(args, dependencies),
+    onProgress: (progress) => {
+      line.show(progressText(progress));
+    },
+  }).finally(line.erase);
+
+  if (args.json) output.log(toJson(result));
+  else for (const text of verificationLines(printableCopy(result), paint)) output.log(text);
+  return verificationExit(result.check);
 }
 
 /**
@@ -262,24 +322,36 @@ function progressText(progress: ScanProgress): string {
   return `check ${progress.index}/${progress.total}: ${progress.name}`;
 }
 
-/** The audit and the DOM phase, with the current step on one line of the terminal. */
-async function scanWithProgress(
-  args: ParsedArgs,
-  dependencies: MainDependencies,
-  output: OutputStream,
-): Promise<{ report: ReadinessReport; dom: DomSummary | null }> {
+interface ProgressLine {
+  readonly show: (text: string) => void;
+  readonly erase: () => void;
+}
+
+/** The line of the terminal that shows the current step. Without a terminal, it does nothing. */
+function progressLine(dependencies: MainDependencies): ProgressLine {
   const terminal =
     dependencies.progress === undefined
       ? process.stderr.isTTY
         ? process.stderr
         : null
       : dependencies.progress;
-  const show = (text: string): void => {
-    terminal?.write(`${ERASE_LINE}  ${text}`);
+  return {
+    show: (text) => {
+      terminal?.write(`${ERASE_LINE}  ${text}`);
+    },
+    erase: () => {
+      terminal?.write(ERASE_LINE);
+    },
   };
-  const erase = (): void => {
-    terminal?.write(ERASE_LINE);
-  };
+}
+
+/** The audit and the DOM phase, with the current step on one line of the terminal. */
+async function scanWithProgress(
+  args: ParsedArgs,
+  dependencies: MainDependencies,
+  output: OutputStream,
+): Promise<{ report: ReadinessReport; dom: DomSummary | null }> {
+  const { show, erase } = progressLine(dependencies);
   try {
     const report = await checkReadiness(args.target, {
       ...scanOptionsFrom(args, dependencies),

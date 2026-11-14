@@ -270,6 +270,16 @@ export type ScanProgress =
       readonly total: number;
     };
 
+/** What `verifyCheck` returns: the result of one check, and what the scan cost. */
+export interface CheckVerification {
+  readonly site: string;
+  /** The URL that answered for the homepage, after redirects. */
+  readonly finalUrl: string;
+  readonly check: ReadinessCheck;
+  /** The requests of the scan, redirect hops and retries included. */
+  readonly requestsMade: number;
+}
+
 /** The tools that the `probePage` hook of the caller found after the page scripts ran. */
 export interface PageProbeResult {
   readonly tools?: readonly { readonly name?: string; readonly description?: string }[];
@@ -447,6 +457,11 @@ export interface ResolvedReadinessOptions {
   readonly maxConcurrent: number;
   readonly maxResponseBytes: number;
   readonly interiorPageLimit: number;
+  /**
+   * True for the first step of `verifyCheck`: the scan sends the request for
+   * the homepage and turns each other request away.
+   */
+  readonly homepageOnly: boolean;
   /** The `onProgress` callback of the caller, or a function that does nothing. It never throws. */
   readonly onProgress: (progress: ScanProgress) => void;
   readonly probePage:

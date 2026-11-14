@@ -11,7 +11,7 @@ import { RICH_HOME } from './fixtures.js';
 import { routedFetch } from './readiness.js';
 import type { Routes } from './readiness.js';
 
-const CLI_TARGET = 'http://127.0.0.1:8080';
+export const CLI_TARGET = 'http://127.0.0.1:8080';
 
 /** The options that each run against `CLI_TARGET` needs. */
 export const CLI_SCAN_ARGS = [CLI_TARGET, '--allow-private-addresses', '--no-ua-probes'];
@@ -37,7 +37,7 @@ export interface CliRun {
 export async function runCli(
   argv: readonly string[],
   routes: Routes = CLI_ROUTES,
-  dependencies: Pick<MainDependencies, 'progress'> = {},
+  dependencies: Pick<MainDependencies, 'progress' | 'fetch' | 'signal'> = {},
 ): Promise<CliRun> {
   const out: string[] = [];
   const err: string[] = [];

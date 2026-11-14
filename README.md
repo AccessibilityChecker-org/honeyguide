@@ -53,6 +53,8 @@ npx honeyguide yoursite.com --probe               # + live MCP server quality su
 npx honeyguide yoursite.com --fail-on=struggling  # exit 1 when struggling or worse
 npx honeyguide yoursite.com --deadline=30000      # bound the whole scan
 npx honeyguide yoursite.com --baseline=main.json  # exit 1 when the score is lower
+npx honeyguide explain llms-txt                   # the guidance of one check
+npx honeyguide verify yoursite.com llms-txt       # run one check, exit 1 while it fails
 npx honeyguide --help                             # every flag
 ```
 
@@ -69,15 +71,15 @@ Pass a number instead of a tier name for a score threshold.
 Each outcome has its own exit code, so a CI job can tell a low score from a site that the
 scanner could not read:
 
-| Code | Meaning                                                                                                               |
-| ---- | --------------------------------------------------------------------------------------------------------------------- |
-| 0    | The scan finished and the `--fail-on` gate passed.                                                                    |
-| 1    | The `--fail-on` gate failed, or the score is lower than the score of the `--baseline` report.                         |
-| 2    | A wrong argument, or a target that Honeyguide does not scan (a private address).                                      |
-| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.                                       |
-| 21   | The site blocked the scanner: HTTP 401 or 403, a bot challenge, or a consent or login page on another site. No score. |
-| 22   | The scan did not finish: the deadline, a budget, or an internal error.                                                |
-| 130  | The user stopped the scan with Ctrl-C (SIGINT).                                                                       |
+| Code | Meaning                                                                                                                      |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 0    | The scan finished and the `--fail-on` gate passed.                                                                           |
+| 1    | The `--fail-on` gate failed, or the score is lower than the score of the `--baseline` report. For `verify`: the check fails. |
+| 2    | A wrong argument, or a target that Honeyguide does not scan (a private address).                                             |
+| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.                                              |
+| 21   | The site blocked the scanner: HTTP 401 or 403, a bot challenge, or a consent or login page on another site. No score.        |
+| 22   | The scan did not finish: the deadline, a budget, or an internal error.                                                       |
+| 130  | The user stopped the scan with Ctrl-C (SIGINT).                                                                              |
 
 Codes 20 to 22 and 130 print the reason and the error code on stderr, and print no
 report. The one exception is a `--dom` phase that a limit stops: the command then prints
@@ -115,6 +117,39 @@ its text can change. Some codes add fields:
 `kind` is `dns`, `network`, `timeout` or `rate-limited`. A wrong argument gives the
 error document when `--json` is one of the arguments. `--help` prints the usage text
 and no JSON.
+
+### Fix one check: `explain` and `verify`
+
+```bash
+npx honeyguide explain llms-txt                # what the check tests, and how to fix it
+npx honeyguide verify yoursite.com llms-txt    # run that check only
+```
+
+`honeyguide explain <check-id>` prints the guidance of one check: the problem, why it
+matters to an agent, the fix steps, an example, and the standard. It sends no request.
+The check ids are the `id` values of the report. An id that no check has gives exit code 2
+and the list of ids. `--json` gives the same content as one JSON document.
+
+`honeyguide verify <domain-or-url> <check-id>` runs one check on the homepage and gives
+the result that a full scan gives for that check. It first sends the request for the
+homepage only. A check that reads only that page, such as `heading-hierarchy` or
+`json-ld`, has its result after that one request. A check that needs another file of the
+site, such as `llms-txt` or `sitemap`, then runs after the requests of a full scan. The
+output states the request count.
+
+| Code     | `verify` result                                                       |
+| -------- | --------------------------------------------------------------------- |
+| 0        | The check passes, or it does not apply to the site (`na`).            |
+| 1        | The check fails, or it passes in part (`partial`).                    |
+| 2        | A wrong argument: an unknown check id, or an option of the full scan. |
+| 20 to 22 | As for a scan. 22 is also a check that the scan could not measure.    |
+| 130      | The user stopped the command.                                         |
+
+`verify` takes `--json`, `--timeout`, `--deadline`, `--no-ua-probes` and
+`--allow-private-addresses`. With `--json`, stdout holds one document with `site`,
+`finalUrl`, `check` (as in the report) and `requestsMade`, or the error document above.
+To scan a site that has the host name `explain` or `verify`, give it as a URL:
+`honeyguide https://verify`.
 
 ### Compare with an earlier scan
 

@@ -77,6 +77,7 @@ import type {
   CheckDefinition,
   CheckResult,
   CheckStatus,
+  CheckVerification,
   EmergingSignal,
   GuidanceEntry,
   Impact,
@@ -516,6 +517,7 @@ function validateOptions(input: unknown): ValidatedOptions {
       maxConcurrent: concurrent,
       maxResponseBytes: affordableResponseCap(responseBytes, totalBytes, concurrent),
       interiorPageLimit: readNumber(options, 'interiorPageLimit', LIMITS.interiorPageLimit),
+      homepageOnly: false,
       onProgress: progressCallback(options),
       probePage: (probePage ?? null) as ResolvedReadinessOptions['probePage'],
     },
@@ -634,6 +636,63 @@ export async function scanPage(
       originRequests: origin.coverage.requestsMade,
     }),
   );
+}
+
+/**
+ * Run one check on the homepage of a site, to confirm one fix.
+ *
+ * The scan first sends the request for the homepage only. A check that reads
+ * only that page then has its result after one request. A check that needs
+ * another file of the site is unmeasured after that step, so the scan runs
+ * once more with each request of `checkReadiness`. The result is the result
+ * that `checkReadiness` gives for the check. The `probe` option does not apply.
+ *
+ * @throws {InvalidArgumentError} when no check has the id `checkId`
+ * @throws the same errors as `checkReadiness`
+ */
+export async function verifyCheck(
+  site: string,
+  checkId: string,
+  options?: ReadinessOptions,
+): Promise<CheckVerification> {
+  const validated = validateOptions(options);
+  const origin = normaliseSite(site);
+  const position = CHECKS.findIndex((check) => check.id === checkId);
+  const definition = CHECKS[position];
+  if (definition === undefined) {
+    throw new InvalidArgumentError(
+      `verifyCheck(checkId): no check has the id ${JSON.stringify(checkId)}. ` +
+        `The ids are: ${CHECKS.map((check) => check.id).join(', ')}`,
+      { details: { checkId } },
+    );
+  }
+
+  const run = async (homepageOnly: boolean): Promise<CheckVerification> => {
+    const resolved = { ...validated.resolved, probe: false, homepageOnly };
+    return withTransport(validated, async (http) => {
+      const originContext = await originPhase(http, origin, resolved);
+      const page = { url: origin, response: originContext.home };
+      const context = buildPageContext(http, originContext, page, resolved);
+      resolved.onProgress({
+        phase: 'check',
+        id: definition.id,
+        name: definition.name,
+        index: position + 1,
+        total: CHECKS.length,
+      });
+      return {
+        site: origin,
+        finalUrl: new URL(originContext.home.url).href,
+        check: await runOneCheck(context, definition),
+        requestsMade: http.budget.snapshot().requestsMade,
+      };
+    });
+  };
+
+  const quick = await run(true);
+  if (quick.check.unmeasured !== true) return quick;
+  const full = await run(false);
+  return { ...full, requestsMade: quick.requestsMade + full.requestsMade };
 }
 
 /** What `scanOrigin` returns: the reusable half of a scan, with a little about how it went. */
