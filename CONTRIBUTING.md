@@ -82,12 +82,22 @@ package. `npm run scan:corpus -- <sites.csv>` and `npm run validate -- [agent-ou
 compile them to `build/tools/` first, so they run on every supported Node version.
 [docs/validation.md](docs/validation.md) describes what they measure.
 
-`npm run scan:sites` scans the 30 real sites of the site list in
-`test/fixtures/site-list/sites.json`, one site at a time. It prints each score and each
-check status that is not equal to the saved result in `expected.json`. A real site
-changes, so compare each difference with the site. When the new result is true, save it
-with `npm run scan:sites -- --update`. When it is false, open an issue with the URL and
-the report from `validation/site-list/`.
+The site list in `test/fixtures/site-list/sites.json` has 30 real sites. `recordings/`
+holds the HTTP responses of each site, and `expected.json` holds the score and the check
+statuses of a scan of those responses. Three commands use them:
+
+- `npm run replay:sites` scans the recorded responses and sends no request. It prints each
+  score and each check status that is not equal to the saved result. `npm test` and a CI
+  job run the same scan, so a pull request shows how a change to a check affects the 30
+  sites. When each difference is right, save it with `npm run replay:sites -- --update`.
+- `npm run scan:sites` scans the real sites, one site at a time, and prints the differences
+  from the saved results. A real site changes, so compare each difference with the site.
+  When a result is false, open an issue with the URL and the report from
+  `validation/site-list/`.
+- `npm run record:sites` records the responses again and saves the new results. Before it
+  writes a file, it replaces the text, the paths, the cookies and the tokens of each
+  response (`tools/site-sanitise.ts`), so a recording holds no personal data. It prints
+  each result of a recording that is not equal to the result of the real site.
 
 Tests are TypeScript and run against the real sources, so they exercise what ships.
 

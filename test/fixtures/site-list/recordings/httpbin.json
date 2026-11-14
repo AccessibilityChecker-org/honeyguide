@@ -1,0 +1,276 @@
+{
+  "site": "https://httpbin.org",
+  "exchanges": [
+    {
+      "request": "GET https://httpbin.org/",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://httpbin.org/AGENTS.md",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/openapi.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/openapi.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/llms.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/llms-full.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/openapi.yaml",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/api-docs",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/agents.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/mcp/server-card.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/mcp.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/swagger.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/api-catalog",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/ucp",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/acp.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/skills/index.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/webmcp.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/http-message-signatures-directory",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/oauth-authorization-server",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/openid-configuration",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/oauth-protected-resource",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/pricing",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/cart",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/.well-known/x402",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/robots.txt",
+      "status": 200,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://httpbin.org/honeyguide-probe-0",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/ accept=text/markdown",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://httpbin.org/contact",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/about",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/privacy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/ as=ChatGPT-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://httpbin.org/ as=Claude-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://httpbin.org/ as=Perplexity-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://httpbin.org/x2/x3",
+      "status": 200,
+      "headers": "h1",
+      "body": "b4"
+    },
+    {
+      "request": "GET https://httpbin.org/x1?show_env=x",
+      "status": 200,
+      "headers": "h4",
+      "body": "b5"
+    },
+    {
+      "request": "GET https://httpbin.org/sitemap.xml",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/contact-us",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/privacy-policy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/about-us",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://httpbin.org/api/honeyguide-missing-0 accept=application/json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "text/html; charset=utf-8",
+      "x-content-type-options": "nosniff"
+    },
+    "h2": {
+      "content-type": "text/html",
+      "x-content-type-options": "nosniff"
+    },
+    "h3": {
+      "content-type": "text/plain",
+      "x-content-type-options": "nosniff"
+    },
+    "h4": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE71VS2+DMAz+Kyz31hu7TJtJD3tct0N32KlKISWpKKAktOm/nwJtKeMxukmNhAOf+WzHthy8eXl/nn99vHrCbBKKTnoJS+OA8JRQFJxFFDfcMC8UTGluAvI5f5s8EIpGmoRTWy+ECkJt9m6D415ZWWbRnqLexk7jZCS3nowConcsjrmaFJKU4LnQPDQySw9fIlZZkVMUftOv8CnmqhHMj4Xg9AhHC7WHfIDVNkIRSta5rEVDdwq9zYC+U3aTdKhkbjytwoDAKmHapWuhDTMyhDp7k2WRRgmfrjVxlkpSk2y7dWaf84AYbg2s2ZZVKBmi0Kca6S2WT1v5c4UqEoqJpMg8ofgqIMKYXD8CuH0p02mmYrA+2HtS8r2KyeivxXFGwVn/4bnh1l5/YZhFh95EqN5rqI10Y91gDV8cVJmuUQkZ/hX7/Tdia/3318gviv1apk+nGz5Vf5Mepxi9rKFaHjt75l89265YTwuOzMGYs1zcLMPT5G6mRbZb8HQbWELhwJk5sbDWBrcj5kvvhbBU1TM49qvLD8pb9huqKypVdQcAAA==",
+    "b2": "H4sIAAAAAAACE7NRdPF3DokMcFXIKMnNsbOBkqmJKXY2JZklOal2FcjARh8iaKMPUZKUn1JpZ5NhaIekIsPQzqYAVRsdgY1+gZ2NPsRd+mDfAACeSks44wAAAA==",
+    "b3": "H4sIAAAAAAACEwstTi3STUxPzSuxUtDicsksTszJyS+3UtBPSc2rBADHvElFHQAAAA==",
+    "b4": "H4sIAAAAAAACE51TSxKCMAy9inKBXiBmo6514cZloUE6FspgmCm3dwbK8JEq0kXbSd9LXtIE9qfL8Xa/nncZ5wbB7yQVguiO2KoGIbVVjlAiGBmTQTdZoIuyZgTRPYIoF6EdbMdNSYeIyUQ/GZ80yqWeE1NNRr2IEQw9qFDjkMKbBu8Td5VU2kbYYxfEBOH/4idwMWj+on5NBklGyTO2bn0SM4ZzG4mbQoWqEPr8QPPonFZ2T09nciwrkghidJ06iGtmW8zK4o1ecDsGopsJ0U7LG2VcZV1DAwAA",
+    "b5": "H4sIAAAAAAACE12PQUsDMRSE/8ryTlqT3XRxt/Xdilh6UBBF6DWbvE2CNVmSLNKW/ncJFAVvMzDzDXMGS1JTTIBn2ChFUwaERbMAdrX8yaugnTeAMERWmZObWKVpPMhMrDqlrP+yz9KbWRoqDGCwC6ngbM7T4HwdogEG76T4lrKy/CXoklQhJmDwkSjyjSFfKrvg6Whmp4m/kdTOU0rNshbVzV2hJWwa47Kdh1qFr6asp+QGd3D5+GhJfVLkIZrG/mJugcGeb0P8llGTLgoQWilalPd9hz3pHgV2y45wXIkVjoMQuH5o1/+KrzHkcD2V4HL5AReqEr1CAQAA"
+  }
+}

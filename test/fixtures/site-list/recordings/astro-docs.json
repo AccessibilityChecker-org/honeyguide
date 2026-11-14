@@ -1,0 +1,214 @@
+{
+  "site": "https://docs.astro.build",
+  "exchanges": [
+    {
+      "request": "GET https://docs.astro.build/",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/openapi.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/llms-full.txt",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/openapi.yaml",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/openapi.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/llms.txt",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/AGENTS.md",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/mcp/server-card.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/mcp.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/agents.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/api-docs",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/swagger.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/api-catalog",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/acp.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/ucp",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/webmcp.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/skills/index.json",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/http-message-signatures-directory",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/oauth-authorization-server",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/x402",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/openid-configuration",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/pricing",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/.well-known/oauth-protected-resource",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/cart",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/honeyguide-probe-0",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/robots.txt",
+      "status": 200,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://docs.astro.build/ accept=text/markdown",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.astro.build/about",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/contact",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/privacy",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/ as=ChatGPT-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.astro.build/ as=Claude-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.astro.build/ as=Perplexity-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.astro.build/about-us",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/sitemap.xml",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/contact-us",
+      "status": 404,
+      "headers": "h2"
+    },
+    {
+      "request": "GET https://docs.astro.build/privacy-policy",
+      "status": 404,
+      "headers": "h2"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "text/html"
+    },
+    "h2": {},
+    "h3": {
+      "content-type": "text/plain"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE7NRdPF3DokMcFXIKMnNsbOBkqmJKXY2uakliQoZJSUFuqmFpZlltkpFqWlFqcUZSgrJ+XklqXkltkoGSnY2+hDVSfkplXY2+lAKbA4AFplQj10AAAA=",
+    "b2": "H4sIAAAAAAACEwstTi3STUxPzSuxUtDicszJyS+3UtAHAACbfZAWAAAA"
+  }
+}

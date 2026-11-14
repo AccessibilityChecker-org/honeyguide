@@ -29,17 +29,28 @@ export type SiteResult =
 
 export type SiteResults = Readonly<Record<string, SiteResult>>;
 
-export const resultOfReport = (report: ReadinessReport): SiteResult => ({
+const resultOfReport = (report: ReadinessReport): SiteResult => ({
   score: report.score,
   tier: report.tier,
   checks: Object.fromEntries(report.checks.map((check) => [check.id, check.status])),
 });
 
 /** The result of a scan that threw, or `null` for an error that is not a scan outcome. */
-export const resultOfError = (error: unknown): SiteResult | null => {
+const resultOfError = (error: unknown): SiteResult | null => {
   if (!isHoneyguideError(error)) return null;
   if (error instanceof TargetBlockedError) return { error: error.code, access: error.access };
   return { error: error.code };
+};
+
+/** Run one scan, and give its result. An error that is a fault of the tool goes to the caller. */
+export const resultOf = async (scan: () => Promise<ReadinessReport>): Promise<SiteResult> => {
+  try {
+    return resultOfReport(await scan());
+  } catch (error) {
+    const result = resultOfError(error);
+    if (result === null) throw error;
+    return result;
+  }
 };
 
 const outcome = (result: SiteResult): string => {

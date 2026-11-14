@@ -87,6 +87,8 @@
     "dead-code:baseline": "fallow dead-code --save-baseline fallow-baseline.json",
     "scan:corpus": "npm run tools:build && node build/tools/scan-corpus.js",
     "scan:sites": "npm run tools:build && node build/tools/scan-site-list.js",
+    "record:sites": "npm run tools:build && node build/tools/record-site-list.js",
+    "replay:sites": "npm run tools:build && node build/tools/replay-site-list.js",
     "record:browser-findings": "npm run build && node scripts/record-browser-findings.mjs",
     "prepare": "lefthook install",
     "prebuild": "node scripts/sync-version.mjs && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""

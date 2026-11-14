@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { TargetBlockedError, TargetUnreachableError } from '../../src/errors.js';
-import { differences, resultOfError, resultOfReport } from '../../tools/site-list.js';
+import { differences, resultOf } from '../../tools/site-list.js';
 import type { SiteResult } from '../../tools/site-list.js';
 import { MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
@@ -18,7 +18,7 @@ const SAVED: SiteResult = {
 describe('site list: the result of one scan', () => {
   it('keeps the score, the tier and the status of each check of a report', async () => {
     const report = await scanRoutes('https://site.example', { '/': { chunks: [MINIMAL_HOME] } });
-    const result = resultOfReport(report);
+    const result = await resultOf(() => Promise.resolve(report));
     assert.ok('score' in result);
     assert.equal(result.score, report.score);
     assert.equal(result.tier, report.tier);
@@ -26,19 +26,25 @@ describe('site list: the result of one scan', () => {
     assert.equal(result.checks['server-rendered-content'], 'partial');
   });
 
-  it('keeps the error code of a scan that gave no report, and how the site blocked it', () => {
+  it('keeps the error code of a scan that gave no report, and how the site blocked it', async () => {
     const blocked = new TargetBlockedError(
       { access: 'forbidden', status: 403, vendor: 'Akamai' },
       'could not scan',
     );
-    assert.deepEqual(resultOfError(blocked), { error: 'TARGET_BLOCKED', access: 'forbidden' });
-    assert.deepEqual(resultOfError(new TargetUnreachableError('no answer')), {
+    assert.deepEqual(await resultOf(() => Promise.reject(blocked)), {
+      error: 'TARGET_BLOCKED',
+      access: 'forbidden',
+    });
+    const unreachable = new TargetUnreachableError('no answer');
+    assert.deepEqual(await resultOf(() => Promise.reject(unreachable)), {
       error: 'TARGET_UNREACHABLE',
     });
   });
 
-  it('gives no result for an error that is a fault of the tool', () => {
-    assert.equal(resultOfError(new TypeError('not a function')), null);
+  it('gives no result for an error that is a fault of the tool', async () => {
+    await assert.rejects(() => resultOf(() => Promise.reject(new TypeError('not a function'))), {
+      name: 'TypeError',
+    });
   });
 });
 
