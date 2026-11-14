@@ -16,7 +16,12 @@ import {
   audiencesFor,
   checkImpact,
 } from '../../src/readiness/index.js';
-import type { CheckDefinition, CheckResult, Impact } from '../../src/readiness/types.js';
+import type {
+  AudienceKey,
+  CheckDefinition,
+  CheckResult,
+  Impact,
+} from '../../src/readiness/types.js';
 import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
 
@@ -137,7 +142,10 @@ describe('audience profiles', () => {
     for (const [audience, ids] of Object.entries(PROFILES)) {
       assert.ok(AUDIENCES[audience as keyof typeof AUDIENCES], `${audience} has no label`);
       for (const id of ids) {
-        assert.ok(audiencesFor(id).includes(audience as never), `${id} feeds ${audience} silently`);
+        assert.ok(
+          audiencesFor(id).includes(audience as AudienceKey),
+          `${id} feeds ${audience} silently`,
+        );
         assert.ok(
           CHECKS.some((check) => check.id === id),
           `PROFILES names unknown check ${id}`,

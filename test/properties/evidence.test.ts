@@ -14,7 +14,7 @@ import { PROBE_USER_AGENTS, checkReadiness } from '../../src/readiness/index.js'
 import type { CheckId, ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
 import { honeyguideError } from '../support/errors.js';
 import { APP_SHELL, GOOD_ROUTES, MINIMAL_HOME, RICH_HOME } from '../support/fixtures.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import { requireCheck, routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
 
@@ -32,11 +32,13 @@ async function scanWith(
 
 /** Every path answers 200 with the same body: the catch-all shape. */
 async function scanCatchAll(body: string): Promise<ReadinessReport> {
-  const everything = (async () =>
-    new Response(body, {
-      status: 200,
-      headers: { 'content-type': 'text/html' },
-    })) as unknown as typeof fetch;
+  const everything = fetchWith(
+    async () =>
+      new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      }),
+  );
   return checkReadiness('https://catchall.example', {
     fetch: everything,
     resolveDns: stubResolver({}),
@@ -70,7 +72,7 @@ const UNREACHABLE_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 async function scanWithUnreachablePaths(home: string): Promise<ReadinessReport> {
-  const failing = (async (url: string) => {
+  const failing = fetchWith(async (url: string) => {
     const path = new URL(url).pathname;
     if (path === '/') {
       return new Response(home, { status: 200, headers: { 'content-type': 'text/html' } });
@@ -80,7 +82,7 @@ async function scanWithUnreachablePaths(home: string): Promise<ReadinessReport> 
       throw Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' });
     }
     return new Response('not found', { status: 404 });
-  }) as unknown as typeof fetch;
+  });
   return checkReadiness('https://flaky.example', {
     fetch: failing,
     resolveDns: stubResolver({}),
@@ -243,13 +245,13 @@ describe('property: evidence strings are readable and honest', () => {
     // answers one request of forty-three must not scale four checks to a full extended bucket and
     // report a higher score than the full scan.
     let served = 0;
-    const diesEarly = (async () => {
+    const diesEarly = fetchWith(async () => {
       served += 1;
       if (served === 1) {
         return new Response(RICH_HOME, { status: 200, headers: { 'content-type': 'text/html' } });
       }
       throw Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' });
-    }) as unknown as typeof fetch;
+    });
 
     await assert.rejects(
       () =>
@@ -272,14 +274,14 @@ describe('property: evidence strings are readable and honest', () => {
 
     for (const maxRequests of [12, 18, 20, 25, 250]) {
       let probesSent = 0;
-      const counting = (async (url: string, init: RequestInit) => {
+      const counting = fetchWith(async (url: string, init: RequestInit) => {
         const headers = (init.headers ?? {}) as Record<string, string>;
         const agent = headers['user-agent'] ?? '';
         if (PROBE_USER_AGENTS.some(([name]) => agent.includes(name))) probesSent += 1;
         return new URL(url).pathname === '/'
           ? new Response(home, { status: 200, headers: { 'content-type': 'text/html' } })
           : new Response('not found', { status: 404 });
-      }) as unknown as typeof fetch;
+      });
 
       const outcome = await checkReadiness('https://probes.example', {
         fetch: counting,
@@ -343,13 +345,14 @@ describe('property: evidence strings are readable and honest', () => {
       '{"version":"1.0","error":"not found","keys":[]}',
       '{"url":"/","endpoint":"/","name":"error"}',
     ]) {
-      const errorJson = (async (url: string) =>
+      const errorJson = fetchWith(async (url: string) =>
         new URL(url).pathname === '/'
           ? new Response(home, { status: 200, headers: { 'content-type': 'text/html' } })
           : new Response(body, {
               status: 404,
               headers: { 'content-type': 'application/json' },
-            })) as unknown as typeof fetch;
+            }),
+      );
 
       const report = await checkReadiness('https://errors.example', {
         fetch: errorJson,

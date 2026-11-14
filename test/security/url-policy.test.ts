@@ -20,7 +20,7 @@ import {
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import { classifyAddressText, parseIpv6 } from '../../src/net/ip.js';
 import { GOOD_ROUTES } from '../support/fixtures.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import { routedFetch } from '../support/readiness.js';
 
 const publicResolver = stubResolver({ 'example.com': ['93.184.216.34'] });
@@ -194,9 +194,9 @@ describe('URL policy: schemes, credentials and hostnames', () => {
 describe('URL policy: a refusal keeps its own error code', () => {
   it('reports a refused target as URL_REFUSED, not as an unreachable site', async () => {
     const { checkReadiness } = await import('../../src/readiness/index.js');
-    const neverCalled = (async () => {
+    const neverCalled = fetchWith(async () => {
       throw new Error('the scanner should not have connected');
-    }) as unknown as typeof fetch;
+    });
 
     await assert.rejects(
       () => checkReadiness('http://169.254.169.254', { fetch: neverCalled }),

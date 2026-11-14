@@ -10,7 +10,41 @@ import type { ScanBudget } from './budget.js';
 import type { UrlPolicy } from './url-policy.js';
 import { UrlRefusedError } from '../errors.js';
 
-export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+/**
+ * The request of the client. Narrower than `RequestInit`, so the `fetch` of the platform and the
+ * `fetch` of undici both accept it.
+ */
+export interface FetchInit {
+  readonly method?: string;
+  readonly headers?: Record<string, string>;
+  readonly redirect?: 'manual' | 'follow' | 'error';
+  readonly signal?: AbortSignal;
+  readonly body?: string;
+}
+
+/** One read of a response body. */
+export interface BodyChunk {
+  readonly done: boolean;
+  readonly value?: Uint8Array | undefined;
+}
+
+/** The reader of a response body. */
+export interface BodyReader {
+  read(): Promise<BodyChunk>;
+  cancel(): Promise<void>;
+  releaseLock(): void;
+}
+
+/** The part of a response that the client reads. The platform and undici both give it. */
+export interface FetchResponse {
+  readonly status: number;
+  readonly url: string;
+  readonly headers: { forEach(callback: (value: string, name: string) => void): void };
+  readonly body: { getReader(): BodyReader; cancel(): Promise<void> } | null;
+  text(): Promise<string>;
+}
+
+export type FetchLike = (input: string, init: FetchInit) => Promise<FetchResponse>;
 
 class ResponseHeaders {
   private readonly entries: ReadonlyMap<string, string>;
@@ -26,7 +60,7 @@ class ResponseHeaders {
     this.entries = map;
   }
 
-  static fromResponse(response: Response): ResponseHeaders {
+  static fromResponse(response: FetchResponse): ResponseHeaders {
     const collected: [string, string][] = [];
     try {
       response.headers.forEach((value, name) => collected.push([name, value]));
@@ -609,7 +643,7 @@ function growAllowance(allowance: ByteAllowance, needed: number, granted: number
 
 /** Read a response body as a stream. The byte counter decides the end, not `Content-Length`. */
 async function readBodyCapped(
-  response: Response,
+  response: FetchResponse,
   allowance: ByteAllowance,
   headers: ResponseHeaders,
   signal?: AbortSignal,
@@ -640,7 +674,7 @@ async function readBodyCapped(
       // A body can stall after its headers arrive, and not every fetch passes the signal to the
       // stream.
       const { done, value } = await readChunk(reader, signal);
-      if (done) break;
+      if (done || value === undefined) break;
       bytes += value.byteLength;
       maxBytes = growAllowance(allowance, bytes, maxBytes);
       // Never more than the grant: the code below discards the bytes past the cap.
@@ -665,10 +699,7 @@ async function readBodyCapped(
   }
 }
 
-async function readChunk(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  signal: AbortSignal | undefined,
-): Promise<ReadableStreamReadResult<Uint8Array>> {
+async function readChunk(reader: BodyReader, signal: AbortSignal | undefined): Promise<BodyChunk> {
   if (signal === undefined) return reader.read();
   if (signal.aborted) throw abortReason(signal);
 
@@ -698,7 +729,7 @@ function abortReason(signal: AbortSignal): Error {
   return error;
 }
 
-async function cancelBody(response: Response): Promise<void> {
+async function cancelBody(response: FetchResponse): Promise<void> {
   try {
     await response.body?.cancel();
   } catch {

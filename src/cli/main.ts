@@ -4,7 +4,6 @@ import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
 import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
-import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
 import { capNestingDepth } from '../html/document.js';
 import {
@@ -498,7 +497,7 @@ async function transportFor(
   transport: FetchLike | undefined,
   policy: UrlPolicy,
   connectTimeoutMs: number,
-): Promise<PinnedFetch> {
+): Promise<{ readonly fetch: FetchLike; close(): Promise<void> }> {
   if (transport !== undefined) return { fetch: transport, close: () => Promise.resolve() };
   return createPinnedFetch({ policy, connectTimeoutMs });
 }

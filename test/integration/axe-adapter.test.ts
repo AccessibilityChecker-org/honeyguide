@@ -46,12 +46,11 @@ function summarise(findings: readonly EnrichedFinding[], doc: Document): unknown
  */
 function resolveTarget(target: readonly string[], doc: Document): string {
   const selector = target.join(' ');
-  let element: Element | null = null;
-  assert.doesNotThrow(() => {
-    element = doc.querySelector(selector);
-  }, `target is not a valid selector: ${selector}`);
+  const find = (): Element | null => doc.querySelector(selector);
+  assert.doesNotThrow(find, `target is not a valid selector: ${selector}`);
+  const element = find();
   assert.ok(element !== null, `target matched no element: ${selector}`);
-  return (element as unknown as Element).outerHTML.slice(0, 120);
+  return element.outerHTML.slice(0, 120);
 }
 
 interface GlobalOverrides {
@@ -101,11 +100,11 @@ describe('axe adapter', () => {
     const adapterDom = new JSDOM(fixture);
     const previous = installGlobals(adapterDom);
     try {
-      const standalone = scanDom(standaloneDom.window.document as unknown as Document);
+      const standalone = scanDom(standaloneDom.window.document);
       const viaAxe = await run(axe, adapterDom.window.document.documentElement);
 
-      const adapterDoc = adapterDom.window.document as unknown as Document;
-      const standaloneDoc = standaloneDom.window.document as unknown as Document;
+      const adapterDoc = adapterDom.window.document;
+      const standaloneDoc = standaloneDom.window.document;
       assert.deepEqual(
         summarise(viaAxe.violations, adapterDoc),
         summarise(standalone.violations, standaloneDoc),
@@ -230,7 +229,7 @@ describe('enrich() over axe\u2019s own node data', () => {
       ],
     };
 
-    const enriched = enrich(axeShaped as unknown as Parameters<typeof enrich>[0]);
+    const enriched = enrich(axeShaped);
     const node = enriched.violations[0]?.nodes[0] as unknown as Record<string, unknown>;
     assert.equal(node['failureSummary'], 'Fix any of the following: Element has no alt');
     assert.equal(node['impact'], 'critical');

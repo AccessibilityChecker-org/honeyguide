@@ -20,7 +20,7 @@ export function scanHtml(html: string, options: ScanFixtureOptions = {}): Enrich
   });
   try {
     return scanDom(
-      dom.window.document as unknown as Document,
+      dom.window.document,
       options.only === undefined ? {} : { rules: [options.only] },
     );
   } finally {

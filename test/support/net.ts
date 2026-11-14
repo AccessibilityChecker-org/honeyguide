@@ -4,7 +4,7 @@
  * a `Content-Length` that is not trusted.
  */
 
-import type { FetchLike } from '../../src/net/http-client.js';
+import type { FetchInit } from '../../src/net/http-client.js';
 
 export interface StubResponseSpec {
   readonly status?: number;
@@ -57,7 +57,7 @@ export interface RecordedRequest {
 }
 
 export interface StubFetch {
-  readonly fetch: FetchLike;
+  readonly fetch: (input: string, init: FetchInit) => Promise<Response>;
   readonly requests: RecordedRequest[];
 }
 
@@ -67,7 +67,7 @@ export interface StubFetch {
  */
 export function stubFetch(route: (url: string) => StubResponseSpec | undefined): StubFetch {
   const requests: RecordedRequest[] = [];
-  const fetch: FetchLike = async (input, init) => {
+  const fetch: StubFetch['fetch'] = async (input, init) => {
     const headers: Record<string, string> = {};
     const rawHeaders = init.headers;
     if (rawHeaders !== undefined && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)) {
@@ -120,4 +120,24 @@ export class FakeClock {
   advance(ms: number): void {
     this.current += ms;
   }
+}
+
+/** The request handler of `fetchWith`: the URL as text, and the request of the client. */
+export type StubHandler = (url: string, init: FetchInit) => Response | Promise<Response>;
+
+function plainHeaders(headers: RequestInit['headers']): Record<string, string> {
+  if (headers === undefined) return {};
+  return Object.fromEntries(headers instanceof Headers ? headers : Object.entries(headers));
+}
+
+/** A `fetch` for the `fetch` option of a scan, from a handler with the types of the client. */
+export function fetchWith(handler: StubHandler): typeof fetch {
+  return async (input, init = {}) =>
+    handler(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, {
+      headers: plainHeaders(init.headers),
+      ...(init.method === undefined ? {} : { method: init.method }),
+      ...(init.redirect === undefined ? {} : { redirect: init.redirect }),
+      ...(init.signal == null ? {} : { signal: init.signal }),
+      ...(typeof init.body === 'string' ? { body: init.body } : {}),
+    });
 }

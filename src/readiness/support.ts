@@ -291,6 +291,19 @@ const RESOLVABLE_VERSION = '3.1.2';
 
 /** Selects the YAML parser of the library by its extension. No code reads the URL. */
 const YAML_DOCUMENT_URL = 'https://document.invalid/openapi.yaml';
+const JSON_DOCUMENT_URL = 'https://document.invalid/openapi.json';
+
+/**
+ * Options that give the library the document as JSON text. The types of the library accept an
+ * object only when it is a valid document, and this document is not validated yet.
+ */
+function offlineParseOf(document: Readonly<Record<string, unknown>>): SwaggerParser.Options {
+  const text = JSON.stringify(document);
+  return {
+    ...OFFLINE_PARSE,
+    resolve: { ...OFFLINE_PARSE.resolve, body: { order: 1, canRead: true, read: () => text } },
+  };
+}
 
 /**
  * Parse a YAML document with the parser of swagger-parser, which takes a URL. A document with more
@@ -346,10 +359,7 @@ async function validateDocument(
   const source = needsWebhooks(spec) ? { ...spec, webhooks: {} } : spec;
   // The result of the library is still untrusted data, so the checks validate it as a record.
   try {
-    const result: unknown = await SwaggerParser.validate(
-      structuredClone(source) as never,
-      OFFLINE_PARSE,
-    );
+    const result: unknown = await SwaggerParser.validate(JSON_DOCUMENT_URL, offlineParseOf(source));
     return { result, validationProblem: null, unvalidatedVersion: null };
   } catch (error) {
     // A `$ref` resolves the same way in each 3.x version, also in a later version that the library
@@ -358,7 +368,7 @@ async function validateDocument(
     const resolvable = later ? { ...source, openapi: RESOLVABLE_VERSION } : source;
     let result: unknown;
     try {
-      result = await SwaggerParser.dereference(structuredClone(resolvable) as never, OFFLINE_PARSE);
+      result = await SwaggerParser.dereference(JSON_DOCUMENT_URL, offlineParseOf(resolvable));
     } catch {
       // A reference that points nowhere stops the dereference, but the document is still a
       // published spec.

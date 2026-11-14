@@ -8,9 +8,9 @@ import type {
   Agent as UndiciAgent,
   buildConnector as UndiciBuildConnector,
   fetch as UndiciFetchFn,
+  Response as UndiciResponse,
 } from 'undici';
 
-type UndiciInit = NonNullable<Parameters<typeof UndiciFetchFn>[1]>;
 type Connector = ReturnType<typeof UndiciBuildConnector>;
 type ConnectOptions = Parameters<Connector>[0];
 type ConnectCallback = Parameters<Connector>[1];
@@ -33,7 +33,7 @@ async function loadUndici(): Promise<UndiciModule> {
 }
 
 import { UnsupportedEnvironmentError } from '../errors.js';
-import type { FetchLike } from './http-client.js';
+import type { FetchInit } from './http-client.js';
 import { isIpLiteral, stripBrackets } from './ip.js';
 import type { UrlPolicy } from './url-policy.js';
 
@@ -46,7 +46,7 @@ export interface PinnedFetchOptions {
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 
 export interface PinnedFetch {
-  readonly fetch: FetchLike;
+  readonly fetch: (input: string, init: FetchInit) => Promise<UndiciResponse>;
   /** Close the pooled connections. Call it when the scan is complete. */
   close(): Promise<void>;
 }
@@ -112,7 +112,7 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
     },
   });
 
-  const fetch: FetchLike = async (input, init) => {
+  const fetch: PinnedFetch['fetch'] = async (input, init) => {
     const destination = await options.policy.assertAllowed(input);
     const hostname = stripBrackets(destination.url.hostname);
     // Each approved address in turn: an IPv4-only network cannot reach a host by its AAAA record.
@@ -127,11 +127,10 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
     const release = pins.claim(hostname, addresses);
     try {
       // The `RequestInit` of undici and that of the DOM differ only in optional properties.
-      const request = { ...init, dispatcher: agent } as unknown as UndiciInit;
-      const response = await undiciFetch(input, request);
+      const response = await undiciFetch(input, { ...init, dispatcher: agent });
       // The pin is released now: a later request to the hostname gets a new approval before it
       // connects.
-      return response as unknown as Response;
+      return response;
     } finally {
       release();
     }

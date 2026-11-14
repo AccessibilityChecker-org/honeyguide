@@ -9,6 +9,7 @@ import { describe, it } from 'vitest';
 
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
+import type { FetchLike } from '../../src/net/http-client.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { FakeClock, stubFetch, stubResolver } from '../support/net.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
@@ -221,13 +222,13 @@ describe('HTTP client: response size limits', () => {
     // path has only `text()` (node-fetch@2, a replay cache), and must grow the claim too: a page
     // over 64 KiB must not come back as a budget failure.
     const body = 'x'.repeat(300 * 1024);
-    const textOnly = (async () => ({
+    const textOnly: FetchLike = async () => ({
       status: 200,
       url: 'https://example.com/',
       headers: new Headers({ 'content-type': 'text/html' }),
       body: null,
       text: async () => body,
-    })) as unknown as typeof fetch;
+    });
 
     const budget = new ScanBudget({
       deadlineMs: 60_000,
@@ -299,7 +300,7 @@ describe('HTTP client: a body read error', () => {
   });
 
   it('reports a failed read on a fetch stand-in without a stream as a network failure', async () => {
-    const textOnly = (async () => ({
+    const textOnly: FetchLike = async () => ({
       status: 200,
       url: 'https://example.com/',
       headers: new Headers({ 'content-type': 'text/html' }),
@@ -307,7 +308,7 @@ describe('HTTP client: a body read error', () => {
       text: async () => {
         throw reset();
       },
-    })) as unknown as typeof fetch;
+    });
     const client = new HttpClient({
       fetchImpl: textOnly,
       policy: new UrlPolicy({ resolve: stubResolver({}) }),

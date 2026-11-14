@@ -13,9 +13,8 @@ import { describe, it } from 'vitest';
 
 import { HtmlDocument } from '../../src/html/document.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
-import type { HttpResponse } from '../../src/net/http-client.js';
-import type { ScanContext } from '../../src/readiness/types.js';
 import { AWKWARD_CHARACTERS } from '../support/differential.js';
+import { partialResponse, partialContext } from '../support/readiness.js';
 
 /** A structural fingerprint: everything except the characters themselves. */
 function fingerprint(html: string): string {
@@ -116,13 +115,13 @@ describe('property: URL extraction does not shift either', () => {
   const headers = { text: (): string => 'text/plain' };
 
   function endpointsIn(body: string): string[] {
-    const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
-    const context = {
+    const llms = partialResponse({ ok: true, status: 200, body, headers });
+    const context = partialContext({
       origin: 'https://example.com',
       finalOrigin: 'https://example.com',
       document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
       resources: { llms, mcpJson: llms, mcpCard: llms },
-    } as unknown as ScanContext;
+    });
     return discoverMcpEndpoints(context)
       .filter((candidate) => candidate.provenance === 'target-supplied')
       .map((candidate) => candidate.url);

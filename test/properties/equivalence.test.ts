@@ -27,28 +27,28 @@ import {
 import { hasApiSurface } from '../../src/readiness/support.js';
 import { AWKWARD_CHARACTERS, assertSameBehaviour } from '../support/differential.js';
 import { DOM_CORPUS } from '../support/dom-corpus.js';
-import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
+import { partialResponse, partialContext } from '../support/readiness.js';
 
 /** The pattern that `linkTargetMentionsApi` must agree with. */
 const LINK_TARGET_REGEX = /\]\([^)\n]{0,2048}\bapi\b/i;
 
 function contextFor(body: string): ScanContext {
-  const response = {
+  const response = partialResponse({
     ok: true,
     status: 200,
     body,
     headers: { text: (): string => 'text/plain' },
     failure: null,
-  } as unknown as HttpResponse;
-  const absent = {
+  });
+  const absent = partialResponse({
     ok: false,
     status: 404,
     body: '',
     headers: { text: (): string => '' },
     failure: null,
-  } as unknown as HttpResponse;
-  return {
+  });
+  return partialContext({
     origin: 'https://sweep.example',
     openapi: null,
     text: '',
@@ -69,7 +69,7 @@ function contextFor(body: string): ScanContext {
       mcpCard: absent,
     },
     linkedApiDescriptions: [],
-  } as unknown as ScanContext;
+  });
 }
 
 describe('equivalence: the bounded link-target scan', () => {

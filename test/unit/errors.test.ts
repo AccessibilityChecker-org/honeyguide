@@ -13,6 +13,7 @@ import * as honeyguide from '../../src/index.js';
 import { BudgetExceededError, HoneyguideError, TargetUnreachableError } from '../../src/index.js';
 import { GOOD_ROUTES } from '../support/fixtures.js';
 import { requireCheck, scanRoutes, scanWithFetch } from '../support/readiness.js';
+import { fetchWith } from '../support/net.js';
 
 async function rejection(scan: Promise<unknown>): Promise<unknown> {
   return scan.then(
@@ -74,9 +75,9 @@ describe('errors: a scan throws the class that names the failure', () => {
   });
 
   it('throws TargetUnreachableError when no connection to the homepage succeeds', async () => {
-    const refuse = (async () => {
+    const refuse = fetchWith(async () => {
       throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
-    }) as unknown as typeof fetch;
+    });
     const error = await rejection(scanWithFetch('https://down.example', refuse));
     assert.ok(error instanceof TargetUnreachableError, String(error));
     assert.equal(error.code, 'TARGET_UNREACHABLE');

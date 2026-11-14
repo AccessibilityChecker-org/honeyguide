@@ -10,6 +10,7 @@ import { describe, it } from 'vitest';
 import type { ReadinessCheck } from '../../src/readiness/types.js';
 import type { ReadinessOptions } from '../../src/readiness/index.js';
 import { requireCheck, routedFetch, scanWithFetch, type Routes } from '../support/readiness.js';
+import { fetchWith } from '../support/net.js';
 
 const SITE = 'https://s.example';
 
@@ -244,12 +245,12 @@ describe('sitemap: what the listed URLs say', () => {
       '/one': PAGE('One'),
       '/two': PAGE('Two'),
     });
-    const redirecting = (async (input: string, init: RequestInit) => {
+    const redirecting = fetchWith(async (input: string, init: RequestInit) => {
       if (new URL(input).href === `${SITE}/`) {
         return new Response(null, { status: 301, headers: { location: `${www}/` } });
       }
       return routed.fetch(input, init);
-    }) as unknown as typeof fetch;
+    });
     const report = await scanWithFetch(SITE, redirecting, { uaProbes: false });
     const requested = routed.requests.map((request) => request.url);
     assert.ok(requested.includes(`${www}/one`), requested.join('\n'));
@@ -535,7 +536,7 @@ describe('sitemap: what robots.txt declares', () => {
       release = resolve;
     });
     const started = new Set<string>();
-    const gated = (async (input: string, init: RequestInit) => {
+    const gated = fetchWith(async (input: string, init: RequestInit) => {
       if (!declared.includes(input)) return routed.fetch(input, init);
       started.add(input);
       if (started.size === declared.length) release();
@@ -546,7 +547,7 @@ describe('sitemap: what robots.txt declares', () => {
       });
       await Promise.race([allRequested, abort]);
       return routed.fetch(input, init);
-    }) as unknown as typeof fetch;
+    });
     const report = await scanWithFetch(SITE, gated, { uaProbes: false, timeoutMs: 1_000 });
     const check = requireCheck(report, 'sitemap');
     assert.equal(check.status, 'pass', check.evidence);

@@ -19,12 +19,11 @@ import { isChallengePage } from '../../src/readiness/bot-protection.js';
 import { hasApiSurface, parseRobots } from '../../src/readiness/support.js';
 import { HtmlDocument } from '../../src/html/document.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
-import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ReadinessCheck, ScanContext } from '../../src/readiness/types.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { assertLinearCost } from '../support/cost.js';
 import { honeyguideError } from '../support/errors.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import type { Route, Routes } from '../support/readiness.js';
 import {
@@ -33,6 +32,8 @@ import {
   routedFetch,
   scanRoutes,
   scanWithFetch,
+  partialResponse,
+  partialContext,
 } from '../support/readiness.js';
 
 const PROBE_NAMES = new RegExp(PROBE_USER_AGENTS.map(([name]) => name).join('|'), 'i');
@@ -175,11 +176,14 @@ describe('readiness: sites that fail the fundamentals', () => {
       .join('\n');
 
     const softShell = '<html><body><h1>Welcome</h1><p>hello world</p></body></html>';
-    const report = await scanWithFetch('https://hostile.example', (async (url: string) => {
-      const path = new URL(url).pathname;
-      const body = path === '/robots.txt' ? blockEverything : softShell;
-      return new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
-    }) as unknown as typeof fetch);
+    const report = await scanWithFetch(
+      'https://hostile.example',
+      fetchWith(async (url: string) => {
+        const path = new URL(url).pathname;
+        const body = path === '/robots.txt' ? blockEverything : softShell;
+        return new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
+      }),
+    );
 
     const checks = checksById(report);
     assert.equal(checks['agent-friendly-404']?.status, 'fail');
@@ -195,14 +199,14 @@ describe('readiness: sites that fail the fundamentals', () => {
       '/robots.txt': { chunks: ['User-agent: *\nAllow: /\n'] },
     });
     const wafFetch = (blocks: RegExp) =>
-      (async (url: string, init: RequestInit) => {
+      fetchWith(async (url: string, init: RequestInit) => {
         const headers = (init.headers ?? {}) as Record<string, string>;
         const userAgent = headers['user-agent'] ?? '';
         if (blocks.test(userAgent)) {
           return new Response('Forbidden', { status: 403 });
         }
         return routed(url, init);
-      }) as unknown as typeof fetch;
+      });
 
     const report = await scanWithFetch('https://waf.example', wafFetch(PROBE_NAMES));
     const checks = checksById(report);
@@ -258,9 +262,9 @@ describe('readiness: sites that fail the fundamentals', () => {
   });
 
   it('refuses to report on a homepage it never reached', async () => {
-    const deadFetch = (async () => {
+    const deadFetch = fetchWith(async () => {
       throw new Error('getaddrinfo ENOTFOUND nope.example');
-    }) as unknown as typeof fetch;
+    });
     await assert.rejects(
       () => scanWithFetch('https://nope.example', deadFetch),
       honeyguideError('TARGET_UNREACHABLE', { origin: 'https://nope.example', kind: 'network' }),
@@ -695,11 +699,13 @@ describe('readiness: a catch-all page is not the page asked for', () => {
       <meta name="description" content="A shop."></head><body><main><h1>Shop</h1>
       <p>${'Real product copy on the homepage. '.repeat(30)}</p>
       <a href="/cart">Cart</a><button>Add to cart</button></main></body></html>`;
-    const catchAll = (async () =>
-      new Response(home, {
-        status: 200,
-        headers: { 'content-type': 'text/html' },
-      })) as unknown as typeof fetch;
+    const catchAll = fetchWith(
+      async () =>
+        new Response(home, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    );
 
     const report = await checkReadiness('https://catchall.example', {
       fetch: catchAll,
@@ -876,13 +882,13 @@ describe('readiness: regexes over site-controlled documents', () => {
     // deadline can interrupt a blocked event loop.
     const contextOf = (blankLines: number): ScanContext => {
       const headers = { text: (): string => 'text/plain' };
-      const llms = {
+      const llms = partialResponse({
         ok: true,
         status: 200,
         body: '\n'.repeat(blankLines),
         headers,
-      } as unknown as HttpResponse;
-      return {
+      });
+      return partialContext({
         origin: 'https://x.example',
         finalOrigin: 'https://x.example',
         openapi: null,
@@ -902,7 +908,7 @@ describe('readiness: regexes over site-controlled documents', () => {
           oauthAuthorizationServer: llms,
         },
         linkedApiDescriptions: [llms],
-      } as unknown as ScanContext;
+      });
     };
 
     assert.equal(hasApiSurface(contextOf(131_072)), false);
@@ -915,18 +921,18 @@ describe('readiness: regexes over site-controlled documents', () => {
   it('stays linear on an llms.txt made of repeated URL prefixes', async () => {
     const contextOf = (prefixes: number): ScanContext => {
       const headers = { text: (): string => 'text/plain' };
-      const llms = {
+      const llms = partialResponse({
         ok: true,
         status: 200,
         body: 'http://'.repeat(prefixes),
         headers,
-      } as unknown as HttpResponse;
-      return {
+      });
+      return partialContext({
         origin: 'https://x.example',
         finalOrigin: 'https://x.example',
         document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
         resources: { llms, mcpJson: llms, mcpCard: llms },
-      } as unknown as ScanContext;
+      });
     };
 
     await assertLinearCost('"http://" prefixes', 32_000, contextOf, discoverMcpEndpoints);
@@ -944,13 +950,13 @@ describe('readiness: regexes over site-controlled documents', () => {
     ];
 
     for (const body of bodies) {
-      const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
-      const context = {
+      const llms = partialResponse({ ok: true, status: 200, body, headers });
+      const context = partialContext({
         origin: 'https://example.com',
         finalOrigin: 'https://example.com',
         document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
         resources: { llms, mcpJson: llms, mcpCard: llms },
-      } as unknown as ScanContext;
+      });
       const urls = discoverMcpEndpoints(context)
         .filter((candidate) => candidate.provenance === 'target-supplied')
         .map((candidate) => candidate.url);
@@ -966,13 +972,13 @@ describe('readiness: regexes over site-controlled documents', () => {
       'See also <https://acme.example/api/mcp> and https://acme.example/docs (not MCP).',
     ].join('\n');
     const headers = { text: (): string => 'text/plain' };
-    const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
-    const context = {
+    const llms = partialResponse({ ok: true, status: 200, body, headers });
+    const context = partialContext({
       origin: 'https://acme.example',
       finalOrigin: 'https://acme.example',
       document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
       resources: { llms, mcpJson: llms, mcpCard: llms },
-    } as unknown as ScanContext;
+    });
 
     const urls = discoverMcpEndpoints(context).map((candidate) => candidate.url);
     assert.ok(urls.includes('https://mcp.acme.example/v1'), JSON.stringify(urls));
@@ -1040,10 +1046,10 @@ describe('readiness: interior page sampling', () => {
 describe('readiness: politeness and opt-ins', () => {
   it('sends no POST unless probing is asked for', async () => {
     let posted = false;
-    const watchFetch = (async (_url: string, init: RequestInit) => {
+    const watchFetch = fetchWith(async (_url: string, init: RequestInit) => {
       if (init.method === 'POST') posted = true;
       return new Response('', { status: 404 });
-    }) as unknown as typeof fetch;
+    });
 
     await scanWithFetch('https://x.example', watchFetch);
     assert.equal(posted, false, 'no POST by default');
@@ -1054,12 +1060,12 @@ describe('readiness: politeness and opt-ins', () => {
 
   it('skips the AI-user-agent fetches entirely under uaProbes: false', async () => {
     const seen: string[] = [];
-    const watchFetch = (async (_url: string, init: RequestInit) => {
+    const watchFetch = fetchWith(async (_url: string, init: RequestInit) => {
       const headers = (init.headers ?? {}) as Record<string, string>;
       const userAgent = headers['user-agent'] ?? '';
       if (PROBE_NAMES.test(userAgent)) seen.push(userAgent);
       return new Response('not found', { status: 404 });
-    }) as unknown as typeof fetch;
+    });
 
     const report = await scanWithFetch('https://x.example', watchFetch, { uaProbes: false });
     assert.deepEqual(seen, []);
@@ -1070,18 +1076,20 @@ describe('readiness: politeness and opt-ins', () => {
 });
 
 describe('readiness: option validation', () => {
-  const validFetch = (async () => new Response('ok')) as unknown as typeof fetch;
+  const validFetch = fetchWith(async () => new Response('ok'));
 
   it('rejects an unknown option rather than ignoring it', async () => {
     await assert.rejects(
-      () => checkReadiness('example.com', { fetch: validFetch, probes: true } as never),
+      // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+      () => checkReadiness('example.com', { fetch: validFetch, probes: true }),
       honeyguideError('INVALID_ARGUMENT', { unknownKeys: ['probes'] }),
     );
   });
 
   it('rejects an option of the wrong type', async () => {
     await assert.rejects(
-      () => checkReadiness('example.com', { fetch: validFetch, probe: 'yes' } as never),
+      // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+      () => checkReadiness('example.com', { fetch: validFetch, probe: 'yes' }),
       honeyguideError('INVALID_ARGUMENT', {
         path: 'checkReadiness(options).probe',
         expected: 'a boolean',
@@ -1102,7 +1110,8 @@ describe('readiness: option validation', () => {
 
   it('rejects a site that is not a string', async () => {
     await assert.rejects(
-      () => checkReadiness(42 as never, { fetch: validFetch }),
+      // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+      () => checkReadiness(42, { fetch: validFetch }),
       honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: 'a string' }),
     );
   });
@@ -1216,7 +1225,7 @@ describe('readiness: registry integrity', () => {
 
 describe('readiness: DNS is a required control', () => {
   it('refuses to scan when address checks cannot run', async () => {
-    const validFetch = (async () => new Response('ok')) as unknown as typeof fetch;
+    const validFetch = fetchWith(async () => new Response('ok'));
     await assert.rejects(
       () =>
         checkReadiness('example.com', {
@@ -1330,12 +1339,12 @@ describe('readiness: robots.txt bot groups', () => {
   it('sends the user-agent probe as assistant agents, not as training crawlers', async () => {
     const seen: string[] = [];
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
-    const watchFetch = (async (url: string, init: RequestInit) => {
+    const watchFetch = fetchWith(async (url: string, init: RequestInit) => {
       const headers = (init.headers ?? {}) as Record<string, string>;
       const userAgent = headers['user-agent'] ?? '';
       if (userAgent.includes('compatible;')) seen.push(userAgent);
       return routed(url, init);
-    }) as unknown as typeof fetch;
+    });
 
     const report = await scanWithFetch('https://probe.example', watchFetch, { uaProbes: true });
     for (const agent of ['ChatGPT-User', 'Claude-User', 'Perplexity-User']) {
@@ -1446,13 +1455,13 @@ describe('readiness: HTTP 429 across the split API and the probes', () => {
   /** A fetch that answers HTTP 429 to the AI user agents and serves the routes to all else. */
   function throttleAiAgents(routes: Routes): typeof fetch {
     const { fetch: routed } = routedFetch(routes);
-    return (async (url: string, init: RequestInit) => {
+    return fetchWith(async (url: string, init: RequestInit) => {
       const headers = (init.headers ?? {}) as Record<string, string>;
       if (PROBE_NAMES.test(headers['user-agent'] ?? '')) {
         return new Response('Too many', { status: 429, headers: { 'retry-after': '0' } });
       }
       return routed(url, init);
-    }) as unknown as typeof fetch;
+    });
   }
 
   const isRateLimitWarning = (warning: string): boolean => warning.includes('rate limited');
@@ -1877,11 +1886,13 @@ describe('readiness: one parse per page body', () => {
       '/blog/post': page('post'),
     };
     const softNotFound = page('not found');
-    const site = (async (input: string) =>
-      new Response(bodies[new URL(input).pathname] ?? softNotFound, {
-        status: 200,
-        headers: { 'content-type': 'text/html' },
-      })) as unknown as typeof fetch;
+    const site = fetchWith(
+      async (input: string) =>
+        new Response(bodies[new URL(input).pathname] ?? softNotFound, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    );
 
     const parse = vi.spyOn(HtmlDocument, 'parse');
     let parsed: string[];

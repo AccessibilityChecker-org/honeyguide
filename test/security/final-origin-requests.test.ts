@@ -14,6 +14,7 @@ import { TargetBlockedError, UrlRefusedError } from '../../src/errors.js';
 import { checkReadiness } from '../../src/readiness/index.js';
 import { originRoutedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
+import { fetchWith } from '../support/net.js';
 
 const APEX = 'https://s.example';
 const WWW = 'https://www.s.example';
@@ -51,10 +52,10 @@ describe('final origin: the DNS check covers the host where the homepage landed'
   it('resolves each host before the first request to it', async () => {
     const events: string[] = [];
     const routed = originRoutedFetch(TO_WWW);
-    const recording = (async (input: string, init: RequestInit) => {
+    const recording = fetchWith(async (input: string, init: RequestInit) => {
       events.push(`request ${new URL(input).hostname}`);
       return routed.fetch(input, init);
-    }) as unknown as typeof fetch;
+    });
     await checkReadiness(APEX, {
       fetch: recording,
       probe: true,
@@ -180,10 +181,10 @@ describe('final origin: the active probes after a redirect to another site', () 
   ): Promise<{ hosts: string[]; warnings: readonly string[] }> => {
     const posted = new Set<string>();
     const routed = originRoutedFetch(sites);
-    const recording = (async (input: string, init: RequestInit) => {
+    const recording = fetchWith(async (input: string, init: RequestInit) => {
       if (init.method === 'POST') posted.add(new URL(input).host);
       return routed.fetch(input, init);
-    }) as unknown as typeof fetch;
+    });
     const report = await checkReadiness(APEX, {
       fetch: recording,
       probe: true,

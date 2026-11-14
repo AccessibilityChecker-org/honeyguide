@@ -351,6 +351,6 @@ describe('style sheets: the count when the scan reads no sheet', () => {
         `<noscript>${link('/n.css')}</noscript></head>`,
       { url: 'https://shop.example/' },
     );
-    assert.equal(countStyleSheets(dom.window.document as unknown as Document), 4);
+    assert.equal(countStyleSheets(dom.window.document), 4);
   });
 });

@@ -10,7 +10,7 @@ import { describe, it } from 'vitest';
 import { TargetBlockedError, TargetUnreachableError } from '../../src/index.js';
 import { checkReadiness, scanOrigin, scanPage } from '../../src/readiness/index.js';
 import type { ReadinessOptions, ReadinessReport } from '../../src/readiness/index.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { routedFetch, scanRoutes } from '../support/readiness.js';
@@ -346,12 +346,14 @@ describe('blocked: one page of a site that answers', () => {
 
 describe('blocked: a homepage that never answers', () => {
   it('says that the site does not answer automated requests, not "check the domain"', async () => {
-    const silent = (async (_url: string, init: RequestInit) =>
-      new Promise<Response>((_resolve, reject) => {
-        init.signal?.addEventListener('abort', () => {
-          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        });
-      })) as unknown as typeof fetch;
+    const silent = fetchWith(
+      async (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+          });
+        }),
+    );
     const error = await checkReadiness(SITE, {
       fetch: silent,
       resolveDns: stubResolver({}),

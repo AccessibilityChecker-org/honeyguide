@@ -170,8 +170,10 @@ describe('parser: markup that breaks regular expressions', () => {
   });
 
   it('accepts a non-string without throwing', () => {
-    assert.equal(HtmlDocument.parse(undefined as unknown as string).text, '');
-    assert.equal(HtmlDocument.parse(null as unknown as string).text, '');
+    // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+    assert.equal(HtmlDocument.parse(undefined).text, '');
+    // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+    assert.equal(HtmlDocument.parse(null).text, '');
   });
 });
 

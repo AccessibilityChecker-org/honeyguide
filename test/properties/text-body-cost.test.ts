@@ -17,9 +17,10 @@ import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import { hasApiSurface, looksLikeText, parseRobots } from '../../src/readiness/support.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import { assertLinearCost } from '../support/cost.js';
 import { RICH_HOME } from '../support/fixtures.js';
+import { partialResponse, partialContext } from '../support/readiness.js';
 
 /** Matches the stress size of the regex property test; the real cap is a megabyte. */
 const STRESS_CHARS = 50_000;
@@ -65,13 +66,13 @@ function repeatsOf(filler: string): number {
 }
 
 function textResponse(body: string): HttpResponse {
-  return {
+  return partialResponse({
     ok: true,
     status: 200,
     body,
     headers: { text: (): string => 'text/plain' },
     failure: null,
-  } as unknown as HttpResponse;
+  });
 }
 
 function contextFor(body: string): ScanContext {
@@ -93,7 +94,7 @@ function contextFor(body: string): ScanContext {
       'mcpCard',
     ].map((key) => [key, response]),
   );
-  return {
+  return partialContext({
     origin: 'https://sweep.example',
     finalOrigin: 'https://sweep.example',
     openapi: null,
@@ -101,7 +102,7 @@ function contextFor(body: string): ScanContext {
     document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
     resources,
     linkedApiDescriptions: [response],
-  } as unknown as ScanContext;
+  });
 }
 
 /** Every exported reader of a site-controlled text body. */
@@ -142,7 +143,7 @@ describe('property: a whole scan stays cheap when every text resource is hostile
     it(`every well-known document is ${JSON.stringify(filler)} repeated`, async () => {
       const scanOf = (repeats: number): (() => Promise<unknown>) => {
         const hostile = filler.repeat(repeats);
-        const fetchImpl = (async (url: string) => {
+        const fetchImpl = fetchWith(async (url: string) => {
           const path = new URL(url).pathname;
           if (path === '/') {
             return new Response(RICH_HOME, {
@@ -151,7 +152,7 @@ describe('property: a whole scan stays cheap when every text resource is hostile
             });
           }
           return new Response(hostile, { status: 200, headers: { 'content-type': 'text/plain' } });
-        }) as unknown as typeof fetch;
+        });
         return async () =>
           checkReadiness('https://hostile.example', {
             fetch: fetchImpl,

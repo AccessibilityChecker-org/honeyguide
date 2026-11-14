@@ -12,20 +12,21 @@ import { pathToFileURL } from 'node:url';
 import { describe, it } from 'vitest';
 
 import { parseOpenApi } from '../../src/readiness/support.js';
-import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import type { StubResponseSpec } from '../support/net.js';
-import { checksById, scanRoutes } from '../support/readiness.js';
+import { checksById, scanRoutes, partialResponse } from '../support/readiness.js';
 
 const summarize = (spec: unknown): ReturnType<typeof parseOpenApi> =>
-  parseOpenApi({
-    ok: true,
-    status: 200,
-    body: JSON.stringify(spec),
-    headers: { text: (): string => 'application/json', has: (): boolean => false },
-    failure: null,
-  } as unknown as HttpResponse);
+  parseOpenApi(
+    partialResponse({
+      ok: true,
+      status: 200,
+      body: JSON.stringify(spec),
+      headers: { text: (): string => 'application/json', has: (): boolean => false },
+      failure: null,
+    }),
+  );
 
 const TYPED_ERROR = {
   description: 'The request failed',
@@ -394,7 +395,7 @@ components:
 `;
 
 const summarizeText = (body: string): ReturnType<typeof parseOpenApi> =>
-  parseOpenApi({ ok: true, status: 200, body, truncated: false } as unknown as HttpResponse);
+  parseOpenApi(partialResponse({ ok: true, status: 200, body, truncated: false }));
 
 describe('a YAML document', () => {
   it('gets the summary that the same document gets as JSON', async () => {

@@ -10,6 +10,7 @@ import { describe, it } from 'vitest';
 import type { ReadinessReport } from '../../src/readiness/types.js';
 import { originRoutedFetch, requireCheck, scanWithFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
+import { fetchWith } from '../support/net.js';
 
 const APEX = 'https://s.example';
 const WWW = 'https://www.s.example';
@@ -100,10 +101,10 @@ describe('root files: a homepage that redirects from the apex to www', () => {
   it('grades the soft-404 probe on www and names that host', async () => {
     const routed = originRoutedFetch({ [APEX]: APEX_ROUTES, [WWW]: WWW_ROUTES });
     // The apex answers an unknown path with 200, www with 403.
-    const probing = (async (input: string, init: RequestInit) => {
+    const probing = fetchWith(async (input: string, init: RequestInit) => {
       if (!input.includes('/honeyguide-probe-')) return routed.fetch(input, init);
       return new Response('unknown', { status: input.startsWith(WWW) ? 403 : 200 });
-    }) as unknown as typeof fetch;
+    });
     const report = await scanWithFetch(APEX, probing, { uaProbes: false });
     const check = requireCheck(report, 'agent-friendly-404');
     assert.equal(check.status, 'partial', check.evidence);

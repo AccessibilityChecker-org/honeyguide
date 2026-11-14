@@ -17,25 +17,25 @@ import {
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
 import { RICH_HOME, GOOD_ROUTES, OPENAPI_GOOD } from '../support/fixtures.js';
-import { scanRoutes } from '../support/readiness.js';
+import { scanRoutes, partialResponse, partialContext } from '../support/readiness.js';
 
 function jsonResponse(body: unknown, status = 200): HttpResponse {
-  return {
+  return partialResponse({
     ok: status >= 200 && status < 300,
     status,
     body: JSON.stringify(body),
     headers: { text: (): string => 'application/json', has: (): boolean => false },
     failure: null,
-  } as unknown as HttpResponse;
+  });
 }
 
-const absent = {
+const absent = partialResponse({
   ok: false,
   status: 404,
   body: '',
   headers: { text: (): string => '' },
   failure: null,
-} as unknown as HttpResponse;
+});
 
 function contextWith(resources: Record<string, HttpResponse>): ScanContext {
   const all: Record<string, HttpResponse> = {};
@@ -56,7 +56,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
   ]) {
     all[key] = resources[key] ?? absent;
   }
-  return {
+  return partialContext({
     origin: 'https://x.example',
     openapi: null,
     text: '',
@@ -64,7 +64,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     jsonLd: { types: new Set<string>() },
     resources: all,
     linkedApiDescriptions: [],
-  } as unknown as ScanContext;
+  });
 }
 
 describe('autocomplete detail tokens follow the grammar', () => {

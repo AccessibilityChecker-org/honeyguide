@@ -92,6 +92,16 @@ function isScannable(value: unknown): value is ScannableNode {
   );
 }
 
+/** The DOM gives each Document the node type 9. */
+function isDocumentNode(node: ScannableNode): node is ScannableNode & Document {
+  return node.nodeType === DOCUMENT_NODE;
+}
+
+/** The DOM gives each Element the node type 1. The `ownerDocument` stays unchecked. */
+function isElementNode(node: ScannableNode): node is ScannableNode & ParentNode {
+  return node.nodeType === ELEMENT_NODE;
+}
+
 interface Scope {
   readonly document: Document;
   readonly root: ParentNode;
@@ -119,18 +129,15 @@ function resolveScope(root: unknown): Scope {
     );
   }
 
-  if (root.nodeType === DOCUMENT_NODE) {
-    const asDocument = root as unknown as Document;
-    return { document: asDocument, root: asDocument };
-  }
-  if (root.nodeType === ELEMENT_NODE) {
+  if (isDocumentNode(root)) return { document: root, root };
+  if (isElementNode(root)) {
     const owner = root.ownerDocument;
     if (owner == null) {
       throw new InvalidArgumentError(
         'scanDom(root) received an Element that is not attached to a Document.',
       );
     }
-    return { document: owner, root: root as unknown as Element };
+    return { document: owner, root };
   }
   throw new InvalidArgumentError(
     `scanDom(root) must be a Document or Element, received a node of type ${root.nodeType}.`,

@@ -154,7 +154,7 @@ describe('property: scanDom() stays cheap on hostile DOMs', () => {
           `<!doctype html><html lang="en"><body>${markup(count)}</body></html>`,
         );
         doms.push(dom);
-        return dom.window.document as unknown as Document;
+        return dom.window.document;
       };
       try {
         await assertCostOrder({ order, what, size }, documentOfSize, (doc) => scanDom(doc));

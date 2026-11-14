@@ -18,7 +18,7 @@ const domEngineHides = (markup: string): boolean => {
   try {
     const copy = dom.window.document.getElementById('copy');
     assert.ok(copy !== null);
-    return isHiddenFromAccessibility(copy as unknown as Element, new WeakMap());
+    return isHiddenFromAccessibility(copy, new WeakMap());
   } finally {
     dom.window.close();
   }

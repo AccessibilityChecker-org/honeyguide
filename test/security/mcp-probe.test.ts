@@ -13,6 +13,7 @@ import type { McpQualityCheck, ReadinessReport } from '../../src/readiness/types
 import { GOOD_ROUTES } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
 import type { RequestFacts, Route, Routes } from '../support/readiness.js';
+import { fetchWith } from '../support/net.js';
 
 interface ToolDefinition {
   name: string;
@@ -173,10 +174,10 @@ describe('MCP probe: endpoint trust boundary', () => {
     await scanRoutes('https://store.example', routes, {
       probe: true,
       probeEndpointHosts: ['partner.test'],
-      fetch: (async (url: string, init: RequestInit) => {
+      fetch: fetchWith(async (url: string, init: RequestInit) => {
         contacted.push(url);
         return routed(url, init);
-      }) as unknown as typeof fetch,
+      }),
     });
     assert.ok(
       contacted.some((url) => url.startsWith('https://partner.test')),
@@ -195,13 +196,13 @@ describe('MCP probe: endpoint trust boundary', () => {
     };
     const report = await scanRoutes('https://store.example', routes, {
       probe: true,
-      fetch: (async (url: string, init: RequestInit) => {
+      fetch: fetchWith(async (url: string, init: RequestInit) => {
         contacted.push(url);
         const { fetch: routed } = await import('../support/readiness.js').then((module) =>
           module.routedFetch(routes),
         );
         return routed(url, init);
-      }) as unknown as typeof fetch,
+      }),
     });
     assert.ok(
       !contacted.some((url) => url.startsWith('https://evil.test')),

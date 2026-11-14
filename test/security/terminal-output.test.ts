@@ -18,6 +18,7 @@ import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { routedFetch } from '../support/readiness.js';
 import type { RequestFacts, Routes } from '../support/readiness.js';
+import { fetchWith } from '../support/net.js';
 
 const TARGET = 'http://127.0.0.1:8080';
 const ARGS = [TARGET, '--allow-private-addresses', '--no-ua-probes'];
@@ -199,11 +200,11 @@ describe('terminal output: the text report', () => {
 
   it('prints the failure of the DOM phase in a visible form', async () => {
     const routed = routedFetch(GOOD_ROUTES).fetch;
-    const failsForDom = (async (url: string, init: RequestInit) => {
+    const failsForDom = fetchWith(async (url: string, init: RequestInit) => {
       const agent = (init.headers as Record<string, string>)['user-agent'] ?? '';
       if (agent.startsWith('Honeyguide-DOM')) throw new Error(`certificate of ${HOSTILE}`);
       return routed(url, init);
-    }) as unknown as typeof fetch;
+    });
     const { out } = await run([...ARGS, '--dom'], failsForDom);
     assert.deepEqual(controlBytes(out), []);
     assert.ok(out.join('\n').includes(`certificate of ${VISIBLE}`), out.join('\n'));
@@ -229,9 +230,9 @@ describe('terminal output: the text report', () => {
 describe('terminal output: the error line', () => {
   it('prints the cause of a failed request in a visible form', async () => {
     // A TLS failure names the certificate, which the site controls.
-    const refuses = (async () => {
+    const refuses = fetchWith(async () => {
       throw new TypeError('fetch failed', { cause: new Error(`certificate of ${HOSTILE}`) });
-    }) as unknown as typeof fetch;
+    });
     const { code, out, err } = await run(ARGS, refuses);
     assert.equal(code, 20);
     assert.deepEqual(out, []);
@@ -240,9 +241,9 @@ describe('terminal output: the error line', () => {
   });
 
   it('prints each bidirectional control character of a cause in a visible form', async () => {
-    const refuses = (async () => {
+    const refuses = fetchWith(async () => {
       throw new TypeError('fetch failed', { cause: new Error(`certificate of ${BIDI}`) });
-    }) as unknown as typeof fetch;
+    });
     const { err } = await run(ARGS, refuses);
     assert.deepEqual(controlBytes(err), []);
     assert.ok(err.join('\n').includes(`certificate of ${BIDI_VISIBLE}`), err.join('\n'));
@@ -298,9 +299,9 @@ describe('terminal output: --json', () => {
   });
 
   it('prints an error document with no control byte, and a parser reads the same text', async () => {
-    const refuses = (async () => {
+    const refuses = fetchWith(async () => {
       throw new Error(HOSTILE);
-    }) as unknown as typeof fetch;
+    });
     const { code, out } = await run([...ARGS, '--json'], refuses);
     assert.equal(code, 20);
     assert.deepEqual(controlBytes(out.join('\n').split('\n')), []);

@@ -14,7 +14,7 @@ import { describe, it } from 'vitest';
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 
 /** Counts what is actually in flight, from inside the fetch stand-in. */
 interface Tracker {
@@ -27,7 +27,7 @@ function tracking(settle: (index: number) => Promise<void>): Tracker {
   let peak = 0;
   let served = 0;
 
-  const fetchImpl = (async () => {
+  const fetchImpl = fetchWith(async () => {
     const index = served;
     served += 1;
     live += 1;
@@ -38,7 +38,7 @@ function tracking(settle: (index: number) => Promise<void>): Tracker {
     } finally {
       live -= 1;
     }
-  }) as unknown as typeof fetch;
+  });
 
   return { fetchImpl, peak: () => peak };
 }

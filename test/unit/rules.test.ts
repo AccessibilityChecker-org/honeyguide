@@ -93,7 +93,7 @@ describe('input-missing-autocomplete', () => {
 
     const dom = new JSDOM(`<!doctype html><html><body>${form}</body></html>`);
     try {
-      const doc = dom.window.document as unknown as Document;
+      const doc = dom.window.document;
       const reported = (): string[] =>
         [
           ...scanDom(doc, { rules: [only] }).violations,
@@ -147,7 +147,7 @@ describe('input-missing-autocomplete', () => {
             `<!doctype html><html lang="en"><body>${form(count)}</body></html>`,
           );
           doms.push(dom);
-          return dom.window.document as unknown as Document;
+          return dom.window.document;
         },
         (doc) => scanDom(doc, { rules: [only] }),
       );
@@ -299,7 +299,7 @@ describe('elements outside the accessibility tree are not barriers', () => {
     try {
       const panel = dom.window.document.querySelector('#panel');
       Object.defineProperty(panel, 'hidden', { value: 'until-found' });
-      const results = scanDom(dom.window.document as unknown as Document, {
+      const results = scanDom(dom.window.document, {
         rules: ['nonsemantic-control'],
       });
       assert.equal(violated(results, 'nonsemantic-control'), false);
@@ -323,7 +323,7 @@ describe('the jsdom version decides how the scan reads the hidden state', () => 
       value: `Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/${major}.0.1`,
     });
     try {
-      const results = scanDom(dom.window.document as unknown as Document, {
+      const results = scanDom(dom.window.document, {
         rules: ['nonsemantic-control'],
       });
       return violatingNodes(results, 'nonsemantic-control').map((node) => node.target[0]);
@@ -354,7 +354,7 @@ describe('the anti-flicker root does not hide the page', () => {
           '<div onclick="go()">Buy now</div><a href="/x">click here</a></body></html>',
       );
       try {
-        const results = scanDom(dom.window.document as unknown as Document);
+        const results = scanDom(dom.window.document);
         assert.equal(violated(results, 'nonsemantic-control'), true, root);
         assert.equal(violated(results, 'ambiguous-control-name'), true, root);
       } finally {
@@ -379,7 +379,7 @@ describe('a scan reads the page again', () => {
       pretendToBeVisual: true,
     });
     try {
-      work(dom.window.document as unknown as Document);
+      work(dom.window.document);
     } finally {
       dom.window.close();
     }

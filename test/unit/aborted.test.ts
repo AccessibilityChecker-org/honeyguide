@@ -9,7 +9,7 @@ import { AbortedError } from '../../src/index.js';
 import { checkReadiness, scanOrigin, scanPage } from '../../src/readiness/index.js';
 import type { ReadinessOptions } from '../../src/readiness/index.js';
 import { GOOD_ROUTES } from '../support/fixtures.js';
-import { stubResolver, stubResponse } from '../support/net.js';
+import { fetchWith, stubResolver, stubResponse } from '../support/net.js';
 import { routedFetch } from '../support/readiness.js';
 
 const SITE = 'https://store.example';
@@ -24,10 +24,12 @@ function untilAborted(init: RequestInit, reject: (reason: unknown) => void): voi
   });
 }
 
-const neverConnects = (async (_url: string, init: RequestInit) =>
-  new Promise<Response>((_resolve, reject) => {
-    untilAborted(init, reject);
-  })) as unknown as typeof fetch;
+const neverConnects = fetchWith(
+  async (_url: string, init: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      untilAborted(init, reject);
+    }),
+);
 
 /** Run a scan that `during` aborts, and return the rejection. */
 async function abortedScan(
@@ -92,12 +94,14 @@ describe('aborted: the scan rejects with ABORTED', () => {
   });
 
   it('during the connect, when the transport hides the abort reason', async () => {
-    const reasonless = (async (_url: string, init: RequestInit) =>
-      new Promise<Response>((_resolve, reject) => {
-        untilAborted(init, () => {
-          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        });
-      })) as unknown as typeof fetch;
+    const reasonless = fetchWith(
+      async (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          untilAborted(init, () => {
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+          });
+        }),
+    );
     const error = await abortedScan((controller) => {
       abortSoon(controller);
       return { fetch: reasonless };
@@ -107,7 +111,7 @@ describe('aborted: the scan rejects with ABORTED', () => {
 
   it('during the body', async () => {
     const error = await abortedScan((controller) => ({
-      fetch: (async (url: string) => {
+      fetch: fetchWith(async (url: string) => {
         const body = new ReadableStream<Uint8Array>({
           start(stream) {
             stream.enqueue(new TextEncoder().encode('<html><body>'));
@@ -117,7 +121,7 @@ describe('aborted: the scan rejects with ABORTED', () => {
         const response = new Response(body, { headers: { 'content-type': 'text/html' } });
         Object.defineProperty(response, 'url', { value: url });
         return response;
-      }) as unknown as typeof fetch,
+      }),
     }));
     assertAborted(error);
   });
@@ -135,11 +139,11 @@ describe('aborted: the scan rejects with ABORTED', () => {
   it('during the wait before the retry of an HTTP 429', async () => {
     let sent = 0;
     const error = await abortedScan((controller) => ({
-      fetch: (async (url: string) => {
+      fetch: fetchWith(async (url: string) => {
         sent += 1;
         abortSoon(controller);
         return stubResponse({ status: 429, headers: { 'retry-after': '4' } }, url);
-      }) as unknown as typeof fetch,
+      }),
     }));
     assertAborted(error);
     assert.equal(sent, 1, 'the scan sends no retry after the abort');
