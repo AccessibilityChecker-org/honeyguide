@@ -1,6 +1,6 @@
 import { defineRule } from '../define-rule.js';
 import { AGENT_IMPACT } from '../severity.js';
-import { attribute } from '../dom-utils.js';
+import { attribute, closestTag, perScan } from '../dom-utils.js';
 
 /**
  * A checkout or identity input lacks an `autocomplete` token. Agents fill forms
@@ -256,7 +256,7 @@ function labelText(node: Element, labels: LabelIndex): string {
     // Read the text now, not when the index was built.
     if (label !== undefined && isStillBound(label, node.id)) return label.textContent ?? '';
   }
-  const wrapping = node.closest('label');
+  const wrapping = closestTag(node, 'label');
   return wrapping === null ? '' : (wrapping.textContent ?? '');
 }
 
@@ -311,14 +311,28 @@ const FIELD_TAGS: ReadonlySet<string> = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
  * field and `matchingHint` was then run over all of them — once per node, for
  * an answer identical for every node in the form — so the rule was quadratic
  * in form size: 3,200 fields cost 42 seconds of blocked synchronous work
- * inside `scan()`, which has no deadline and no abort signal. Stopping early
- * needs no cache, so there is no stale answer to get wrong when the same form
- * is scanned twice.
+ * inside `scan()`, which has no deadline and no abort signal. The answer is
+ * kept for one scan only, so a form that changes between two scans gets a new
+ * answer.
  */
 function isCheckoutForm(node: Element, labels: LabelIndex): boolean {
-  const form = node.closest('form');
+  const form = closestTag(node, 'form');
   if (form === null) return false;
+  // The walk puts all the children of an element on the stack before it
+  // stops, so a walk for each field of a flat form costs the square of the
+  // field count.
+  const known = checkoutForms();
+  let answer = known?.get(form);
+  if (answer === undefined) {
+    answer = hasIdentityFields(form, labels);
+    known?.set(form, answer);
+  }
+  return answer;
+}
 
+const checkoutForms = perScan(() => new WeakMap<Element, boolean>());
+
+function hasIdentityFields(form: Element, labels: LabelIndex): boolean {
   let found = 0;
   const pending: Element[] = [form];
   while (pending.length > 0) {

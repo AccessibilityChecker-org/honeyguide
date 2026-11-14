@@ -11,7 +11,7 @@
 import { InvalidArgumentError } from '../errors.js';
 import type { Rule, RuleContext, RuleData, RuleVerdict } from '../define-rule.js';
 import { HONEYGUIDE_TAG, formatMessage } from '../define-rule.js';
-import { isHiddenFromAccessibility } from '../dom-utils.js';
+import { isHiddenFromAccessibility, withScanMemo } from '../dom-utils.js';
 import type { HiddenCache } from '../dom-utils.js';
 import { rules as allRules } from '../registry.js';
 import type { AgentImpact, AxeImpact } from '../severity.js';
@@ -230,6 +230,10 @@ export function scan(root?: unknown, options?: unknown): ScanResults {
  * the package root, because callers select rules by id through `scanDom`.
  */
 export function runRules(root: ParentNode, active: readonly Rule[]): ScanResults {
+  return withScanMemo(root, () => runEachRule(root, active));
+}
+
+function runEachRule(root: ParentNode, active: readonly Rule[]): ScanResults {
   const violations: RuleResult[] = [];
   const incomplete: RuleResult[] = [];
   const passes: RuleResult[] = [];
@@ -384,14 +388,15 @@ function shallowMarkup(node: Element): string {
   }
   // A void element has no end tag; `<img></img>` is not markup that exists.
   if (VOID_ELEMENTS.has(tag)) return `<${tag}${attributes}>`.slice(0, MAX_NODE_HTML);
-  const text = node.textContent.replace(/\s+/g, ' ').trim();
   const inner =
-    node.childElementCount > 0
-      ? `...${node.childElementCount} child element(s)...`
-      : text.length > 80
-        ? `${text.slice(0, 77)}...`
-        : escapeText(text);
+    node.childElementCount > 0 ? `...${node.childElementCount} child element(s)...` : ownText(node);
   return `<${tag}${attributes}>${inner}</${tag}>`.slice(0, MAX_NODE_HTML);
+}
+
+/** For an element without child elements only: `textContent` reads the whole subtree. */
+function ownText(node: Element): string {
+  const text = node.textContent.replace(/\s+/g, ' ').trim();
+  return text.length > 80 ? `${text.slice(0, 77)}...` : escapeText(text);
 }
 
 const VOID_ELEMENTS: ReadonlySet<string> = new Set([
@@ -604,13 +609,15 @@ function typePosition(element: Element, positions: PositionCache): number | null
     // One pass: count each tag and record every child's index within its tag,
     // then null out the tags that occur once, since `:nth-of-type(1)` on a
     // singleton adds nothing but noise.
+    // The walk goes from sibling to sibling: in jsdom, each step of an
+    // iteration over `parent.children` searches all the children for a name.
     const counts = new Map<string, number>();
-    for (const child of parent.children) {
+    for (let child = parent.firstElementChild; child !== null; child = child.nextElementSibling) {
       const seen = (counts.get(child.tagName) ?? 0) + 1;
       counts.set(child.tagName, seen);
       table.set(child, seen);
     }
-    for (const child of parent.children) {
+    for (const [child] of table) {
       if ((counts.get(child.tagName) ?? 0) < 2) table.set(child, null);
     }
     positions.set(parent, table);

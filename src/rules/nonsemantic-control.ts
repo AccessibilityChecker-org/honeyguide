@@ -3,6 +3,7 @@ import { AGENT_IMPACT } from '../severity.js';
 import {
   accessibleName,
   explicitRole,
+  hasDescendant,
   isFocusable,
   looksClickableByCursor,
   withinControl,
@@ -46,7 +47,7 @@ const NESTED_CONTROL = 'a[href], button, input, select, textarea, [role="button"
  * mentioning, not worth blocking on.
  */
 function containsControl(node: Element): boolean {
-  return node.querySelector(NESTED_CONTROL) !== null;
+  return hasDescendant(node, NESTED_CONTROL);
 }
 
 export const nonsemanticControl = defineRule({

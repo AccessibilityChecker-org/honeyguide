@@ -22,9 +22,20 @@ import { JSDOM } from 'jsdom';
 import { computeAccessibleName } from 'dom-accessibility-api';
 
 import { HtmlDocument } from '../../src/html/document.js';
-import { accessibleName } from '../../src/dom-utils.js';
+import {
+  accessibleName,
+  closestTag,
+  hasDescendant,
+  hasInteractiveRole,
+  isNativelyInteractive,
+  looksClickableByCursor,
+  visibleTextLength,
+  withScanMemo,
+  withinControl,
+} from '../../src/dom-utils.js';
 import { hasApiSurface } from '../../src/readiness/support.js';
 import { AWKWARD_CHARACTERS, assertSameBehaviour } from '../support/differential.js';
+import { DOM_CORPUS } from '../support/dom-corpus.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
 
@@ -226,5 +237,171 @@ describe('equivalence: accessible names, against the library for the elements it
     } finally {
       dom.window.close();
     }
+  });
+});
+
+/** `withinControl` before it kept its answers for one scan. */
+function withinControlBefore(node: Element): boolean {
+  let current: Element | null = node.parentElement;
+  while (current !== null) {
+    if (isNativelyInteractive(current) || hasInteractiveRole(current)) return true;
+    current = current.parentElement;
+  }
+  return false;
+}
+
+/** The test of `looksClickableByCursor` before it asked whether the page sets a cursor. */
+function pointerBefore(node: Element): boolean {
+  return node.ownerDocument.defaultView?.getComputedStyle(node).cursor === 'pointer';
+}
+
+const INLINE_HIDDEN_BEFORE =
+  /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:;|!|$)/i;
+
+/** `visibleTextLength` before it read the page in place. */
+function visibleTextLengthBefore(doc: Document): number {
+  const clone = doc.body.cloneNode(true) as Element;
+  for (const stripped of clone.querySelectorAll('script, style, noscript, template, [hidden]')) {
+    stripped.remove();
+  }
+  for (const styled of clone.querySelectorAll('[style]')) {
+    if (INLINE_HIDDEN_BEFORE.test(styled.getAttribute('style') ?? '')) styled.remove();
+  }
+  return (clone.textContent ?? '').replace(/\s+/g, ' ').trim().length;
+}
+
+const CONTROL_SELECTOR = 'a[href], button, input, [role="button"]';
+
+/** Each answer for each element of the page: outside a scan, or in one scan of the page. */
+function answers(body: string, answer: (element: Element) => unknown, inScan: boolean): unknown[] {
+  const dom = new JSDOM(`<!doctype html><html lang="en"><body>${body}</body></html>`, {
+    pretendToBeVisual: true,
+  });
+  try {
+    const doc = dom.window.document;
+    const read = (): unknown[] => Array.from(doc.querySelectorAll('*'), answer);
+    return inScan ? withScanMemo(doc, read) : read();
+  } finally {
+    dom.window.close();
+  }
+}
+
+const TEXT_PAGES: readonly string[] = [
+  '<p>kept</p><script>var s = "gone";</script><style>p { color: red }</style>',
+  '<noscript>gone</noscript><template><p>gone</p></template><p>kept</p>',
+  '<div hidden>gone <p>and gone</p></div> kept <textarea>kept too</textarea>',
+  '<div style="DISPLAY : NONE">gone</div><div style="color: red; visibility:hidden">gone</div>',
+  '<div style="display: none !important">gone</div><div style="display: block">kept</div>',
+  '<svg><style>.a { fill: red }</style><text>kept</text><script>gone()</script></svg>',
+  '<div style="display:none"><div style="display:block">gone with its parent</div></div>',
+  '  spaced \n\t text  <b> in </b>  parts  ',
+  '',
+];
+
+describe('equivalence: the answers that one scan keeps, against the plain DOM reads', () => {
+  const pages = DOM_CORPUS.map((document) => document.body);
+
+  it('finds the same descendants for every element', () => {
+    assertSameBehaviour({
+      what: 'hasDescendant',
+      inputs: pages,
+      before: (body: string) =>
+        answers(body, (element) => element.querySelector(CONTROL_SELECTOR) !== null, false),
+      after: (body: string) =>
+        answers(body, (element) => hasDescendant(element, CONTROL_SELECTOR), true),
+    });
+  });
+
+  it('finds the same enclosing form and label for every element', () => {
+    assertSameBehaviour({
+      what: 'closestTag',
+      inputs: pages,
+      before: (body: string) =>
+        answers(
+          body,
+          (element) => [element.closest('form')?.outerHTML, element.closest('label')?.outerHTML],
+          false,
+        ),
+      after: (body: string) =>
+        answers(
+          body,
+          (element) => [
+            closestTag(element, 'form')?.outerHTML,
+            closestTag(element, 'label')?.outerHTML,
+          ],
+          true,
+        ),
+    });
+  });
+
+  it('finds the same pointer cursors for every element', () => {
+    assertSameBehaviour({
+      what: 'looksClickableByCursor',
+      inputs: pages,
+      before: (body: string) => answers(body, pointerBefore, false),
+      after: (body: string) =>
+        answers(body, (element) => looksClickableByCursor(element) === true, true),
+    });
+  });
+
+  it('gives the same answers outside a scan', () => {
+    assertSameBehaviour({
+      what: 'the helpers without a scan',
+      inputs: pages,
+      before: (body: string) =>
+        answers(
+          body,
+          (element) => [
+            withinControlBefore(element),
+            element.querySelector(CONTROL_SELECTOR) !== null,
+            element.closest('form')?.outerHTML,
+            pointerBefore(element),
+          ],
+          false,
+        ),
+      after: (body: string) =>
+        answers(
+          body,
+          (element) => [
+            withinControl(element),
+            hasDescendant(element, CONTROL_SELECTOR),
+            closestTag(element, 'form')?.outerHTML,
+            looksClickableByCursor(element) === true,
+          ],
+          false,
+        ),
+    });
+  });
+});
+
+/** Read one page with `read`, in a document of its own. */
+function onPage<Result>(body: string, read: (doc: Document) => Result): Result {
+  const dom = new JSDOM(`<!doctype html><html lang="en"><body>${body}</body></html>`);
+  try {
+    return read(dom.window.document);
+  } finally {
+    dom.window.close();
+  }
+}
+
+/** A script can put a node in a template element itself, outside the template content. */
+function withTemplateText(doc: Document): Document {
+  for (const template of doc.querySelectorAll('template')) template.append('put here by a script');
+  return doc;
+}
+
+describe('equivalence: the visible text length, against the copy of the body it replaced', () => {
+  it('counts the same characters on every page', () => {
+    assertSameBehaviour({
+      what: 'visibleTextLength',
+      inputs: [
+        ...DOM_CORPUS.map((document) => document.body),
+        ...withAwkward(TEXT_CORPUS),
+        ...TEXT_PAGES,
+      ],
+      before: (body: string) =>
+        onPage(body, (doc) => visibleTextLengthBefore(withTemplateText(doc))),
+      after: (body: string) => onPage(body, (doc) => visibleTextLength(withTemplateText(doc))),
+    });
   });
 });

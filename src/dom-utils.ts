@@ -58,7 +58,7 @@ export function attribute(node: Element, name: string): string {
   return node.getAttribute(name) ?? '';
 }
 
-function isNativelyInteractive(node: Element): boolean {
+export function isNativelyInteractive(node: Element): boolean {
   const name = tagName(node);
   if (name === 'a') return node.hasAttribute('href');
   if (name === 'input') return (attribute(node, 'type') || 'text').toLowerCase() !== 'hidden';
@@ -69,7 +69,7 @@ export function explicitRole(node: Element): string {
   return attribute(node, 'role').trim().toLowerCase();
 }
 
-function hasInteractiveRole(node: Element): boolean {
+export function hasInteractiveRole(node: Element): boolean {
   return INTERACTIVE_ROLES.has(explicitRole(node));
 }
 
@@ -81,15 +81,127 @@ export function isFocusable(node: Element): boolean {
   return Number.isFinite(parsed) && parsed >= 0;
 }
 
+/**
+ * The scan that runs now, or `null` between scans. A memo lives for one scan
+ * only, because a page can change between two scans.
+ */
+let currentScan: { readonly root: ParentNode } | null = null;
+
+/** Run one scan of `root` with memos for the helpers below. The DOM must not change during `work`. */
+export function withScanMemo<Result>(root: ParentNode, work: () => Result): Result {
+  const outer = currentScan;
+  currentScan = { root };
+  try {
+    return work();
+  } finally {
+    currentScan = outer;
+  }
+}
+
+/**
+ * A memo that `create` makes once for each scan. The returned function gives
+ * the memo of the scan that runs now, and `null` between scans: a caller then
+ * computes each answer again.
+ */
+export function perScan<Memo extends object>(create: () => Memo): () => Memo | null {
+  const memos = new WeakMap<object, Memo>();
+  return (): Memo | null => {
+    if (currentScan === null) return null;
+    let memo = memos.get(currentScan);
+    if (memo === undefined) {
+      memo = create();
+      memos.set(currentScan, memo);
+    }
+    return memo;
+  };
+}
+
+type NearestMemo = WeakMap<Element, Element | null>;
+
+/**
+ * The nearest element for which `test` holds: the start element or one of its
+ * ancestors.
+ *
+ * The walk stops at the first element with a known answer and then records the
+ * answer for each element it passed, so one memo tests each element once.
+ */
+function nearest(
+  start: Element | null,
+  memo: NearestMemo,
+  test: (element: Element) => boolean,
+): Element | null {
+  const passed: Element[] = [];
+  let found: Element | null = null;
+  for (let current = start; current !== null; current = current.parentElement) {
+    const known = memo.get(current);
+    if (known !== undefined) {
+      found = known;
+      break;
+    }
+    passed.push(current);
+    if (test(current)) {
+      found = current;
+      break;
+    }
+  }
+  for (const element of passed) memo.set(element, found);
+  return found;
+}
+
 /** True when an ANCESTOR is already a control, so the rule does not double-flag. */
 export function withinControl(node: Element): boolean {
-  let current: Element | null = node.parentElement;
-  while (current !== null) {
-    if (isNativelyInteractive(current) || hasInteractiveRole(current)) return true;
-    current = current.parentElement;
-  }
-  return false;
+  const control = nearest(
+    node.parentElement,
+    enclosingControls() ?? new WeakMap(),
+    (element) => isNativelyInteractive(element) || hasInteractiveRole(element),
+  );
+  return control !== null;
 }
+
+const enclosingControls = perScan((): NearestMemo => new WeakMap());
+
+/**
+ * The nearest element with this tag name, the element itself included: the
+ * same answer as `node.closest(tag)`.
+ */
+export function closestTag(node: Element, tag: string): Element | null {
+  const byTag = enclosingTags();
+  if (byTag === null) return node.closest(tag);
+  let memo = byTag.get(tag);
+  if (memo === undefined) {
+    memo = new WeakMap();
+    byTag.set(tag, memo);
+  }
+  return nearest(node, memo, (element) => element.localName === tag);
+}
+
+const enclosingTags = perScan(() => new Map<string, NearestMemo>());
+
+/**
+ * Does the element contain a descendant that matches `selector`? The same
+ * answer as `node.querySelector(selector) !== null`, for an element below the
+ * scanned root.
+ *
+ * In a scan, one query marks each ancestor of a match, so nested elements do
+ * not read the same descendants again.
+ */
+export function hasDescendant(node: Element, selector: string): boolean {
+  const bySelector = holders();
+  if (currentScan === null || bySelector === null) return node.querySelector(selector) !== null;
+  let found = bySelector.get(selector);
+  if (found === undefined) {
+    found = new WeakSet();
+    for (const match of currentScan.root.querySelectorAll(selector)) {
+      for (let up = match.parentElement; up !== null && !found.has(up); up = up.parentElement) {
+        found.add(up);
+      }
+    }
+    bySelector.set(selector, found);
+  }
+  return found.has(node);
+}
+
+const holders = perScan(() => new Map<string, WeakSet<Element>>());
 
 /**
  * The element's accessible name, by the accname algorithm.
@@ -290,12 +402,64 @@ export function looksClickableByCursor(node: Element): boolean | undefined {
   try {
     const view = node.ownerDocument?.defaultView;
     if (view == null || typeof view.getComputedStyle !== 'function') return undefined;
+    const memo = cursorMemo();
+    if (memo !== null && !mayHaveCursor(node, view, memo)) return undefined;
     const cursor = view.getComputedStyle(node).cursor;
     if (cursor === '' || cursor == null) return undefined;
     return cursor === 'pointer';
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Can this element have a cursor in the computed style of jsdom 25?
+ *
+ * There, `getComputedStyle` costs the depth of the element, and `cursor` comes
+ * only from a stylesheet rule that matches the element, from the inline style,
+ * or from the stylesheet of jsdom itself (image-map areas). The test accepts
+ * each rule that names a cursor, in each medium, so it never keeps an element
+ * with a cursor from the computed style.
+ */
+function mayHaveCursor(node: Element, view: Window, memo: CursorMemo): boolean {
+  if (memo.selectors === undefined) memo.selectors = cursorSelectors(node.ownerDocument, view);
+  const selectors = memo.selectors;
+  if (selectors === null) return true;
+  if (node.localName === 'area' || (node as Partial<HTMLElement>).style?.cursor) return true;
+  return selectors.some((selector) => {
+    try {
+      return node.matches(selector);
+    } catch {
+      return false; // a selector jsdom cannot evaluate matches nothing in its cascade either
+    }
+  });
+}
+
+interface CursorMemo {
+  /**
+   * The selectors of the stylesheet rules that name a cursor. `undefined`
+   * before the first read in a scan. `null` when the cascade is not the one
+   * described above: each element can then have a cursor.
+   */
+  selectors: readonly string[] | null | undefined;
+}
+
+const cursorMemo = perScan((): CursorMemo => ({ selectors: undefined }));
+
+function cursorSelectors(doc: Document, view: Window): readonly string[] | null {
+  // The cascade of jsdom 25 gives the root element an empty cursor. jsdom 31 and
+  // a browser give it `auto`, and their computed style needs no shortcut.
+  if (!isJsdom(view) || view.getComputedStyle(doc.documentElement).cursor !== '') return null;
+  const found: string[] = [];
+  const pending: CSSRuleList[] = Array.from(doc.styleSheets, (sheet) => sheet.cssRules);
+  for (let rules = pending.pop(); rules !== undefined; rules = pending.pop()) {
+    for (const rule of rules) {
+      const { style, selectorText, cssRules } = rule as Partial<CSSStyleRule>;
+      if (cssRules !== undefined) pending.push(cssRules);
+      if (selectorText !== undefined && style?.getPropertyValue('cursor')) found.push(selectorText);
+    }
+  }
+  return found;
 }
 
 /**
@@ -310,11 +474,29 @@ export function looksClickableByCursor(node: Element): boolean | undefined {
 export function visibleTextLength(doc: Document): number {
   const body = doc.body;
   if (body == null) return 0;
-  const clone = body.cloneNode(true) as Element;
-  const unrendered = 'script, style, noscript, template, [hidden]';
-  for (const stripped of clone.querySelectorAll(unrendered)) stripped.remove();
-  for (const styled of clone.querySelectorAll('[style]')) {
-    if (INLINE_HIDDEN.test(styled.getAttribute('style') ?? '')) styled.remove();
+  // The walk reads the page in place. A copy of the body without the hidden
+  // parts costs one insert for each node, and an insert in jsdom costs the
+  // depth of the node.
+  const walker = doc.createTreeWalker(body, SHOW_ELEMENTS_AND_TEXT, (node) =>
+    node.nodeType === ELEMENT_NODE && isUnrendered(node as Element) ? FILTER_REJECT : FILTER_ACCEPT,
+  );
+  let text = '';
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    text += node.nodeValue ?? ''; // an element has no value
   }
-  return (clone.textContent ?? '').replace(/\s+/g, ' ').trim().length;
+  return text.replace(/\s+/g, ' ').trim().length;
 }
+
+function isUnrendered(element: Element): boolean {
+  if (UNRENDERED_TAGS.has(element.localName) || element.hasAttribute('hidden')) return true;
+  const style = element.getAttribute('style');
+  return style !== null && INLINE_HIDDEN.test(style);
+}
+
+const UNRENDERED_TAGS: ReadonlySet<string> = new Set(['script', 'style', 'noscript', 'template']);
+
+/** The `NodeFilter` constants: the global does not exist where jsdom supplies the document. */
+const ELEMENT_NODE = 1;
+const SHOW_ELEMENTS_AND_TEXT = 0x1 | 0x4 | 0x8; // elements, text, CDATA sections
+const FILTER_ACCEPT = 1;
+const FILTER_REJECT = 2;
