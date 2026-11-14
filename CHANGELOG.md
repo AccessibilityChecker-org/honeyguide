@@ -13,10 +13,18 @@ carries its own format version, and any calibration change is listed here.
   403, or with a bot challenge, the scanner makes no other request. It throws the new
   `TargetBlockedError` (`TARGET_BLOCKED`) with `access`, `status` and `vendor`. The CLI
   prints "could not scan". Before, the scanner graded the block page.
-- `access` on each report: `ok`, `challenged` or `forbidden`. `blockedBy` names the
+- A blocked page of a site that answers (`scanPage`) gets no score. The scan throws
+  `TargetBlockedError`, and the message names the page. `vendor` names the
   bot-protection vendor when the response names it (Cloudflare, AWS WAF, DataDome,
-  HUMAN Security, Akamai). On a blocked page of a site that answers (`scanPage`), the
-  checks of its content are `unmeasured`.
+  HUMAN Security, Akamai). Each report has `access: "ok"`.
+- A captcha page with HTTP 429 is a block (`TARGET_BLOCKED`, CLI exit code 21), not a
+  rate limit.
+
+- With `--json`, the CLI prints one JSON document on stdout for each exit code. A run
+  that gives no report prints `{ "error": { "code", "message" } }`, with `access`,
+  `status` and `vendor` for a blocked site, `access` and `kind` for a site that gave no
+  answer, and `reason` for a target that the URL policy refused. Before, stdout was
+  empty and a CI job had to read stderr. stderr and the exit codes do not change.
 
 - The package entry point exports each error class: `UrlRefusedError`,
   `TargetUnreachableError`, `BudgetExceededError`, `DeadlineExceededError`,
@@ -87,6 +95,16 @@ carries its own format version, and any calibration change is listed here.
   is a site that blocked the scanner, and 22 is a scan that did not finish. A CI job
   that reads exit code 2 as "scan failed" must read 20, 21 and 22 too. `--help` and the
   README list the codes.
+- **Breaking:** a scan that the caller aborts with `signal` rejects with `AbortedError`
+  (`ABORTED`), at each phase of the scan. Before, it rejected with
+  `TargetUnreachableError` or `BudgetExceededError`, or gave a report with unmeasured
+  checks. The CLI stops a scan on Ctrl-C (SIGINT), prints `[ABORTED]` and exits with
+  code 130.
+- **Breaking:** a host name that does not resolve, or that resolves to no address, makes
+  the scan throw `TargetUnreachableError` (`TARGET_UNREACHABLE`) with `details.kind`
+  `dns`. The text tells the user to check the domain. Before, the scan threw
+  `UrlRefusedError` (`URL_REFUSED`) with `reason` `dns-failure` or `dns-empty`, and the
+  text said "will not scan". The CLI exit code stays 20.
 - **Breaking:** the error class `UrlBlockedError` is now `UrlRefusedError`. Its `code`
   is `URL_REFUSED`, not `URL_BLOCKED`. The `failure.kind` of a request that the URL
   policy refused is `refused`, not `blocked`. The word "blocked" stays free for a site
@@ -177,6 +195,15 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- The CLI prints each control character in text from the scanned site in a visible
+  form, such as `\x1b`. Before, a site could send terminal escape sequences in a
+  document or a certificate name, and so move the cursor, erase lines or set the window
+  title. The CLI also prints each Unicode bidirectional control character in a visible
+  form, such as `\u202e`, so a site cannot show a name in an order that differs from
+  its bytes. Letters of a right-to-left script stay as they are. A backslash in that
+  text prints as `\\`. With `--json`, DEL, the
+  C1 control characters and the bidirectional control characters get a `\u` escape, and
+  a JSON parser reads the same text.
 - A site that answers HTTP 429 no longer reads as a site without the resource. The HTTP
   client retries a 429 once, after the `Retry-After` time when that time is at most 5 s
   and inside the scan deadline. When the retry also gets 429, or the wait is too long,

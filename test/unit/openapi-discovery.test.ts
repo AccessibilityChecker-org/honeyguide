@@ -174,6 +174,25 @@ describe('OpenAPI discovery: the homepage Link header', () => {
     }
   });
 
+  it('grades a Link target on a host name with no address as a measured absence', async () => {
+    const { fetch } = routedFetch({
+      '/': {
+        headers: {
+          'content-type': 'text/html',
+          link: '<https://gone.example/spec.json>; rel="service-desc"',
+        },
+        chunks: [`${RICH_HOME}<a href="/api/docs">API</a> our REST API docs`],
+      },
+    });
+    const report = await checkReadiness('https://api.example', {
+      fetch,
+      resolveDns: stubResolver({ 'gone.example': [] }),
+    });
+    const check = checksById(report)['openapi-spec'];
+    assert.equal(check?.status, 'fail', check?.evidence);
+    assert.notEqual(check?.unmeasured, true);
+  });
+
   it('requests at most three Link targets however many the header names', async () => {
     const link = Array.from({ length: 50 }, (_, index) => `</s${index}>; rel="service-desc"`).join(
       ', ',

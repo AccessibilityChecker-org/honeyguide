@@ -6,7 +6,7 @@
 
 import type { CheckDefinition, CheckResult, ScanContext, SitemapReport } from '../types.js';
 import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
-import { describeBlock, isChallengePage } from '../bot-protection.js';
+import { isChallengePage } from '../bot-protection.js';
 import { describeStatus, parseRobots } from '../support.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
@@ -24,10 +24,7 @@ const PROBE_ORIGIN_NOTE =
   'a probe carries the user-agent name only and does not come from the IP addresses of its provider';
 
 function httpAccessibility(context: ScanContext): CheckResult {
-  const { page, pageAccess } = context;
-  if (pageAccess.access === 'challenged') {
-    return { status: 'fail', evidence: `homepage returned ${describeBlock(pageAccess)}` };
-  }
+  const { page } = context;
   if (!page.ok) {
     const detail = page.failure === null ? '' : ` (${page.failure.message})`;
     return { status: 'fail', evidence: `homepage returned ${describeStatus(page)}${detail}` };

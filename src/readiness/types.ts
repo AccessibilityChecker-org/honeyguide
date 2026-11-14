@@ -198,14 +198,14 @@ export interface ResourceAccess {
  * Could the scanner read the page?
  *
  * `challenged`: the response was a bot challenge. `forbidden`: HTTP 401 or
- * 403. `unreachable`: no response. A report has `ok`, or the value for a page
- * whose origin answered; an error carries the other values.
+ * 403. `unreachable`: no response. A report has `ok`; an error carries the
+ * other values.
  */
 export type SiteAccess = 'ok' | 'challenged' | 'forbidden' | 'unreachable';
 
 /** What the response for the page under test says about access. */
 export interface PageAccess {
-  readonly access: Exclude<SiteAccess, 'unreachable'>;
+  readonly access: SiteAccess;
   readonly status: number;
   /** The bot-protection vendor, when the response names it. */
   readonly vendor: string | null;
@@ -232,10 +232,8 @@ export interface ReadinessReport {
   /** The URL of the scanned page. It is set only when that page is not the homepage. */
   readonly page?: string;
   readonly checkedAt: string;
-  /** `ok` unless the page under test answered with a block; then its content checks are unmeasured. */
+  /** Always `ok`: a page that the scanner could not read gives an error, not a report. */
   readonly access: SiteAccess;
-  /** The bot-protection vendor behind a block, when the response names it. */
-  readonly blockedBy?: string;
   readonly score: number;
   readonly tier: Tier;
   readonly label: string;
@@ -375,8 +373,6 @@ export interface ScanContext {
   readonly page: HttpResponse;
   /** The response for the origin homepage, on every scan. */
   readonly originHome: HttpResponse;
-  /** Whether `page` is the page, or a block in front of it. */
-  readonly pageAccess: PageAccess;
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
   /**

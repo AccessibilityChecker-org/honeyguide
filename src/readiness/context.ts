@@ -15,6 +15,7 @@ import { errorMessage } from '../errors.js';
 import type { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { carriesNoEvidence, originOf } from '../net/http-client.js';
+import { NO_ADDRESS_REASONS } from '../net/url-policy.js';
 import {
   RESOURCE_PATHS,
   type InteriorPage,
@@ -32,7 +33,7 @@ import {
   type UaProbe,
 } from './types.js';
 import { apiDescriptionLinks } from './link-header.js';
-import { classifyAccess, describeBlock } from './bot-protection.js';
+import { classifyAccess } from './bot-protection.js';
 import { fetchSitemap } from './sitemap.js';
 import {
   OPENAPI_KEYS,
@@ -224,28 +225,6 @@ function recordGroupReads(
   }
 }
 
-/** The parts of the context that hold the content of the page under test. */
-const PAGE_CONTENT_KEYS = ['document', 'html', 'text', 'headings', 'jsonLd'] as const;
-
-/**
- * Record each read of the content of a block page: a check that reads it has
- * measured nothing. The check that grades the block reads `pageAccess` and
- * `home`, which stay plain.
- */
-function recordContentReads(context: ScanContext, access: ResourceAccess, reason: string): void {
-  for (const key of PAGE_CONTENT_KEYS) {
-    const value = context[key];
-    Object.defineProperty(context, key, {
-      enumerable: true,
-      configurable: true,
-      get: (): unknown => {
-        access.note(reason);
-        return value;
-      },
-    });
-  }
-}
-
 /**
  * Everything a scan learns about an ORIGIN, as opposed to a page on it.
  *
@@ -296,8 +275,8 @@ const UA_PROBE_BYTES = 64 * 1024;
 export interface UnreachedOrigin {
   readonly reached: false;
   readonly home: HttpResponse;
-  /** The block that the homepage answered with, or null when it did not answer. */
-  readonly homeAccess: PageAccess | null;
+  /** Whether `home` is a block, no answer, or a page that the `gate` field describes. */
+  readonly homeAccess: PageAccess;
   /** The host of the consent or login page where the homepage landed. */
   readonly gate?: string;
 }
@@ -312,14 +291,6 @@ export async function buildOriginContext(
   const caps = capsFor(options);
   const home = await http.get(origin, { maxBytes: caps.html });
 
-  // Stop here when the front door did not answer at all, or stayed rate
-  // limited. Everything below is a fan-out of some forty requests whose results
-  // a caller will never see, because the scan is about to be rejected.
-  if (home.failure !== null) return { reached: false, home, homeAccess: null };
-
-  const gate = gateHost(home);
-  if (gate !== null) return { reached: false, home, homeAccess: null, gate };
-
   const rateLimitedBefore = http.rateLimited;
   const finalOrigin = originOf(home.url) ?? origin;
   if (landedElsewhere(origin, home.url)) {
@@ -330,10 +301,14 @@ export async function buildOriginContext(
   }
   const homeDocument = okDocument(home);
 
-  // A block page says nothing about the other paths, and forty more requests
-  // to a site that refused the first one would only confirm the refusal.
+  // The scan rejects such an origin, so the caller never sees the results of
+  // the fan-out of some forty requests below.
   const homeAccess = classifyAccess(home, homeDocument.text.length);
   if (homeAccess.access !== 'ok') return { reached: false, home, homeAccess };
+
+  const gate = gateHost(home);
+  if (gate !== null) return { reached: false, home, homeAccess, gate };
+
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
@@ -457,14 +432,6 @@ export function buildPageContext(
   if (page.response !== originContext.home && page.response.ok && page.response.truncated) {
     warnings.push(`${page.url} was larger than the response cap and was read only in part`);
   }
-  const pageAccess = classifyAccess(page.response, document.text.length);
-  const pageBlock =
-    pageAccess.access === 'ok'
-      ? null
-      : `${page.url} answered the scanner with ${describeBlock(pageAccess)}`;
-  if (pageBlock !== null) {
-    warnings.push(`${pageBlock}, so the checks of its content were not measured`);
-  }
 
   const context: ScanContext = {
     origin: originContext.origin,
@@ -474,7 +441,6 @@ export function buildPageContext(
     options,
     page: page.response,
     originHome: originContext.home,
-    pageAccess,
     robots: fixedPages.robots,
     notFound: fixedPages.notFound,
     typedNotFound: fixedPages.typedNotFound,
@@ -512,7 +478,6 @@ export function buildPageContext(
   // other check starved of a request.
   recordGroupReads(context, access, { sampled, readable, uaProbes });
   recordLinkedReads(context, access, originContext.linkedApiDescriptions);
-  if (pageBlock !== null) recordContentReads(context, access, pageBlock);
   return context;
 }
 
@@ -556,10 +521,15 @@ async function fetchLinkedApiDescriptions(
 
 /**
  * Policy refusals that a public client meets too: the target is not on the
- * public web. The site chose that target, so the refusal is a fact about the
- * site and grades like a target that did not answer.
+ * public web, or its host name has no address. The site chose that target, so
+ * the refusal is a fact about the site and grades like a target that did not
+ * answer.
  */
-const SITE_DEFECT_REFUSALS: ReadonlySet<string> = new Set(['non-public-address', 'local-hostname']);
+const SITE_DEFECT_REFUSALS: ReadonlySet<string> = new Set([
+  'non-public-address',
+  'local-hostname',
+  ...NO_ADDRESS_REASONS,
+]);
 
 function wasRefusedByScanner(response: HttpResponse): boolean {
   const { failure } = response;

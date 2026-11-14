@@ -6,7 +6,8 @@
  *
  * - A challenge header counts at each status.
  * - The text of a challenge page counts on a response that is not 2xx, or on
- *   a 2xx page with almost no text of its own.
+ *   a 2xx page with almost no text of its own. HTTP 429 with that text is a
+ *   challenge, not a rate limit: a later request gets the same page.
  * - The block marks only name the vendor of a response that is already HTTP
  *   401 or 403. Most of them are also on the normal pages of a protected site.
  */
@@ -136,6 +137,7 @@ export function classifyAccess(response: HttpResponse, textLength: number): Page
       (!readsAsPage && matchesAny(entry.challengePage, head)),
   );
   if (challenge !== undefined) return { access: 'challenged', status, vendor: challenge.vendor };
+  if (response.failure !== null) return { access: 'unreachable', status, vendor: null };
   if (!FORBIDDEN_STATUSES.has(status)) return { access: 'ok', status, vendor: null };
 
   const cookies = cookieNames(response);

@@ -8,15 +8,32 @@
  */
 
 import assert from 'node:assert/strict';
+import type { LookupAddress, LookupAllOptions } from 'node:dns';
+import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
-import { afterEach, beforeEach, describe, it } from 'vitest';
+import { afterEach, beforeEach, describe, it, vi } from 'vitest';
 
 import { ESTIMATED_REQUESTS, main } from '../../src/cli/main.js';
+import { AbortedError } from '../../src/errors.js';
 import { MAX_TREE_DEPTH } from '../../src/html/document.js';
 import { RICH_HOME } from '../support/fixtures.js';
-import { routedFetch } from '../support/readiness.js';
+import { originRoutedFetch, routedFetch } from '../support/readiness.js';
 import { runOnFakeClock } from '../support/time.js';
 import type { Routes } from '../support/readiness.js';
+
+// The CLI has no resolver option, so the resolver of the URL policy is replaced
+// here. A test that needs a DNS answer gives one; each other lookup fails the
+// test, so no test of this file can depend on the resolver of the machine.
+vi.mock('node:dns/promises', () => ({
+  lookup: vi.fn(async (hostname: string) => {
+    throw new Error(`this test gave no DNS answer for ${hostname}`);
+  }),
+}));
+
+/** The `{ all: true }` form of `lookup`, which is the form that the URL policy calls. */
+const resolver = vi.mocked(
+  lookup as (hostname: string, options: LookupAllOptions) => Promise<LookupAddress[]>,
+);
 
 const TARGET = 'http://127.0.0.1:8080';
 
@@ -68,6 +85,12 @@ function dependenciesFor(sink: ReturnType<typeof collector>): {
   fetch: typeof fetch;
 } {
   return { output: sink.output, colour: false, fetch: currentFetch };
+}
+
+/** The one JSON document that a `--json` run printed on stdout. */
+function documentOf(sink: Captured): Record<string, unknown> {
+  assert.equal(sink.out.length, 1, 'stdout holds exactly one document');
+  return JSON.parse(sink.out[0] ?? '') as Record<string, unknown>;
 }
 
 describe('CLI: --dom is bounded by the flags the banner promised', () => {
@@ -178,10 +201,11 @@ describe('CLI: end to end', () => {
       dependenciesFor(sink),
     );
     assert.equal(code, 0);
-    const parsed: unknown = JSON.parse(sink.out.join('\n'));
-    assert.equal(typeof parsed, 'object');
-    const report = parsed as { version: number; checks: unknown[]; site: string };
+    const parsed = documentOf(sink);
+    assert.equal('error' in parsed, false, 'a report has no error key');
+    const report = parsed as { version: number; checks: unknown[]; site: string; dom: unknown };
     assert.equal(report.version, 1);
+    assert.equal(report.dom, null, 'no DOM phase without --dom');
     assert.equal(report.site, TARGET);
     assert.equal(report.checks.length, 37);
   });
@@ -259,6 +283,7 @@ describe('CLI: end to end', () => {
     const code = await main(['--nonsense', TARGET], dependenciesFor(sink));
     assert.equal(code, 2);
     assert.match(sink.err.join('\n'), /unknown option --nonsense/);
+    assert.deepEqual(sink.out, [], 'no JSON without --json');
   });
 
   it('exits 20 with the error code when the target cannot be reached', async () => {
@@ -276,17 +301,25 @@ describe('CLI: end to end', () => {
   });
 
   // Issue #37: each of these three gives "could not scan" and no score.
-  const NO_SCORE: readonly { name: string; code: string; exit: number; serve: typeof fetch }[] = [
+  const NO_SCORE: readonly {
+    name: string;
+    code: string;
+    exit: number;
+    fields: Record<string, unknown>;
+    serve: typeof fetch;
+  }[] = [
     {
       name: 'a homepage that answers HTTP 403',
       code: 'TARGET_BLOCKED',
       exit: 21,
+      fields: { access: 'forbidden', status: 403, vendor: null },
       serve: routedFetch({ ...ROUTES, '/': { status: 403, chunks: ['Access Denied'] } }).fetch,
     },
     {
       name: 'a challenge page with HTTP 200',
       code: 'TARGET_BLOCKED',
       exit: 21,
+      fields: { access: 'challenged', status: 200, vendor: 'Cloudflare' },
       serve: routedFetch({
         ...ROUTES,
         '/': {
@@ -299,6 +332,7 @@ describe('CLI: end to end', () => {
       name: 'a homepage that reaches the request timeout',
       code: 'TARGET_UNREACHABLE',
       exit: 20,
+      fields: { access: 'unreachable', kind: 'timeout' },
       serve: (async (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => {
@@ -308,7 +342,7 @@ describe('CLI: end to end', () => {
     },
   ];
 
-  for (const { name, code, exit: expected, serve } of NO_SCORE) {
+  for (const { name, code, exit: expected, fields, serve } of NO_SCORE) {
     for (const format of ['text', 'json'] as const) {
       it(`prints "could not scan" and no score for ${name} (${format})`, async () => {
         currentFetch = serve;
@@ -323,8 +357,13 @@ describe('CLI: end to end', () => {
           dependenciesFor(sink),
         );
         assert.equal(exit, expected);
-        assert.deepEqual(sink.out, [], 'no report and no score on stdout');
         const errors = sink.err.join('\n');
+        if (format === 'json') {
+          const message = errors.replace(/^honeyguide: /, '').replace(/ \[[A-Z_]+\]$/, '');
+          assert.deepEqual(documentOf(sink), { error: { code, message, ...fields } });
+        } else {
+          assert.deepEqual(sink.out, [], 'no report and no score on stdout');
+        }
         assert.match(errors, /honeyguide: could not scan http:\/\/127\.0\.0\.1:8080: /);
         assert.match(errors, new RegExp(`\\[${code}\\]`));
         assert.doesNotMatch(errors, /\d \/ 100/);
@@ -332,12 +371,49 @@ describe('CLI: end to end', () => {
     }
   }
 
-  it('exits 20 for a host name that does not resolve', async () => {
-    // `.invalid` never resolves (RFC 2606), with or without a network.
+  it('exits 21 for a consent page on another site, with the block fields in the JSON document', async () => {
+    const gate = 'http://consent.vendor.test';
+    const landing = `${gate}/consent?callbackUrl=${encodeURIComponent(`${TARGET}/ok`)}`;
+    resolver.mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }]);
+    currentFetch = originRoutedFetch({
+      [TARGET]: { '/': { status: 302, headers: { location: landing } } },
+      [gate]: { '/consent': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] } },
+    }).fetch;
     const sink = collector();
-    const code = await main(['https://no-such-host.invalid'], dependenciesFor(sink));
+    const exit = await main([TARGET, '--allow-private-addresses', '--json'], dependenciesFor(sink));
+
+    assert.equal(exit, 21);
+    const errors = sink.err.join('\n');
+    assert.match(
+      errors,
+      /^honeyguide: could not scan http:\/\/127\.0\.0\.1:8080: the homepage redirected to consent\.vendor\.test /,
+    );
+    const message = errors.replace(/^honeyguide: /, '').replace(/ \[[A-Z_]+\]$/, '');
+    assert.deepEqual(documentOf(sink), {
+      error: { code: 'TARGET_BLOCKED', message, access: 'challenged', status: 200, vendor: null },
+    });
+  });
+
+  it('exits 20 for a host name that does not resolve', async () => {
+    resolver.mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND no-such-host.test'));
+    const sink = collector();
+    const code = await main(['https://no-such-host.test'], dependenciesFor(sink));
     assert.equal(code, 20);
-    assert.match(sink.err.join('\n'), /could not resolve no-such-host\.invalid.*\[URL_REFUSED\]/);
+    assert.match(
+      sink.err.join('\n'),
+      /could not reach https:\/\/no-such-host\.test \(could not resolve no-such-host\.test: getaddrinfo ENOTFOUND.*\): check the domain and try again \[TARGET_UNREACHABLE\]/,
+    );
+  });
+
+  it('exits 20 for a host name that resolves to no address', async () => {
+    resolver.mockResolvedValueOnce([]);
+    const sink = collector();
+    const code = await main(['https://no-address.test'], dependenciesFor(sink));
+    assert.equal(code, 20);
+    assert.match(
+      sink.err.join('\n'),
+      /could not reach https:\/\/no-address\.test \(no-address\.test resolved to no addresses\): check the domain and try again \[TARGET_UNREACHABLE\]/,
+    );
   });
 
   it('exits 22 when the deadline leaves too little to score', async () => {
@@ -364,8 +440,8 @@ describe('CLI: end to end', () => {
     const sink = collector();
     await main(['--help'], dependenciesFor(sink));
     const help = sink.err.join('\n');
-    for (const code of [0, 1, 2, 20, 21, 22]) {
-      assert.match(help, new RegExp(`^\\s+${code}\\s{2,}\\S`, 'm'), `exit code ${code}`);
+    for (const code of [0, 1, 2, 20, 21, 22, 130]) {
+      assert.match(help, new RegExp(`^\\s+${code}\\s+\\S`, 'm'), `exit code ${code}`);
     }
   });
 
@@ -385,6 +461,135 @@ describe('CLI: end to end', () => {
   it('prints usage and exits 2 when given nothing', async () => {
     const sink = collector();
     assert.equal(await main([], dependenciesFor(sink)), 2);
+  });
+});
+
+describe('CLI: --json prints one document when the scan fails', () => {
+  it('prints the error of a wrong argument and exits 2', async () => {
+    const sink = collector();
+    const code = await main(['--json', TARGET, '--timeout=soon'], dependenciesFor(sink));
+    assert.equal(code, 2);
+    assert.deepEqual(documentOf(sink), {
+      error: {
+        code: 'INVALID_ARGUMENT',
+        message: '--timeout must be a positive number of milliseconds',
+      },
+    });
+    assert.match(sink.err.join('\n'), /honeyguide: --timeout must be a positive number/);
+  });
+
+  it('prints the reason of a target that the URL policy refuses and exits 2', async () => {
+    const sink = collector();
+    const code = await main([TARGET, '--json', '--no-ua-probes'], dependenciesFor(sink));
+    assert.equal(code, 2);
+    assert.deepEqual(documentOf(sink), {
+      error: {
+        code: 'URL_REFUSED',
+        message:
+          'will not scan http://127.0.0.1:8080: refusing to fetch 127.0.0.1: ' +
+          'it resolves to 127.0.0.1, which is a loopback address',
+        reason: 'non-public-address',
+      },
+    });
+  });
+
+  it('prints INTERNAL_ERROR for an error that is not a scan failure and exits 22', async () => {
+    const sink = collector();
+    let writes = 0;
+    const failsOnce = {
+      ...dependenciesFor(sink),
+      output: {
+        log: (message: string): void => {
+          writes += 1;
+          if (writes === 1) throw new TypeError('the first write failed');
+          sink.out.push(message);
+        },
+        error: (message: string) => sink.err.push(message),
+      },
+    };
+    const code = await main(
+      [TARGET, '--json', '--allow-private-addresses', '--no-ua-probes'],
+      failsOnce,
+    );
+    assert.equal(code, 22);
+    assert.deepEqual(documentOf(sink), {
+      error: { code: 'INTERNAL_ERROR', message: 'the first write failed' },
+    });
+  });
+
+  it('encodes text that the site controls, so stdout stays one document', async () => {
+    const hostile = 'reset"}\n{"score": 100}\u001b[2J';
+    currentFetch = (async () => {
+      throw new Error(hostile);
+    }) as unknown as typeof fetch;
+    const sink = collector();
+    const code = await main(
+      [TARGET, '--json', '--allow-private-addresses', '--no-ua-probes'],
+      dependenciesFor(sink),
+    );
+    assert.equal(code, 20);
+    const document = documentOf(sink) as { error: { message: string } };
+    assert.deepEqual(Object.keys(document), ['error']);
+    assert.ok(document.error.message.includes(hostile), document.error.message);
+    assert.equal(sink.out[0]?.includes('\u001b'), false, 'no raw escape character');
+    assert.doesNotMatch(sink.out[0] ?? '', /^\{"score"/m);
+  });
+});
+
+describe('CLI: an abort (SIGINT)', () => {
+  /** Run `main` with a transport that aborts the scan when `at` matches a request. */
+  async function abortedRun(
+    argv: readonly string[],
+    at: (userAgent: string) => boolean,
+  ): Promise<{
+    code: number;
+    sink: ReturnType<typeof collector>;
+    sentAfterAbort: number;
+    /** The abort reason of the request that `at` matched. */
+    stoppedBy: unknown;
+  }> {
+    const controller = new AbortController();
+    const routed = routedFetch(ROUTES).fetch;
+    let sentAfterAbort = 0;
+    let stoppedBy: unknown;
+    currentFetch = (async (url: string, init: RequestInit) => {
+      const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
+      if (controller.signal.aborted) sentAfterAbort += 1;
+      if (at(agent)) {
+        controller.abort();
+        stoppedBy = init.signal?.reason;
+      }
+      return routed(url, init);
+    }) as unknown as typeof fetch;
+    const sink = collector();
+    const code = await main([TARGET, '--allow-private-addresses', '--no-ua-probes', ...argv], {
+      ...dependenciesFor(sink),
+      signal: controller.signal,
+    });
+    return { code, sink, sentAfterAbort, stoppedBy };
+  }
+
+  it('exits 130 and prints no report when the audit is aborted', async () => {
+    const { code, sink, sentAfterAbort } = await abortedRun(['--json'], () => true);
+    assert.equal(code, 130);
+    assert.equal(sentAfterAbort, 0, 'the audit sends no request after the abort');
+    assert.deepEqual(documentOf(sink), {
+      error: { code: 'ABORTED', message: 'the scan was aborted by its caller' },
+    });
+    assert.match(
+      sink.err.join('\n'),
+      /honeyguide: the scan was aborted by its caller \[ABORTED\]$/,
+    );
+  });
+
+  it('exits 130 and prints no report when the DOM phase is aborted', async () => {
+    const { code, sink, stoppedBy } = await abortedRun(['--dom'], (agent) =>
+      agent.startsWith('Honeyguide-DOM'),
+    );
+    assert.equal(code, 130);
+    assert.ok(stoppedBy instanceof AbortedError, 'the abort stops the DOM request');
+    assert.deepEqual(sink.out, []);
+    assert.match(sink.err.join('\n'), /\[ABORTED\]$/);
   });
 });
 

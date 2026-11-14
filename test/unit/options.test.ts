@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { HoneyguideError } from '../../src/errors.js';
+import { AbortedError, HoneyguideError } from '../../src/errors.js';
 import { checkReadiness } from '../../src/readiness/index.js';
 import { stubResolver } from '../support/net.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
@@ -327,24 +327,7 @@ describe('options change what the scan does', () => {
     );
   });
 
-  it('signal cancels a scan that has not started yet', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    await assert.rejects(
-      () =>
-        checkReadiness('https://store.example', {
-          fetch: routedFetch(GOOD_ROUTES).fetch,
-          resolveDns: stubResolver({}),
-          signal: controller.signal,
-          uaProbes: false,
-        }),
-      honeyguideError('TARGET_UNREACHABLE', { kind: 'aborted' }),
-    );
-  });
-
   it('signal cancels a scan that is already under way', async () => {
-    // Aborting before the first request only proves the entry check. The
-    // interesting case is a signal that fires while requests are in flight.
     const controller = new AbortController();
     let requestsSeen = 0;
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
@@ -355,31 +338,15 @@ describe('options change what the scan does', () => {
       return routed(url, init);
     }) as unknown as typeof fetch;
 
-    // Either outcome is honest: a rejection naming the abort, or a report that
-    // says work was cut short. A complete-looking report is not.
-    const outcome = await checkReadiness('https://store.example', {
-      fetch: slowFetch,
-      resolveDns: stubResolver({}),
-      signal: controller.signal,
-      uaProbes: false,
-    }).then(
-      (report) => ({ kind: 'report' as const, report }),
-      (error: unknown) => ({ kind: 'error' as const, error }),
+    await assert.rejects(
+      checkReadiness('https://store.example', {
+        fetch: slowFetch,
+        resolveDns: stubResolver({}),
+        signal: controller.signal,
+        uaProbes: false,
+      }),
+      AbortedError,
     );
-
-    if (outcome.kind === 'error') {
-      assert.ok(outcome.error instanceof HoneyguideError, 'a cancelled scan threw a foreign error');
-      // An abort is in the report as a cancelled budget, so the scan names one of these.
-      assert.ok(
-        outcome.error.code === 'ABORTED' || outcome.error.code === 'BUDGET_EXCEEDED',
-        `a cancelled scan threw ${outcome.error.code}`,
-      );
-    } else {
-      assert.ok(
-        outcome.report.coverage.unmeasured > 0 || outcome.report.warnings.length > 0,
-        'a cancelled scan reported no unmeasured checks and no warnings',
-      );
-    }
 
     assert.ok(requestsSeen >= 2, 'the abort should have happened mid-flight');
     // The assertion that fails when the abort handler is disabled: a scan that

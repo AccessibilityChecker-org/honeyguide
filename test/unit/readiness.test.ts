@@ -1226,7 +1226,7 @@ describe('readiness: DNS is a required control', () => {
           fetch: validFetch,
           resolveDns: stubResolver({ 'example.com': [] }),
         }),
-      honeyguideError('URL_REFUSED', { origin: 'https://example.com', reason: 'dns-failure' }),
+      honeyguideError('TARGET_UNREACHABLE', { origin: 'https://example.com', kind: 'dns' }),
     );
   });
 });

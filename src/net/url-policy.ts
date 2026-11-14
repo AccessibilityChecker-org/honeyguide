@@ -98,6 +98,12 @@ function article(word: string): string {
   return /^[aeiou]/i.test(word) ? 'an' : 'a';
 }
 
+/**
+ * The refusal reasons that mean "the name gave no address". The policy still
+ * refuses the request, so no connection starts without a checked address.
+ */
+export const NO_ADDRESS_REASONS: ReadonlySet<string> = new Set(['dns-failure', 'dns-empty']);
+
 export class UrlPolicy {
   private readonly allowPrivateAddresses: boolean;
   private readonly allowedHosts: readonly string[] | null;

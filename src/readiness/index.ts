@@ -25,6 +25,7 @@
  */
 
 import {
+  AbortedError,
   BudgetExceededError,
   InvalidArgumentError,
   TargetBlockedError,
@@ -32,11 +33,12 @@ import {
   UrlRefusedError,
   errorMessage,
 } from '../errors.js';
+import type { HoneyguideError } from '../errors.js';
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
-import type { HttpResponse } from '../net/http-client.js';
+import type { HttpResponse, RequestFailure } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
-import { UrlPolicy } from '../net/url-policy.js';
+import { NO_ADDRESS_REASONS, UrlPolicy } from '../net/url-policy.js';
 import type { DnsResolver } from '../net/url-policy.js';
 import type { JsonRecord } from '../validate.js';
 import {
@@ -62,7 +64,7 @@ import { discoveryChecks } from './checks/discovery.js';
 import { machineContentChecks } from './checks/machine-content.js';
 import { protocolChecks } from './checks/protocols.js';
 import { securityChecks } from './checks/security.js';
-import { describeBlock } from './bot-protection.js';
+import { classifyAccess, describeBlock } from './bot-protection.js';
 import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
 import { probeMcpQuality, probeOrigin } from './mcp-probe.js';
@@ -271,7 +273,7 @@ export interface ReadinessOptions {
   maxResponseBytes?: number;
   /** Interior pages to sample. Default 4. */
   interiorPageLimit?: number;
-  /** Cancel the scan. Checks that did not run are reported as unmeasured. */
+  /** Cancel the scan. The scan then rejects with `AbortedError`, at each phase. */
   signal?: AbortSignal;
   /** Permit non-public addresses. Only for scanning a host you control. */
   allowPrivateAddresses?: boolean;
@@ -509,6 +511,7 @@ export function normaliseSite(site: unknown): string {
  * @throws {TargetUnreachableError} the homepage could not be fetched at all
  * @throws {TargetBlockedError}     the site answered the scanner with a block or a bot challenge
  * @throws {UrlRefusedError}        the target itself is not a permitted destination
+ * @throws {AbortedError}           the caller aborted the scan with `options.signal`
  */
 export async function checkReadiness(
   site: string,
@@ -636,6 +639,10 @@ function pageOn(url: unknown, origin: string): string {
  * Build the transport, budget and client for one call, and close the transport
  * however the call ends, so a rejected scan does not leave sockets holding the
  * process open.
+ *
+ * The signal of the caller decides here whether the scan was aborted, not the
+ * failure of one request: a transport can hide the abort reason, and a late
+ * abort leaves a report.
  */
 async function withTransport<T>(
   validated: ValidatedOptions,
@@ -660,11 +667,15 @@ async function withTransport<T>(
     maxConcurrent: resolved.maxConcurrent,
     defaultMaxBytes: resolved.maxResponseBytes,
   });
-  try {
-    return await work(http);
-  } finally {
-    await pinned?.close();
-  }
+  const outcome = await work(http).then(
+    (data) => ({ ok: true as const, data }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+  const aborted = budget.aborted;
+  await pinned?.close();
+  if (aborted) throw new AbortedError();
+  if (!outcome.ok) throw outcome.error;
+  return outcome.data;
 }
 
 /** The origin fan-out, plus the MCP probe when asked for: everything a page scan reuses. */
@@ -676,8 +687,7 @@ async function originPhase(
   const context = await buildOriginContext(http, origin, resolved);
   if ('reached' in context) {
     if (context.gate !== undefined) throw gateError(origin, context.home, context.gate);
-    if (context.homeAccess !== null) throw blockedError(origin, context.homeAccess, { origin });
-    assertResponseReachable(context.home, origin);
+    rejectUnreadable(context.home, context.homeAccess, { origin });
   }
   const rateLimitedBefore = http.rateLimited;
   await runOriginProbes(http, context, resolved);
@@ -753,8 +763,12 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
-  // Before the checks: some of them send requests of their own.
-  assertReachable(context, pageUrl);
+  // The origin checks alone pass the two-thirds rule, so without this a blocked
+  // page gets a score. Before the checks: some of them send requests.
+  assertReadable(response, classifyAccess(response, context.document.text.length), {
+    origin: originContext.origin,
+    ...(isHomepage ? {} : { page: pageUrl }),
+  });
 
   const checks = await runChecks(context);
   await runPageProbe(context);
@@ -783,8 +797,7 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     finalUrl: new URL(response.url).href,
     ...(isHomepage ? {} : { page: pageUrl }),
     checkedAt: nowIso(),
-    access: context.pageAccess.access,
-    ...(context.pageAccess.vendor === null ? {} : { blockedBy: context.pageAccess.vendor }),
+    access: 'ok',
     score,
     tier,
     label,
@@ -815,7 +828,7 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
  * exists to prevent, so say what actually happened instead.
  *
  * A backstop, not a normal path: a homepage that never answered is rejected
- * earlier by `assertReachable`, and one that did leaves the checks that read
+ * earlier by `assertReadable`, and one that did leaves the checks that read
  * only it measurable however small the budget. This catches the case where
  * some future change breaks that.
  */
@@ -864,15 +877,11 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
     ': a score from what is left would not describe the site.';
   const details = { origin: context.origin, measuredWeight: measured, applicableWeight: total };
 
-  if (context.pageAccess.access !== 'ok') {
-    throw blockedError(context.page.requestedUrl, context.pageAccess, details);
-  }
-
   // The class and the advice have to match what actually went wrong.
   // Throwing `BudgetExceededError` with "raise maxRequests" for an origin that
   // stopped answering sends a caller to enlarge a budget that was never spent,
-  // and a caller that retries on that error loops forever. `assertReachable`,
-  // twenty lines above, separates the same three causes carefully.
+  // and a caller that retries on that error loops forever.
+  // `assertResponseReachable` separates the same three causes carefully.
   const spent = context.budget.exhaustionReason;
   if (spent !== null) {
     throw new BudgetExceededError(
@@ -888,15 +897,30 @@ function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCh
 }
 
 /**
- * A homepage that cannot be fetched at all is not a scan result. Auditing a
- * site we never reached would only produce noise that reads like findings.
+ * A page that cannot be fetched at all, or that answers with a block, is not a
+ * scan result. Auditing a page we never read would only produce noise that
+ * reads like findings.
  *
  * A destination the URL policy refused keeps its own error code, so a caller
  * can tell "your scanner would not go there" apart from "that site is down".
  */
-function assertReachable(context: Pick<ScanContext, 'page'>, pageUrl: string): void {
-  if (context.page.failure === null) return;
-  assertResponseReachable(context.page, pageUrl);
+function assertReadable(
+  response: HttpResponse,
+  verdict: PageAccess,
+  details: { readonly origin: string; readonly page?: string },
+): void {
+  if (verdict.access !== 'ok') rejectUnreadable(response, verdict, details);
+}
+
+/** Throw the error for a response that is no page: no answer, or a block. */
+function rejectUnreadable(
+  response: HttpResponse,
+  verdict: PageAccess,
+  details: { readonly origin: string; readonly page?: string },
+): never {
+  const target = details.page ?? details.origin;
+  if (verdict.access === 'unreachable') assertResponseReachable(response, target);
+  throw blockedError(target, verdict, details);
 }
 
 /** The error for a page that answered the scanner with a block: there is no score to give. */
@@ -931,16 +955,29 @@ function assertResponseReachable(home: HttpResponse, target: string): never {
     );
   }
 
-  if (failure?.kind === 'refused') {
-    // A refusal is not a broken site, so it must not read like one.
-    throw new UrlRefusedError(failure.reason ?? 'refused', `will not scan ${target}: ${reason}`, {
-      details: { origin: target },
-    });
-  }
+  if (failure?.kind === 'refused') throw refusalError(failure, target);
   const kind = failure?.kind ?? 'network';
   throw new TargetUnreachableError(unreachableMessage(kind, target, reason), {
     details: { origin: target, kind, access: 'unreachable' },
   });
+}
+
+/**
+ * The policy also refuses a name that gave no address. That is a domain to
+ * check, not a target that the policy does not allow.
+ */
+function refusalError(failure: RequestFailure, target: string): HoneyguideError {
+  if (NO_ADDRESS_REASONS.has(failure.reason ?? '')) {
+    return new TargetUnreachableError(unreachableMessage('dns', target, failure.message), {
+      details: { origin: target, kind: 'dns', access: 'unreachable' },
+    });
+  }
+  // A refusal is not a broken site, so it must not read like one.
+  return new UrlRefusedError(
+    failure.reason ?? 'refused',
+    `will not scan ${target}: ${failure.message}`,
+    { details: { origin: target } },
+  );
 }
 
 /** The advice has to match the cause: "check the domain" is right only when no answer came at all. */

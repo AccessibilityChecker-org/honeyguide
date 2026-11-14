@@ -15,8 +15,15 @@ import { createPinnedFetch } from '../net/pinned-fetch.js';
 import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
 import { capNestingDepth } from '../html/document.js';
-import { UrlRefusedError, errorMessage, isHoneyguideError } from '../errors.js';
-import type { HoneyguideErrorCode } from '../errors.js';
+import {
+  AbortedError,
+  TargetBlockedError,
+  TargetUnreachableError,
+  UrlRefusedError,
+  errorMessage,
+  isHoneyguideError,
+} from '../errors.js';
+import type { HoneyguideError, HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
 import type {
@@ -28,6 +35,7 @@ import type {
 } from '../readiness/types.js';
 import { EXIT, USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
+import { printable, printableCopy, toJson } from './terminal.js';
 
 const BOLD = '\u001b[1m';
 const DIM = '\u001b[2m';
@@ -78,6 +86,8 @@ export interface MainDependencies {
    * so a test or an embedder that wants a stub has to hand it in here.
    */
   readonly fetch?: FetchLike;
+  /** Stops the scan. The bin shim aborts it on SIGINT. */
+  readonly signal?: AbortSignal;
 }
 
 export async function main(
@@ -97,21 +107,49 @@ export async function main(
   try {
     args = parseArgs(argv);
   } catch (error) {
-    output.error(`honeyguide: ${errorMessage(error)}`);
+    output.error(`honeyguide: ${printable(errorMessage(error))}`);
+    // The arguments did not parse, so the token is the only sign that the
+    // caller reads stdout as JSON.
+    if (argv.includes('--json')) output.log(errorDocument(error));
     return EXIT.usage;
   }
 
   try {
-    return await runScan(args, { output, paint }, dependencies.fetch);
+    return await runScan(args, { output, paint }, dependencies);
   } catch (error) {
-    const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
-    output.error(`honeyguide: ${errorMessage(error)}${code}`);
-    return exitCodeFor(error);
+    return scanFailure(error, output, args.json);
   }
 }
 
-/** The URL policy reasons that mean "the name gave no address", not "this target is not allowed". */
-const DNS_REASONS: ReadonlySet<string> = new Set(['dns-failure', 'dns-empty']);
+/** The text of a failed scan for a person on stderr, the document for `--json` on stdout. */
+function scanFailure(error: unknown, output: OutputStream, json: boolean): number {
+  const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
+  output.error(`honeyguide: ${printable(errorMessage(error))}${code}`);
+  if (json) output.log(errorDocument(error));
+  return isHoneyguideError(error) ? EXIT_BY_ERROR[error.code] : EXIT.incomplete;
+}
+
+/**
+ * The `--json` document of a run that gives no report. Its only key is
+ * `error`, which a report never has, so no reader takes it for a report.
+ */
+function errorDocument(error: unknown): string {
+  const fields = isHoneyguideError(error)
+    ? { code: error.code, message: errorMessage(error), ...classFields(error) }
+    : { code: 'INTERNAL_ERROR', message: errorMessage(error) };
+  return toJson({ error: fields });
+}
+
+function classFields(error: HoneyguideError): Readonly<Record<string, unknown>> {
+  if (error instanceof TargetBlockedError) {
+    return { access: error.access, status: error.status, vendor: error.vendor };
+  }
+  if (error instanceof TargetUnreachableError) {
+    return { access: error.details['access'], kind: error.details['kind'] };
+  }
+  if (error instanceof UrlRefusedError) return { reason: error.reason };
+  return {};
+}
 
 /** A record over each code, so a new error code without an exit code is a compile error. */
 const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
@@ -122,19 +160,15 @@ const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
   RESPONSE_TOO_LARGE: EXIT.incomplete,
   BUDGET_EXCEEDED: EXIT.incomplete,
   DEADLINE_EXCEEDED: EXIT.incomplete,
-  ABORTED: EXIT.incomplete,
+  ABORTED: EXIT.interrupted,
   UNSUPPORTED_ENVIRONMENT: EXIT.incomplete,
 };
 
-function exitCodeFor(error: unknown): number {
-  if (!isHoneyguideError(error)) return EXIT.incomplete;
-  if (error instanceof UrlRefusedError && DNS_REASONS.has(error.reason)) return EXIT.unreachable;
-  return EXIT_BY_ERROR[error.code];
-}
-
-function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): ReadinessOptions {
+function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): ReadinessOptions {
+  const { fetch: transport, signal } = dependencies;
   return {
     ...(transport === undefined ? {} : { fetch: transport as typeof fetch }),
+    ...(signal === undefined ? {} : { signal }),
     probe: args.probe,
     probeAllowCrossOrigin: args.probeAllowCrossOrigin,
     probeCallUnknownTool: args.probeCallUnknownTool,
@@ -148,7 +182,7 @@ function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): Re
 async function runScan(
   args: ParsedArgs,
   renderer: Renderer,
-  transport: FetchLike | undefined,
+  dependencies: MainDependencies,
 ): Promise<number> {
   const { output, paint } = renderer;
   if (!args.json) {
@@ -156,21 +190,23 @@ async function runScan(
     output.error(
       paint(
         DIM,
-        `  scanning ${args.target}: about ${ESTIMATED_REQUESTS} polite requests plus redirect hops, at most ${seconds}s`,
+        `  scanning ${printable(args.target)}: about ${ESTIMATED_REQUESTS} polite requests plus redirect hops, at most ${seconds}s`,
       ),
     );
   }
 
-  const report = await checkReadiness(args.target, scanOptionsFrom(args, transport));
-  const dom = args.dom ? await domPhase(args, report, transport) : null;
+  const report = await checkReadiness(args.target, scanOptionsFrom(args, dependencies));
+  const dom = args.dom ? await domPhase(args, report, dependencies) : null;
+  // The DOM phase reports each failure in its summary, so an abort needs this.
+  if (dependencies.signal?.aborted === true) throw new AbortedError();
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
-    output.log(JSON.stringify({ ...report, dom }, null, 2));
+    output.log(toJson({ ...report, dom }));
     return failed ? EXIT.gateFailed : EXIT.ok;
   }
 
-  renderReport(report, dom, renderer);
+  renderReport(printableCopy(report), printableCopy(dom), renderer);
   if (failed) {
     const detail = `${describeGate(args.gate)} (got ${report.score}, ${report.tier})`;
     output.error(paint(RED, `  gate failed: ${detail}`));
@@ -386,7 +422,7 @@ function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): v
 async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
-  transport: FetchLike | undefined,
+  { fetch: transport, signal }: MainDependencies,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;
@@ -405,6 +441,7 @@ async function domPhase(
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
       timeoutMs,
+      signal,
     });
   } finally {
     await chosen.close();
@@ -437,6 +474,7 @@ interface RunDomScanOptions {
   /** The same wall-clock limit the banner promised, not a second hidden one. */
   readonly deadlineMs: number;
   readonly timeoutMs: number;
+  readonly signal: AbortSignal | undefined;
 }
 
 async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
@@ -453,6 +491,7 @@ async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
       deadlineMs: options.deadlineMs,
       maxTotalBytes: DOM_HTML_CAP,
       maxRequests: 4,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     const client = new HttpClient({
       fetchImpl: options.fetchImpl,
