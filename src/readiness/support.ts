@@ -390,6 +390,17 @@ export function isCutOpenApiDocument(response: HttpResponse): boolean {
  * number, and `securitySchemes` may be an array.
  */
 /**
+ * The time that the library has to resolve the references of one document.
+ *
+ * The library reads a value again for each `$ref` that reaches it. A chain of
+ * 20 schemas with two references each to the next schema held the scan for 7
+ * seconds, and each schema more doubles that time. No deadline can stop
+ * synchronous code. Of 8 public documents, the largest (14 MB) resolves in
+ * 1.6 seconds, and the largest below 2 MiB in 0.3 seconds.
+ */
+const RESOLVE_TIMEOUT_MS = 3_000;
+
+/**
  * Options that keep a stranger's document from reaching anything.
  *
  * A `$ref` may point at any URL or file path, and a dereferencer follows them
@@ -401,7 +412,15 @@ export function isCutOpenApiDocument(response: HttpResponse): boolean {
 const OFFLINE_PARSE = {
   resolve: { external: false, file: false, http: false },
   dereference: { circular: 'ignore' },
+  timeoutMs: RESOLVE_TIMEOUT_MS,
 } as const;
+
+/** True for the error of the library when `timeoutMs` ends the resolution. */
+function isResolveTimeout(error: unknown): boolean {
+  return error instanceof Error && error.name === 'TimeoutError';
+}
+
+const TOO_MANY_VALUES = 'its references resolve to more values than the scanner validates';
 
 /** A 3.x version after 3.1, for which the library has no schema. */
 const LATER_MINOR_VERSION = /^3\.(?:[2-9]|\d{2,})\.\d+$/;
@@ -480,6 +499,9 @@ async function validateDocument(
     );
     return { result, validationProblem: null, unvalidatedVersion: null };
   } catch (error) {
+    if (isResolveTimeout(error)) {
+      return { result: spec, validationProblem: TOO_MANY_VALUES, unvalidatedVersion: null };
+    }
     // The library refuses to resolve the references of a later 3.x version.
     // A `$ref` resolves the same way in each 3.x version.
     const later = LATER_MINOR_VERSION.test(version);

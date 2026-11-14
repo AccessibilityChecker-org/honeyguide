@@ -203,6 +203,12 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- An OpenAPI document can no longer hold the scan with its references. The scanner gives
+  the library 3 seconds to resolve the `$ref` values of one document. A document that
+  needs more is not validated, and `openapi-quality` reports "its references resolve to
+  more values than the scanner validates". Before, a document of 3 KB with 20 nested
+  schemas held the scan for 7 seconds, each schema more doubled that time, and
+  `--deadline` did not stop it.
 - A response body that a connection reset cuts short is now a `network` failure. Before,
   a streamed body gave the partial content as a complete page (or a false `budget`
   failure), and a fetch without a stream gave an empty page with status 200. The client
