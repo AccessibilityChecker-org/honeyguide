@@ -22,7 +22,8 @@ most rules fastest.
       focus-trap / no-escape modals, iframe interaction without title, infinite-scroll with
       no paginated fallback, shadow-DOM labeling gaps
 - [x] oxlint, oxfmt and TypeScript type checks, run together by `npm run check`
-- [ ] Published API reference
+- [x] API reference in `docs/api/`, generated from the TSDoc comments
+- [ ] A hosted site for the API reference
 
 ## Later
 

@@ -76,6 +76,7 @@
     "test:properties": "vitest run test/properties",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run dead-code && npm test",
     "docs": "npm run build && node scripts/generate-docs.js",
+    "docs:api": "npm run build && node scripts/docs/generate-api-docs.mjs && oxfmt docs/api",
     "prepack": "npm run build",
     "example": "node examples/scan-url.js",
     "example:readiness": "node examples/check-readiness.js",

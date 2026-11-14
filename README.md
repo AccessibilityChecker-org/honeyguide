@@ -261,6 +261,8 @@ The package has these entry points:
 | `honeyguide/browser`        | The entry point for a bundler that targets a browser             |
 | `honeyguide/browser-bundle` | One browser script with no imports                               |
 
+The [API reference](./docs/api/README.md) lists each exported name of these entry points.
+
 ### Running the rules in a real browser
 
 The package contains the rules as one browser script with no imports. To run them in a
@@ -315,6 +317,8 @@ The final test is a real agent that does the tasks of your site.
 
 ## More documentation
 
+- [docs/api/](./docs/api/README.md): the API reference, with each exported name and its
+  declaration.
 - [docs/readiness.md](./docs/readiness.md): each check, the scoring model, the options
   and the errors.
 - [docs/requests.md](./docs/requests.md): each request that the scanner sends.

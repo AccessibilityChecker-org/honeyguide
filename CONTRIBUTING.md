@@ -60,6 +60,7 @@ npm run test:properties  # the property tests alone; docs/testing.md says what t
 npm run test:coverage    # the tests with a coverage report in coverage/
 npm run build     # compile src/ to dist/
 npm run docs      # generate docs/rules/ again from the registry
+npm run docs:api  # generate docs/api/ again from the type declarations
 npm run lint:fix  # correct what the linter can correct
 npm run format    # apply oxfmt
 npm run dead-code # fallow: unused files, exports and dependencies
