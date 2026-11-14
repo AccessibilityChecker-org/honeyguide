@@ -547,9 +547,6 @@ async function validateDocument(
     );
     return { result, validationProblem: null, unvalidatedVersion: null };
   } catch (error) {
-    if (isResolveTimeout(error)) {
-      return { result: spec, validationProblem: TOO_MANY_VALUES, unvalidatedVersion: null };
-    }
     // The library refuses to resolve the references of a later 3.x version.
     // A `$ref` resolves the same way in each 3.x version.
     const later = LATER_MINOR_VERSION.test(version);
