@@ -199,6 +199,12 @@ describe('URL policy: schemes, credentials and hostnames', () => {
     assert.equal(await refusalReason(policy, 'http://printer.local/'), 'local-hostname');
   });
 
+  it('refuses a local namespace that ends with the dot of the DNS root', async () => {
+    assert.equal(await refusalReason(policy, 'http://localhost./'), 'local-hostname');
+    assert.equal(await refusalReason(policy, 'http://redis.internal./'), 'local-hostname');
+    assert.equal(await refusalReason(policy, 'http://printer.LOCAL./'), 'local-hostname');
+  });
+
   it('refuses a URL that is not absolute', async () => {
     assert.equal(await refusalReason(policy, '/relative/path'), 'unparseable');
   });

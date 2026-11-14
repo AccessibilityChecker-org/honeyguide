@@ -203,6 +203,9 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- The URL policy refuses a local name that ends with the dot of the DNS root, such as
+  `localhost.` or `redis.internal.`, before DNS. Before, only the name without the dot
+  got the `local-hostname` refusal, and the other form went to the resolver.
 - The URL policy now refuses each IPv6 address outside global unicast (2000::/3), and
   the reserved blocks 2001::/23 and 3fff::/20 inside it. Before, the policy took an IPv6
   address for public when no block of its list matched. That let through the local-use
