@@ -24,6 +24,8 @@ const REQUIRED = [
   'bin/honeyguide.js',
   // The bin file imports this one.
   'dist/cli/main.js',
+  // The command starts this file as a child process for `--dom`.
+  'dist/cli/dom-child.js',
 ];
 
 /** Nothing matching these may ever be published. */

@@ -35,6 +35,7 @@ const COMPLETE = [
   'SECURITY.md',
   'bin/honeyguide.js',
   'dist/cli/main.js',
+  'dist/cli/dom-child.js',
   ...EXPORT_TARGETS,
 ];
 

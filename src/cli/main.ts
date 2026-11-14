@@ -6,8 +6,6 @@
  * interesting happens here.
  */
 
-import type { JSDOM as JsdomConstructor } from 'jsdom';
-
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
 import type { FetchLike } from '../net/http-client.js';
@@ -35,6 +33,14 @@ import type {
 } from '../readiness/types.js';
 import { EXIT, USAGE, describeGate, gateFails, parseArgs } from './args.js';
 import type { ParsedArgs } from './args.js';
+import { scanInChild } from './dom-scan.js';
+import type { DomChildOverrides, DomStop } from './dom-scan.js';
+import {
+  MAX_STYLE_SHEETS,
+  MAX_STYLE_SHEET_REQUESTS,
+  MAX_STYLE_SHEET_TOTAL_BYTES,
+  requestSheet,
+} from './style-sheets.js';
 import { printable, printableCopy, toJson } from './terminal.js';
 
 const BOLD = '\u001b[1m';
@@ -59,6 +65,8 @@ const IMPACT_COLOUR: Readonly<Record<Impact, string>> = { high: RED, medium: YEL
 
 const MAX_LISTED_FIXES = 5;
 const DOM_HTML_CAP = 2 * 1024 * 1024;
+/** The home page and its redirect hops. */
+const DOM_PAGE_REQUESTS = 4;
 
 // The library's own defaults, restated so the banner, the audit and `--dom`
 // cannot disagree about what the user was promised.
@@ -88,6 +96,7 @@ export interface MainDependencies {
   readonly fetch?: FetchLike;
   /** Stops the scan. The bin shim aborts it on SIGINT. */
   readonly signal?: AbortSignal;
+  readonly domChild?: DomChildOverrides;
 }
 
 export async function main(
@@ -179,31 +188,31 @@ function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): Read
   };
 }
 
+/** What the scan will send, said before the first request. */
+function banner(args: ParsedArgs): string {
+  const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
+  const sheets = args.styleSheets ? ` and at most ${MAX_STYLE_SHEETS} style sheets` : '';
+  const dom = args.dom ? `, plus the home page${sheets} for --dom` : '';
+  return `  scanning ${printable(args.target)}: about ${ESTIMATED_REQUESTS} polite requests plus redirect hops${dom}, at most ${seconds}s`;
+}
+
 async function runScan(
   args: ParsedArgs,
   renderer: Renderer,
   dependencies: MainDependencies,
 ): Promise<number> {
   const { output, paint } = renderer;
-  if (!args.json) {
-    const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
-    output.error(
-      paint(
-        DIM,
-        `  scanning ${printable(args.target)}: about ${ESTIMATED_REQUESTS} polite requests plus redirect hops, at most ${seconds}s`,
-      ),
-    );
-  }
+  if (!args.json) output.error(paint(DIM, banner(args)));
 
   const report = await checkReadiness(args.target, scanOptionsFrom(args, dependencies));
-  const dom = args.dom ? await domPhase(args, report, dependencies) : null;
+  const dom = args.dom ? await domPhase(args, report, dependencies, output) : null;
   // The DOM phase reports each failure in its summary, so an abort needs this.
   if (dependencies.signal?.aborted === true) throw new AbortedError();
   const failed = gateFails(report, args.gate);
 
   if (args.json) {
     output.log(toJson({ ...report, dom }));
-    return failed ? EXIT.gateFailed : EXIT.ok;
+    return exitCodeOf(failed, dom);
   }
 
   renderReport(printableCopy(report), printableCopy(dom), renderer);
@@ -211,7 +220,16 @@ async function runScan(
     const detail = `${describeGate(args.gate)} (got ${report.score}, ${report.tier})`;
     output.error(paint(RED, `  gate failed: ${detail}`));
   }
-  return failed ? EXIT.gateFailed : EXIT.ok;
+  return exitCodeOf(failed, dom);
+}
+
+/**
+ * A limit that stops the DOM phase leaves the run unfinished. That comes
+ * before the gate, because the gate result is then not the whole answer.
+ */
+function exitCodeOf(gateFailed: boolean, dom: DomSummary | null): number {
+  if (dom?.stopped !== undefined) return EXIT.incomplete;
+  return gateFailed ? EXIT.gateFailed : EXIT.ok;
 }
 
 interface Renderer {
@@ -221,8 +239,21 @@ interface Renderer {
 
 interface DomSummary {
   readonly error?: string;
+  /** With `error`, when a limit or the caller stopped the DOM phase. */
+  readonly stopped?: DomStop;
   readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
   readonly incomplete?: readonly { id: string; nodes: number }[];
+  /** The external style sheets that jsdom applied for the findings. */
+  readonly readStyleSheets?: number;
+  /**
+   * The external style sheets that a browser applies and this scan did not
+   * read. The scan cannot see what they hide or which cursor they give.
+   */
+  readonly unreadStyleSheets?: number;
+  /** The requests of the DOM phase: the home page, the sheets, and each redirect hop. */
+  readonly requests?: number;
+  /** Each host that got a request of the DOM phase. */
+  readonly hosts?: readonly string[];
 }
 
 function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer: Renderer): void {
@@ -400,8 +431,25 @@ function renderDom(dom: DomSummary, { output, paint }: Renderer): void {
       `    ${paint(YELLOW, '~')} ${finding.id}  ${paint(DIM, `${finding.nodes} node(s) need review`)}`,
     );
   }
+  renderStyleSheets(dom, { output, paint });
   output.log(
     `    ${paint(DIM, 'Static HTML only: run the browser example for the hydrated DOM.')}`,
+  );
+}
+
+function renderStyleSheets(dom: DomSummary, { output, paint }: Renderer): void {
+  const plural = (count: number, noun: string): string =>
+    `${count} ${noun}${count === 1 ? '' : 's'}`;
+  const read = plural(dom.readStyleSheets ?? 0, 'external style sheet');
+  const sent = `${plural(dom.requests ?? 0, 'request')} to ${(dom.hosts ?? []).join(', ')}`;
+  output.log(`    ${paint(DIM, `${read} read. ${sent}.`)}`);
+
+  const unread = dom.unreadStyleSheets ?? 0;
+  if (unread === 0) return;
+  const sheets = plural(unread, 'external style sheet');
+  output.log(`    ${paint(YELLOW, '!')} Not measured without a browser: the effect of ${sheets}.`);
+  output.log(
+    `      ${paint(DIM, 'They can hide an element that has a finding here, and they can give a pointer cursor.')}`,
   );
 }
 
@@ -422,27 +470,48 @@ function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): v
 async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
-  { fetch: transport, signal }: MainDependencies,
+  dependencies: MainDependencies,
+  output: OutputStream,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;
   if (remaining < MIN_DOM_DEADLINE_MS) {
-    return { error: `DOM scan skipped: the audit used the whole ${total}ms deadline` };
+    return {
+      error: `DOM scan skipped: the audit used the whole ${total}ms deadline`,
+      stopped: 'deadline',
+    };
   }
   // The same pinned transport the audit used, unless one was injected: `--dom`
   // is not a side door around address pinning any more than around the budget.
   const policy = new UrlPolicy({ allowPrivateAddresses: args.allowPrivateAddresses });
   const timeoutMs = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const chosen = await transportFor(transport, policy, timeoutMs);
+  const chosen = await transportFor(dependencies.fetch, policy, timeoutMs);
+  const stop = AbortSignal.any([
+    AbortSignal.timeout(remaining),
+    ...(dependencies.signal === undefined ? [] : [dependencies.signal]),
+  ]);
   try {
-    return await runDomScan({
+    const summary = await runDomScan({
       site: report.finalUrl,
       policy,
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
+      totalDeadlineMs: total,
       timeoutMs,
-      signal,
+      styleSheets: args.styleSheets,
+      stop,
+      child: dependencies.domChild ?? {},
+      // jsdom prints text of the page, so each line passes the same filter as the report.
+      stderr: (text) => {
+        for (const line of text.split('\n')) output.error(printable(line));
+      },
     });
+    // A request of this phase can meet the deadline before the child process
+    // does. The exit code must not depend on which of the two met it first.
+    const atDeadline = stop.aborted && dependencies.signal?.aborted !== true;
+    return summary.error !== undefined && atDeadline
+      ? { ...summary, stopped: 'deadline' }
+      : summary;
   } finally {
     await chosen.close();
   }
@@ -459,9 +528,9 @@ async function transportFor(
 }
 
 /**
- * Fetch the homepage and run the DOM rules over it.
+ * Fetch the homepage and its style sheets, and run the DOM rules over them.
  *
- * The fetch goes through the same URL policy, byte cap, deadline and
+ * Each fetch goes through the same URL policy, byte cap, deadline and
  * per-request timeout as the readiness audit, so `--dom` is not a side door
  * around any of them. It had its own hardcoded 30-second budget and never saw
  * `--deadline` or `--timeout`, so `--deadline=2000` was honoured for the audit
@@ -473,60 +542,63 @@ interface RunDomScanOptions {
   readonly fetchImpl: FetchLike;
   /** The same wall-clock limit the banner promised, not a second hidden one. */
   readonly deadlineMs: number;
+  /** The `--deadline` value of the whole command. */
+  readonly totalDeadlineMs: number;
   readonly timeoutMs: number;
-  readonly signal: AbortSignal | undefined;
+  /** False for `--no-style-sheets`: the scan then sends one request, for the home page. */
+  readonly styleSheets: boolean;
+  /** Stops the requests and the child process: the deadline, or the signal of the caller. */
+  readonly stop: AbortSignal;
+  readonly child: DomChildOverrides;
+  /** Prints what jsdom wrote to stderr. */
+  readonly stderr: (text: string) => void;
 }
 
 async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
-  const { site } = options;
-  let JSDOM: typeof JsdomConstructor;
-  try {
-    ({ JSDOM } = await import('jsdom'));
-  } catch {
-    return { error: 'jsdom not installed: run `npm i -D jsdom` to enable --dom' };
-  }
-
   try {
     const budget = new ScanBudget({
       deadlineMs: options.deadlineMs,
-      maxTotalBytes: DOM_HTML_CAP,
-      maxRequests: 4,
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      maxTotalBytes: DOM_HTML_CAP + MAX_STYLE_SHEET_TOTAL_BYTES,
+      maxRequests: DOM_PAGE_REQUESTS + MAX_STYLE_SHEET_REQUESTS,
+      signal: options.stop,
     });
+    // A sheet can be on a host that the user did not name, so the report
+    // lists each host that a request of this phase reached.
+    const hosts = new Set<string>();
     const client = new HttpClient({
-      fetchImpl: options.fetchImpl,
+      fetchImpl: async (url, init) => {
+        hosts.add(new URL(url).host);
+        return options.fetchImpl(url, init);
+      },
       policy: options.policy,
       budget,
       userAgent: 'Honeyguide-DOM/1.0',
       defaultMaxBytes: DOM_HTML_CAP,
       requestTimeoutMs: options.timeoutMs,
     });
-    const response = await client.get(site, { headers: { accept: 'text/html' } });
-    if (!response.ok) {
-      const reason = response.failure?.message ?? `HTTP ${response.status}`;
-      return { error: `DOM scan skipped: ${reason}` };
-    }
-
-    const { scanDom } = await import('../index.js');
-    // jsdom has no depth limit. A browser stops at `MAX_TREE_DEPTH`, and the
-    // rules read the ancestors of each node, so a deeper tree costs seconds.
-    const dom = new JSDOM(capNestingDepth(response.body), { url: response.url });
-    try {
-      const results = scanDom(dom.window.document);
-      return {
-        violations: results.violations.map((finding) => ({
-          id: finding.id,
-          agentImpact: finding.honeyguide.agentImpact,
-          nodes: finding.nodes.length,
-        })),
-        incomplete: results.incomplete.map((finding) => ({
-          id: finding.id,
-          nodes: finding.nodes.length,
-        })),
-      };
-    } finally {
-      dom.window.close();
-    }
+    const result = await scanInChild({
+      overrides: options.child,
+      stop: options.stop,
+      deadlineMs: options.totalDeadlineMs,
+      stderr: options.stderr,
+      page: async () => {
+        const response = await client.get(options.site, { headers: { accept: 'text/html' } });
+        if (!response.ok) {
+          const reason = response.failure?.message ?? `HTTP ${response.status}`;
+          return { error: `DOM scan skipped: ${reason}` };
+        }
+        // jsdom has no depth limit. A browser stops at `MAX_TREE_DEPTH`, and the
+        // rules read the ancestors of each node, so a deeper tree costs seconds.
+        return {
+          html: capNestingDepth(response.body),
+          url: response.url,
+          styleSheets: options.styleSheets,
+        };
+      },
+      sheet: async (url, origins) => requestSheet(client, url, origins),
+    });
+    if ('error' in result) return result;
+    return { ...result, requests: budget.snapshot().requestsMade, hosts: [...hosts] };
   } catch (error) {
     return { error: `DOM scan failed: ${errorMessage(error)}` };
   }

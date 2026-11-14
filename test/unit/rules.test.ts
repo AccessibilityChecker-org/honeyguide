@@ -10,7 +10,7 @@ import { describe, it } from 'vitest';
 
 import { scanDom } from '../../src/index.js';
 import { assertCostOrder, JSDOM_SCAN_ORDER } from '../support/cost.js';
-import { needsReview, outcomesOf, scanHtml, violated } from '../support/dom.js';
+import { needsReview, outcomesOf, scanHtml, violated, violatingNodes } from '../support/dom.js';
 
 describe('nonsemantic-control', () => {
   const only = 'nonsemantic-control';
@@ -291,6 +291,58 @@ describe('elements outside the accessibility tree are not barriers', () => {
       only: 'nonsemantic-control',
     });
     assert.equal(violated(shown, 'nonsemantic-control'), true);
+  });
+
+  it('does not report a control under hidden="until-found" in a browser', () => {
+    // Chrome gives the string 'until-found' for the `hidden` property and
+    // `display: block` for the element. jsdom gives `true`.
+    const dom = new JSDOM(
+      '<!doctype html><div id="panel" hidden="until-found"><div onclick="go()">Buy now</div></div>',
+    );
+    try {
+      const panel = dom.window.document.querySelector('#panel');
+      Object.defineProperty(panel, 'hidden', { value: 'until-found' });
+      const results = scanDom(dom.window.document as unknown as Document, {
+        rules: ['nonsemantic-control'],
+      });
+      assert.equal(violated(results, 'nonsemantic-control'), false);
+    } finally {
+      dom.window.close();
+    }
+  });
+});
+
+describe('the jsdom version decides how the scan reads the hidden state', () => {
+  // A later rule shows the second menu again. Only the cascade knows that.
+  const MENUS =
+    '<!doctype html><style>.menu { display: none } .menu.open { display: block }</style>' +
+    '<div class="menu"><div onclick="go()">Closed</div></div>' +
+    '<div class="menu open"><div onclick="go()">Open</div></div>' +
+    '<div onclick="go()">Buy now</div>';
+
+  function reportedBy(major: number): (string | undefined)[] {
+    const dom = new JSDOM(MENUS);
+    Object.defineProperty(dom.window.navigator, 'userAgent', {
+      value: `Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/${major}.0.1`,
+    });
+    try {
+      const results = scanDom(dom.window.document as unknown as Document, {
+        rules: ['nonsemantic-control'],
+      });
+      return violatingNodes(results, 'nonsemantic-control').map((node) => node.target[0]);
+    } finally {
+      dom.window.close();
+    }
+  }
+
+  it('reads the declared styles of a jsdom before 31', () => {
+    assert.deepEqual(reportedBy(30), ['body > div:nth-of-type(3)']);
+  });
+
+  it('reads the cascade of jsdom 31 and of a later jsdom', () => {
+    const shown = ['body > div.menu:nth-of-type(2) > div', 'body > div:nth-of-type(3)'];
+    assert.deepEqual(reportedBy(31), shown);
+    assert.deepEqual(reportedBy(32), shown);
   });
 });
 

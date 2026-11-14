@@ -7,7 +7,7 @@
  * quadratic scan costs `GROWTH` squared times more, on every machine. No case
  * asserts a duration.
  *
- * The pages hold no links and no buttons. For those, jsdom 25 reads the
+ * The pages hold no links and no buttons. For those, jsdom reads the
  * computed style and the labels of the page for each name, and that cost is
  * outside the rules.
  */

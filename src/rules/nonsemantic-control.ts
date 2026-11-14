@@ -63,9 +63,9 @@ export const nonsemanticControl = defineRule({
     if (isFocusable(node)) return false; // tabindex or native: operable
     if (hasInlineHandler(node)) return true;
 
-    // Browser only. `cursor: pointer` hints at clickability, but every card and
-    // banner uses it, so this path is constrained to leaf-ish named elements and
-    // only ever produces needs-review.
+    // A browser, or jsdom 31 or later. `cursor: pointer` hints at clickability,
+    // but every card and banner uses it, so this path is constrained to leaf-ish
+    // named elements and only ever produces needs-review.
     if (looksClickableByCursor(node) === true) {
       const name = accessibleName(node);
       return name.length >= 1 && name.length <= 60 && node.childElementCount <= 3;

@@ -250,7 +250,7 @@ function withinControlBefore(node: Element): boolean {
   return false;
 }
 
-/** The test of `looksClickableByCursor` before it asked whether the page sets a cursor. */
+/** The pointer cursor from the computed style, with no helper. */
 function pointerBefore(node: Element): boolean {
   return node.ownerDocument.defaultView?.getComputedStyle(node).cursor === 'pointer';
 }
@@ -331,16 +331,6 @@ describe('equivalence: the answers that one scan keeps, against the plain DOM re
           ],
           true,
         ),
-    });
-  });
-
-  it('finds the same pointer cursors for every element', () => {
-    assertSameBehaviour({
-      what: 'looksClickableByCursor',
-      inputs: pages,
-      before: (body: string) => answers(body, pointerBefore, false),
-      after: (body: string) =>
-        answers(body, (element) => looksClickableByCursor(element) === true, true),
     });
   });
 

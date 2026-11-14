@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { main } from '../../src/cli/main.js';
+import { BUILT_DOM_CHILD } from '../support/dom-child.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { routedFetch } from '../support/readiness.js';
@@ -110,13 +111,19 @@ interface Run {
   readonly err: readonly string[];
 }
 
-async function run(argv: readonly string[], transport: typeof fetch, colour = false): Promise<Run> {
+async function run(
+  argv: readonly string[],
+  transport: typeof fetch,
+  colour = false,
+  jsdom?: string,
+): Promise<Run> {
   const out: string[] = [];
   const err: string[] = [];
   const code = await main(argv, {
     output: { log: (line) => out.push(line), error: (line) => err.push(line) },
     colour,
     fetch: transport,
+    domChild: { url: BUILT_DOM_CHILD, ...(jsdom === undefined ? {} : { jsdom }) },
   });
   return { code, out, err };
 }
@@ -200,6 +207,22 @@ describe('terminal output: the text report', () => {
     const { out } = await run([...ARGS, '--dom'], failsForDom);
     assert.deepEqual(controlBytes(out), []);
     assert.ok(out.join('\n').includes(`certificate of ${VISIBLE}`), out.join('\n'));
+  });
+
+  it('prints what jsdom wrote to stderr in a visible form', async () => {
+    // jsdom names text of the page in its messages, for example a style rule
+    // that it cannot parse. The stand-in writes the text as jsdom does.
+    const text = 'Could not parse CSS: \u001b]0;owned\u0007\u009b2J\u001b[32mfake';
+    const module = new URL('../support/jsdom-stand-in.mjs', import.meta.url);
+    module.searchParams.set('stderr', text);
+    const { err } = await run(
+      [...ARGS, '--dom', '--json'],
+      routedFetch(GOOD_ROUTES).fetch,
+      false,
+      module.href,
+    );
+    assert.deepEqual(controlBytes(err), []);
+    assert.deepEqual(err, ['Could not parse CSS: \\x1b]0;owned\\x07\\x9b2J\\x1b[32mfake']);
   });
 });
 

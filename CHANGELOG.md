@@ -170,6 +170,31 @@ carries its own format version, and any calibration change is listed here.
 - A scan parses each page body once. Before, each rule that read the homepage, the
   soft-404 page, a trust page, `/pricing` or `/cart` parsed that body again. The report
   does not change.
+- Breaking: `honeyguide --dom` needs jsdom 31 or later. With an older jsdom, the `dom`
+  result is an error that names the version. jsdom 25 reported 2,048 links on one real
+  page that a browser hides.
+- The DOM rules read the computed style of jsdom 31 to decide what is hidden. A media
+  query, a more specific rule, a cascade layer, a closed `<dialog>`, a `popover` and
+  `hidden="until-found"` now give the same result in jsdom as in Chrome. Before, the scan
+  reported controls that such a rule hides, and missed controls that a later rule shows.
+- `honeyguide --dom` reads the external style sheets of the home page, so a control that
+  a sheet hides is not reported and a pointer cursor from a sheet is seen. On 56 real
+  pages, 650 findings that Chrome does not give and 277 findings that only Chrome gave
+  became 1 and 0. The scan fetches each sheet through its own HTTP client, with the
+  address policy and the budgets. jsdom sends no request. It follows an `@import` rule in
+  a sheet of the page. Limits: 100 sheets, 4 MiB for one sheet, 8 MiB for one page, 4
+  origins other than the page. `--no-style-sheets` turns the requests off.
+- `honeyguide --dom` reports `dom.readStyleSheets`, `dom.unreadStyleSheets`,
+  `dom.requests` and `dom.hosts`: the sheets that it applied, the sheets that it could
+  not read, the requests of the DOM phase, and each host that got one. The text report
+  keeps the note "Not measured without a browser" for the unread sheets.
+- `honeyguide --dom` runs jsdom in a child process with a heap of 1,536 MB, and stops it
+  at the `--deadline`. Before, an inline `<style>` of 272 kB made the command use 3 GB or
+  stop with an out-of-memory error, and no deadline applied while jsdom ran. The audit
+  result now prints when a limit stops the DOM phase. The `dom` result then has an
+  `error` and a new field `dom.stopped`: `memory` (the page was too large) or `deadline`.
+  The exit code is then 22. Ctrl-C in the DOM phase gives `ABORTED` and exit code 130,
+  with no report.
 - The pinned transport uses undici 8. Over HTTPS, a scan now also accepts zstd
   compression. The scan stays on HTTP/1.1.
 - The OpenAPI checks use swagger-parser 13. A `$ref` to `__proto__` is now a missing

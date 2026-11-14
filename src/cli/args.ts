@@ -23,6 +23,7 @@ export interface ParsedArgs {
   readonly target: string;
   readonly json: boolean;
   readonly dom: boolean;
+  readonly styleSheets: boolean;
   readonly probe: boolean;
   readonly probeAllowCrossOrigin: boolean;
   readonly probeCallUnknownTool: boolean;
@@ -37,6 +38,7 @@ export interface ParsedArgs {
 const BOOLEAN_FLAGS = [
   'json',
   'dom',
+  'no-style-sheets',
   'probe',
   'probe-cross-origin',
   'probe-error-contract',
@@ -71,7 +73,9 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
 
   --json                    one JSON document on stdout: the report, or
                             { "error": { "code", "message", ... } } when there is none
-  --dom                     also run the DOM rules against the homepage HTML (needs jsdom)
+  --dom                     also run the DOM rules against the homepage HTML and its
+                            style sheets (needs jsdom 31)
+  --no-style-sheets         with --dom, do not fetch the style sheets of the page
   --probe                   open a live MCP session and grade its contract
   --probe-cross-origin      let the probe follow MCP endpoints the target names
                             on other origins (off by default)
@@ -132,6 +136,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     target,
     json: flags.has('json'),
     dom: flags.has('dom'),
+    styleSheets: !flags.has('no-style-sheets'),
     probe: flags.has('probe'),
     probeAllowCrossOrigin: flags.has('probe-cross-origin'),
     probeCallUnknownTool: flags.has('probe-error-contract'),
