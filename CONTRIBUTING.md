@@ -82,6 +82,13 @@ package. `npm run scan:corpus -- <sites.csv>` and `npm run validate -- [agent-ou
 compile them to `build/tools/` first, so they run on every supported Node version.
 [docs/validation.md](docs/validation.md) describes what they measure.
 
+`npm run scan:sites` scans the 30 real sites of the site list in
+`test/fixtures/site-list/sites.json`, one site at a time. It prints each score and each
+check status that is not equal to the saved result in `expected.json`. A real site
+changes, so compare each difference with the site. When the new result is true, save it
+with `npm run scan:sites -- --update`. When it is false, open an issue with the URL and
+the report from `validation/site-list/`.
+
 Tests are TypeScript and run against the real sources, so they exercise what ships.
 
 ## Adding a readiness check
