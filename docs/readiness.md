@@ -1,11 +1,12 @@
-# Honeyguide Readiness: the scored site-level audit
+# Honeyguide Readiness: the scored audit of a site
 
-The DOM engine asks _can an agent operate this page?_ Readiness asks _can an agent find,
-read, and speak to this site?_, and answers with a **0–100 score and a named tier**.
+The DOM rules answer one question: can an agent operate this page? The readiness audit
+answers another: can an agent find, read and talk to this site? The answer is a score
+from 0 to 100 and a named tier.
 
 ```bash
-npx honeyguide store.example            # pretty report
-npx honeyguide store.example --json     # machine-readable
+npx honeyguide store.example            # text report
+npx honeyguide store.example --json     # JSON report
 ```
 
 ```js
@@ -15,55 +16,66 @@ const r = await checkReadiness('https://store.example');
 // r.site is the origin you gave; r.finalUrl is the URL that answered after redirects
 ```
 
-It is a separate export because, unlike the pure-DOM core, it makes **network
-requests**: about 45 polite GETs per scan plus one per redirect hop, capped at 6 in flight
-and retried once on a transient network error (full request list in the README's "What the
-scanner sends to your site"). Active probes (a live MCP session) run only with
-`{ probe: true }`. The three fetches that use real AI-agent user-agent strings can be
-disabled with `{ uaProbes: false }` / `--no-ua-probes`.
+The audit is a separate export because it sends network requests. The DOM rules send
+none. One scan sends about 45 polite GETs, and one more for each redirect hop.
+At most 6 requests are in flight at one time. The scanner tries a request again one time
+after a transient network error. The README lists the requests in "What the scanner sends
+to your site".
 
-Every scan is bounded and every destination is checked before it is contacted. The limits
-and the options that change them are below; what the scanner refuses to do is in
-[SECURITY.md](../SECURITY.md).
+Active probes (a live MCP session) run only with `{ probe: true }`. Three requests use
+the user-agent strings of real AI agents. `{ uaProbes: false }` or `--no-ua-probes` turns
+them off.
+
+Each scan has limits, and the scanner checks each destination before it connects. The
+limits and their options are below. [SECURITY.md](../SECURITY.md) lists what the scanner
+refuses to do.
 
 ## Many pages of one site
 
-`checkReadiness(site)` is two steps: `scanOrigin(site)`, which makes the forty-odd
-requests that are about the site, and `scanPage(url, origin)`, which fetches one page and
-reads it against that material. Call the first once per site and the second per page.
-Page-level checks (`document-metadata`, `heading-hierarchy`,
+`checkReadiness(site)` does two steps. `scanOrigin(site)` sends the requests that are
+about the site, about 45. `scanPage(url, origin)` fetches one page and reads it
+with the data of the origin scan. Call `scanOrigin` one time for a site, and `scanPage`
+for each page.
+
+These checks read the page: `document-metadata`, `heading-hierarchy`,
 `semantic-landmarks`, `img-alt-coverage`, `link-text-quality`, `json-ld`,
 `high-value-schema`, `org-schema-completeness`, `server-rendered-content`,
-`meta-robots-indexable`, `redirect-hygiene`, `security-headers`, `https-transport`,
-`http-accessibility`) read the page; everything else is the origin's. `probe`, `uaProbes`
-and `interiorPageLimit` are origin-scan options and are fixed for every page scanned
-against it. A page report has a `page` field and reports `coverage.requestsMade` as the
-origin's requests plus its own, so cost is never understated.
+`meta-robots-indexable`, `redirect-hygiene`, `security-headers`, `https-transport` and
+`http-accessibility`. All other checks read the origin scan.
 
-## Bounds and options
+`probe`, `uaProbes` and `interiorPageLimit` are options of the origin scan. They apply to
+each page that you scan with that origin scan. A page report has a `page` field. Its
+`coverage.requestsMade` is the request count of the origin scan plus the requests for the
+page, so the report does not give a count that is too low.
 
-| Option              | Default | What it bounds                                                     |
-| ------------------- | ------- | ------------------------------------------------------------------ |
-| `deadlineMs`        | 60000   | Wall clock for the whole scan.                                     |
-| `timeoutMs`         | 12000   | One request.                                                       |
-| `maxRequests`       | 250     | Outbound requests, redirect hops and retries included.             |
-| `maxTotalBytes`     | 32 MB   | Response bytes across the scan.                                    |
-| `maxResponseBytes`  | 2 MB    | One response. Well-known JSON and text get less, OpenAPI does not. |
-| `maxConcurrent`     | 6       | Requests in flight.                                                |
-| `interiorPageLimit` | 4       | Interior pages sampled.                                            |
-| `signal`            | none    | An `AbortSignal`. An abort rejects the scan with `AbortedError`.   |
-| `allowedHosts`      | none    | Restrict every request to these hosts. Use this when embedding.    |
-| `probePage`         | none    | A hook for a caller that already runs a browser.                   |
+## Limits and options
 
-A check that could not be run reports `status: 'na'` with `unmeasured: true` and an
-evidence string explaining why, and the reason is repeated in `report.warnings`. It is
-never a `fail`: a spent deadline is a fact about the scan, not a finding about the site.
-It does earn nothing, and its weight stays in the denominator, so a partial scan's score
-is a **lower bound** on the complete one. Excluding unmeasured checks instead would let a
-scan that measured less report a higher score, which is the wrong direction to be wrong
-in. Each bucket reports how many checks were `unmeasured` and how many were
-`notApplicable`, and a scan that measured less than two thirds of the applicable weight
-throws instead of returning a number.
+| Option              | Default | What it limits                                                               |
+| ------------------- | ------- | ---------------------------------------------------------------------------- |
+| `deadlineMs`        | 60000   | The time for the full scan.                                                  |
+| `timeoutMs`         | 12000   | One request.                                                                 |
+| `maxRequests`       | 250     | Outbound requests. Redirect hops and second tries count.                     |
+| `maxTotalBytes`     | 32 MB   | Response bytes for the full scan.                                            |
+| `maxResponseBytes`  | 2 MB    | One response. Well-known JSON and text get less. OpenAPI gets the full size. |
+| `maxConcurrent`     | 6       | Requests in flight.                                                          |
+| `interiorPageLimit` | 4       | Interior pages in the sample.                                                |
+| `signal`            | none    | An `AbortSignal`. An abort rejects the scan with `AbortedError`.             |
+| `allowedHosts`      | none    | The scan sends requests to these hosts only. Use it in a service.            |
+| `probePage`         | none    | A hook for a caller that has a browser.                                      |
+
+A check that the scanner could not run has `status: 'na'` and `unmeasured: true`. Its
+evidence string gives the reason, and `report.warnings` repeats the reason. Such a check
+is never a `fail`, because a deadline that ended is a fact about the scan, not a finding
+about the site.
+
+An unmeasured check gets no points, and its weight stays in the denominator. The score
+of a partial scan is thus a **lower bound** of the score of a complete scan. If the
+scanner removed unmeasured checks from the denominator, a scan that measured less could
+give a higher score.
+
+Each bucket reports the number of `unmeasured` checks and the number of `notApplicable`
+checks. When a scan measured less than two thirds of the applicable weight, it throws an
+error and gives no score.
 
 ## Errors
 
@@ -137,183 +149,184 @@ text "the site does not answer automated requests".
 
 ## Scoring model
 
-One score from three parts. All weights and thresholds below are Honeyguide's own
-calibration: scoring is editorial in every tool of this kind, so ours is published,
-arguable, and versioned. Open an issue against any weight; that's what they're for.
+The score has three parts. The maintainers chose each weight and each threshold below.
+Each tool of this kind makes such choices. Honeyguide publishes its choices and gives
+them a version. If you do not agree with a weight, open an issue.
 
-| Part     | Points   | Meaning                                                                                                                                              |
-| -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core     | 75       | What every public site needs for agents to reach and read it. Weights sum to 75 (enforced by a test).                                                |
-| Extended | 25       | Agent-specific surfaces. Inapplicable checks are `na` and excluded from the denominator, so they never penalize. Unmeasured checks are not excluded. |
-| Emerging | up to +5 | Adoption of standards too new to require. Never required.                                                                                            |
+| Part     | Points   | Meaning                                                                                                                                                         |
+| -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core     | 75       | What each public site needs, so that agents can reach it and read it. The weights sum to 75, and a test asserts this.                                           |
+| Extended | 25       | Surfaces that are specific to agents. A check that does not apply is `na`. The scanner removes it from the denominator. It does not remove an unmeasured check. |
+| Emerging | up to +5 | Use of standards that are too new to require. No site needs these points.                                                                                       |
 
-Each check returns `pass` (full weight), `partial` (half), `fail` (0), or `na`
-(excluded), always with human-readable `evidence`, and a copy-pastable `remediation` on
-`fail` and `partial`.
+Each check returns `pass` (the full weight), `partial` (half the weight), `fail` (0) or
+`na` (not in the score). Each check has an `evidence` string for a person. A `fail` and a
+`partial` also have a `remediation` that you can copy into a ticket.
 
-**Tiers** (instead of letter grades, because they say what actually happens):
+The score gives a tier. A tier describes what agents can do on the site:
 
-| Score  | Tier                                                                 |
-| ------ | -------------------------------------------------------------------- |
-| 85–100 | `agent-ready`: an agent can find, read, and operate the site today   |
-| 65–84  | `operable`: agents get through, with friction that costs conversions |
-| 40–64  | `struggling`: agents complete some tasks, fail others                |
-| 0–39   | `not-ready`: agents have little or nothing to work with              |
+| Score     | Tier                                                                          |
+| --------- | ----------------------------------------------------------------------------- |
+| 85 to 100 | `agent-ready`: an agent can find, read and operate the site                   |
+| 65 to 84  | `operable`: agents complete their tasks, with friction that costs conversions |
+| 40 to 64  | `struggling`: agents complete some tasks and fail others                      |
+| 0 to 39   | `not-ready`: agents have almost nothing that they can use                     |
 
-**The readable floor.** Tiers describe agent _behavior_, and an agent can use a site it
-can reach and read. So a site that passes `http-accessibility`, `agent-ua-reachability`,
-and `redirect-hygiene` and serves real server-rendered text never rates below `operable`,
-whatever its score; the report carries a `tierNote` saying so. Plain-HTML sites (Hacker
-News is the canonical case) score low on modern surfaces while being perfectly usable by
-every agent; the floor keeps the verdict honest.
+**The readable floor.** An agent can use a site that it can reach and read. Thus the
+tier is never below `operable` when a site passes `http-accessibility`,
+`agent-ua-reachability` and `redirect-hygiene`, and serves real text from the server. The
+score does not change, and the report has a `tierNote` that says so. A site of plain HTML,
+such as Hacker News, gets a low score for the newer surfaces, and each agent can use it.
+The floor makes the tier agree with that fact.
 
 ## What each check tells you
 
-Every check in the report carries the same shape:
+Each check in the report has the same fields:
 
-| field         | what it is                                                                                                                                                                                                                                                                            |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status`      | `pass`, `partial`, `fail`, or `na`. `fail` and `partial` are open work and are worth keeping apart: a partial is a different conversation from a failure. `na` means nothing on this site made the check applicable, and it is excluded from scoring rather than counted against you. |
-| `evidence`    | What was actually observed, with the numbers, so you can check the verdict instead of trusting it.                                                                                                                                                                                    |
-| `problem`     | One sentence naming what is wrong. Present on `fail` and `partial` only, because it asserts something about your site.                                                                                                                                                                |
-| `impact`      | `high`, `medium` or `low`. See below.                                                                                                                                                                                                                                                 |
-| `audiences`   | Which audience sub-scores this check feeds. Empty means foundational.                                                                                                                                                                                                                 |
-| `standards`   | The published specs the check measures against.                                                                                                                                                                                                                                       |
-| `wcag`        | Set on the few checks that restate an accessibility criterion, `null` otherwise.                                                                                                                                                                                                      |
-| `remediation` | The one-line fix. Present on `fail` and `partial` only.                                                                                                                                                                                                                               |
-| `guidance`    | The long form: `meaning`, ordered `steps`, and `good` / `bad` / `docs` where they help. Present on `fail` and `partial` only.                                                                                                                                                         |
+| Field         | Content                                                                                                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`      | `pass`, `partial`, `fail` or `na`. A `fail` and a `partial` are both open work, but they are different problems. `na` means that nothing on this site made the check applicable. An `na` check is not in the score. |
+| `evidence`    | What the scanner saw, with the numbers, so that you can check the result.                                                                                                                                           |
+| `problem`     | One sentence that names the fault. Only a `fail` and a `partial` have it, because it states a fact about your site.                                                                                                 |
+| `impact`      | `high`, `medium` or `low`. See below.                                                                                                                                                                               |
+| `audiences`   | The audience sub-scores that this check is part of. An empty list means that the check is foundational.                                                                                                             |
+| `standards`   | The published specifications that the check measures against.                                                                                                                                                       |
+| `wcag`        | A success criterion, on the few checks that repeat an accessibility criterion. `null` on the other checks.                                                                                                          |
+| `remediation` | The correction in one line. Only a `fail` and a `partial` have it.                                                                                                                                                  |
+| `guidance`    | The long form: `meaning`, `steps` in order, and `good`, `bad` and `docs` where they help. Only a `fail` and a `partial` have it.                                                                                    |
 
-The full guidance catalog is importable without running a scan, for building a
-reference table:
+You can import the full guidance catalog without a scan, for example to build a reference
+table:
 
 ```js
 import { GUIDANCE } from 'honeyguide/readiness';
 ```
 
-## Severity: two scales, on purpose
+## Severity: two scales
 
-Honeyguide reports severity on two different axes, and they are not
-interchangeable.
+Honeyguide reports severity on two scales. Do not use one in place of the other.
 
-**Readiness checks use `impact`** — how much this costs you at the site level:
+**Readiness checks use `impact`.** It says how much the check costs you for the full
+site:
 
-| impact   | meaning                                                                               |
-| -------- | ------------------------------------------------------------------------------------- |
-| `high`   | Agents are typically blocked or badly degraded. Fix these before anything else.       |
-| `medium` | Agents get through, but with friction that costs you answers, traffic or conversions. |
-| `low`    | Worth doing. An agent can already use the site without it.                            |
+| `impact` | Meaning                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `high`   | Agents are usually blocked, or get much less from the site. Correct these checks first.    |
+| `medium` | Agents complete their tasks, with friction that costs you answers, traffic or conversions. |
+| `low`    | A useful improvement. An agent can use the site without it.                                |
 
-`impact` is **derived** from the check's own `weight` and `bucket`, never judged
-separately:
+The code calculates `impact` from the `weight` and the `bucket` of the check. Nobody
+assigns it by hand:
 
 ```js
 bucket === 'core' ? (weight >= 7 ? 'high' : 'medium') : weight >= 3 ? 'medium' : 'low';
 ```
 
-That derivation is the point. A severity that is decided independently of the
-score can contradict it, and then a report says "low impact" next to the thing
-costing the most points. Ordering a work list by `impact` is the same as
-ordering it by what will move the score most; sort by `weight` when you want a
-finer grain. Only three checks are `high` (reachability twice over, and
-server-rendered content), which is honest: those are the ones that actually stop
-an agent.
+A severity that a person assigns can contradict the score. A report can then show "low
+impact" next to the check that costs the most points. With this formula, a list in the
+order of `impact` is also in the order of the effect on the score. Sort by `weight` for
+more detail. Three checks are `high`: `http-accessibility`, `agent-ua-reachability` and
+`server-rendered-content`. A failure of one of them stops an agent.
 
-**DOM rules use `agentImpact`** — `blocker`, `serious`, `moderate`, `advisory`.
-That is a per-element judgement about a specific control on a page ("this button
-cannot be actuated"), not a site-level score contribution, which is why it has
-its own vocabulary. A `blocker` there means an agent hits a wall at that
-element. The two scales answer different questions and are never summed.
+**DOM rules use `agentImpact`.** Its values are `blocker`, `serious`, `moderate` and
+`advisory`. It is a statement about one control on one page, for example "an agent cannot
+operate this button". It is not a part of the site score, so it has its own words. A
+`blocker` means that an agent cannot continue at that element. Do not add the two scales
+together.
 
-`status` is a third, separate axis: it says whether the check passed, not how
-much it matters. A `fail` on a `low` check and a `fail` on a `high` check are the
-same status and very different problems.
+`status` is a third, separate value. It says if the check passed, not how important the
+check is. A `fail` on a `low` check and a `fail` on a `high` check have the same status,
+and they are different problems.
 
 ## Audiences
 
-Each check can feed one or more audience sub-scores, reported per check in
-`audiences` and summarised in `profiles`:
+Each check can be part of one or more audience sub-scores. The report gives them for
+each check in `audiences`, and gives the sub-scores in `profiles`:
 
-| key                       | label           | who it speaks for                                                                                                     |
-| ------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `ai_search_visibility`    | AI search       | Assistants answering questions about you from what they have read. Being found, read and quoted correctly.            |
-| `browser_agent_usability` | Browser agents  | Agents that open your site and work through it like a person. Whether the page holds up when nobody is looking at it. |
-| `api_tool_readiness`      | Tool agents     | Agents that call your API instead of driving your website. Whether that route exists and can be found.                |
-| `agentic_commerce`        | Shopping agents | Agents that compare, choose and buy for a customer. Whether prices and checkout are machine-readable.                 |
+| Key                       | Label           | Audience                                                                                                                          |
+| ------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `ai_search_visibility`    | AI search       | Assistants that answer questions about you from the text that they read. The checks: can they find, read and quote you correctly? |
+| `browser_agent_usability` | Browser agents  | Agents that open your site and use it as a person does. The checks: can an agent use the page without help?                       |
+| `api_tool_readiness`      | Tool agents     | Agents that call your API and do not use your website. The checks: does the API exist, and can an agent find it?                  |
+| `agentic_commerce`        | Shopping agents | Agents that compare, select and buy for a customer. The checks: can a machine read the prices and the checkout?                   |
 
-Four checks feed **no** audience and report an empty list: `https-transport`,
-`security-headers`, `agents-md` and `trust-pages`. That is deliberate rather
-than missing. They are foundational, they count towards the overall score, and
-they apply to every audience instead of belonging to one. Render them as "all
-agents" rather than as unassigned.
+Four checks are part of no audience and report an empty list: `https-transport`,
+`security-headers`, `agents-md` and `trust-pages`. This is intended. They are
+foundational: they count in the full score, and they apply to each audience. Show them as
+"all agents", not as "unassigned".
 
-## Core checks (75 pts)
+## Core checks (75 points)
 
-| id                        | w   | What it verifies                                                                                                                                       |
-| ------------------------- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `http-accessibility`      | 7   | Homepage answers 200 text/html to a generic client; no bot-challenge page.                                                                             |
-| `meta-robots-indexable`   | 3   | No noindex in meta robots / X-Robots-Tag for all crawlers, a search crawler or an assistant agent.                                                     |
-| `agent-ua-reachability`   | 7   | **Behavioral**: fetches the homepage AS ChatGPT-User, Claude-User and Perplexity-User vs. the baseline: catches WAF blocks robots.txt can't reveal.    |
-| `ai-crawler-access`       | 5   | **Declared**: robots.txt lets search crawlers and assistant agents reach `/`; training crawlers are not scored. Specific-group precedence is honoured. |
-| `sitemap`                 | 4   | An XML sitemap that robots.txt declares parses, two index levels are read, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.             |
-| `agent-friendly-404`      | 4   | A nonexistent path returns a real 404: soft 404s (200) fail; recovery links noted in evidence.                                                         |
-| `redirect-hygiene`        | 3   | No meta-refresh or near-empty JavaScript-redirect stub pages.                                                                                          |
-| `server-rendered-content` | 13  | Raw HTML carries an H1 and ≥500 chars of visible text (SPA shells fail).                                                                               |
-| `document-metadata`       | 5   | Six identity signals: title, lang, description, canonical, og:image, og:type.                                                                          |
-| `heading-hierarchy`       | 4   | Exactly one H1, no level skips.                                                                                                                        |
-| `semantic-landmarks`      | 4   | ≥3 of main/nav/header/footer (or ARIA equivalents).                                                                                                    |
-| `link-text-quality`       | 4   | ≤5% of links with generic text ("click here", "read more"…).                                                                                           |
-| `img-alt-coverage`        | 4   | ≥90% of `<img>` carry alt.                                                                                                                             |
-| `https-transport`         | 4   | HTTPS + HSTS.                                                                                                                                          |
-| `security-headers`        | 4   | ≥3 of CSP / X-Content-Type-Options / frame protection / Referrer-Policy.                                                                               |
+| id                        | Weight | What it verifies                                                                                                                                                                                   |
+| ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `http-accessibility`      | 7      | The homepage answers 200 with `text/html` to a generic client, and the answer is not a bot-challenge page.                                                                                         |
+| `meta-robots-indexable`   | 3      | No `noindex` in meta robots or in `X-Robots-Tag`, for all crawlers, for a search crawler or for an assistant agent.                                                                                |
+| `agent-ua-reachability`   | 7      | Measured behavior. The scanner fetches the homepage as ChatGPT-User, Claude-User and Perplexity-User and compares each answer with the baseline. It finds a WAF block that robots.txt cannot show. |
+| `ai-crawler-access`       | 5      | Declared policy. robots.txt lets search crawlers and assistant agents reach `/`. Training crawlers are not in the score. A group for one crawler has precedence.                                   |
+| `sitemap`                 | 4      | An XML sitemap that robots.txt declares parses, the scanner reads two index levels, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.                                                |
+| `agent-friendly-404`      | 4      | A path that does not exist returns a real 404. A soft 404 (status 200) fails. The evidence names links that help the agent to continue.                                                            |
+| `redirect-hygiene`        | 3      | No meta-refresh page, and no page that is almost empty and redirects with JavaScript.                                                                                                              |
+| `server-rendered-content` | 13     | The raw HTML has an H1 and 500 or more characters of visible text. The shell of a single-page app fails.                                                                                           |
+| `document-metadata`       | 5      | Six identity signals: title, lang, description, canonical, og:image, og:type.                                                                                                                      |
+| `heading-hierarchy`       | 4      | One H1, and no level that is skipped.                                                                                                                                                              |
+| `semantic-landmarks`      | 4      | 3 or more of main, nav, header and footer (or their ARIA roles).                                                                                                                                   |
+| `link-text-quality`       | 4      | 5% or less of the links have generic text ("click here", "read more").                                                                                                                             |
+| `img-alt-coverage`        | 4      | 90% or more of the `<img>` elements have `alt`.                                                                                                                                                    |
+| `https-transport`         | 4      | HTTPS and HSTS.                                                                                                                                                                                    |
+| `security-headers`        | 4      | 3 or more of CSP, X-Content-Type-Options, frame protection and Referrer-Policy.                                                                                                                    |
 
-## Extended checks (25 pts, normalized over applicable)
+## Extended checks (25 points, for the applicable checks)
 
-| id                        | w   | What it verifies                                                                                                                                                           | Applicability                      |
-| ------------------------- | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `llms-txt`                | 3   | `/llms.txt` with ≥100 chars of real content (SPA-shell responses rejected).                                                                                                | always                             |
-| `llms-quality`            | 2   | Navigation-index format (heading, markdown links, <30K chars, balanced code fences); up to 3 same-origin links actually resolve.                                           | only if llms.txt present           |
-| `agents-md`               | 2   | `/AGENTS.md`.                                                                                                                                                              | always                             |
-| `markdown-negotiation`    | 2   | `Accept: text/markdown` honoured, `Vary: Accept`.                                                                                                                          | always                             |
-| `json-ld`                 | 3   | Valid JSON-LD incl. Organization/WebSite.                                                                                                                                  | always                             |
-| `high-value-schema`       | 2   | Product/Offer/Article/FAQPage/BreadcrumbList/HowTo/…                                                                                                                       | always                             |
-| `org-schema-completeness` | 2   | Organization node carries contactPoint, address, sameAs.                                                                                                                   | always                             |
-| `trust-pages`             | 2   | /about, /contact, /privacy (homepage link, fixed path or locale path) with ≥500 chars each.                                                                                | always                             |
-| `content-freshness`       | 1   | Last-Modified, modified-time meta, `dateModified`, or `<time datetime>`.                                                                                                   | always                             |
-| `context-budget`          | 1   | Every measured page's extracted text ≤100K chars (~25K tokens).                                                                                                            | always                             |
-| `interior-pages-render`   | 2   | Samples up to 4 same-origin pages linked from the homepage (redirect-aware) and verifies each is server-rendered.                                                          | only if interior links exist       |
-| `openapi-spec`            | 3   | OpenAPI, JSON or YAML, at a `Link` rel `service-desc`/`describedby` target, `/openapi.json`, `/.well-known/openapi.json`, `/openapi.yaml`, `/swagger.json` or `/api-docs`. | only if an API surface is detected |
-| `openapi-quality`         | 2   | Spec is agent-callable: operationId ≥90%, descriptions ≥80%, documented 4xx/5xx ≥50%.                                                                                      | only if a parseable spec found     |
-| `oauth-discovery`         | 2   | RFC 8414 / OIDC / RFC 9728 metadata at well-known paths.                                                                                                                   | only if API surface                |
-| `scoped-permissions`      | 2   | Named OAuth scopes in the spec's security schemes or `scopes_supported` in discovery metadata.                                                                             | only if API surface                |
-| `json-error-responses`    | 1   | An unknown `/api/…` path returns an HTTP error with a JSON body, not an HTML page.                                                                                         | only if API surface                |
-| `mcp-discovery`           | 2   | `/.well-known/mcp.json`, MCP server card, or llms.txt reference.                                                                                                           | always                             |
-| `a2a-agent-card`          | 1   | `/.well-known/agent-card.json`.                                                                                                                                            | always                             |
-| `agents-json`             | 1   | `/.well-known/agents.json`.                                                                                                                                                | always                             |
-| `pricing-discoverable`    | 1   | `/pricing` page or Offer structured data.                                                                                                                                  | only if API or commerce surface    |
-| `cart-reachable`          | 2   | `/cart` answers 200 with server-rendered content.                                                                                                                          | only if commerce surface           |
-| `commerce-protocol`       | 2   | UCP (`/.well-known/ucp`) or ACP (`/.well-known/acp.json`).                                                                                                                 | only if commerce surface           |
+| id                        | Weight | What it verifies                                                                                                                                                                   | Applies                            |
+| ------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `llms-txt`                | 3      | `/llms.txt` with 100 or more characters of real content. The scanner refuses the shell of a single-page app.                                                                       | always                             |
+| `llms-quality`            | 2      | The format of a navigation index: a heading, Markdown links, less than 30K characters, code fences in pairs. Up to 3 links on the same origin answer.                              | only if llms.txt is present        |
+| `agents-md`               | 2      | `/AGENTS.md`.                                                                                                                                                                      | always                             |
+| `markdown-negotiation`    | 2      | The site answers `Accept: text/markdown` with Markdown, and sends `Vary: Accept`.                                                                                                  | always                             |
+| `json-ld`                 | 3      | Valid JSON-LD that includes Organization or WebSite.                                                                                                                               | always                             |
+| `high-value-schema`       | 2      | A type such as Product, Offer, Article, FAQPage, BreadcrumbList or HowTo.                                                                                                          | always                             |
+| `org-schema-completeness` | 2      | The Organization node has contactPoint, address and sameAs.                                                                                                                        | always                             |
+| `trust-pages`             | 2      | `/about`, `/contact` and `/privacy` (a link on the homepage, a fixed path or a locale path), each with 500 or more characters.                                                     | always                             |
+| `content-freshness`       | 1      | Last-Modified, a modified-time meta tag, `dateModified`, or `<time datetime>`.                                                                                                     | always                             |
+| `context-budget`          | 1      | The text of each measured page is 100K characters or less (approximately 25K tokens).                                                                                              | always                             |
+| `interior-pages-render`   | 2      | The scanner samples up to 4 pages on the same origin that the homepage links to, follows redirects, and verifies that the server renders each page.                                | only if interior links exist       |
+| `openapi-spec`            | 3      | OpenAPI, JSON or YAML, at a `Link` target with rel `service-desc` or `describedby`, `/openapi.json`, `/.well-known/openapi.json`, `/openapi.yaml`, `/swagger.json` or `/api-docs`. | only if an API surface is detected |
+| `openapi-quality`         | 2      | An agent can call the API from the spec: operationId on 90% or more, descriptions on 80% or more, documented 4xx or 5xx responses on 50% or more.                                  | only if a spec parses              |
+| `oauth-discovery`         | 2      | Metadata of RFC 8414, OIDC or RFC 9728 at the well-known paths.                                                                                                                    | only if an API surface is detected |
+| `scoped-permissions`      | 2      | Named OAuth scopes in the security schemes of the spec, or `scopes_supported` in the discovery metadata.                                                                           | only if an API surface is detected |
+| `json-error-responses`    | 1      | An unknown `/api/…` path returns an HTTP error with a JSON body, not an HTML page.                                                                                                 | only if an API surface is detected |
+| `mcp-discovery`           | 2      | `/.well-known/mcp.json`, an MCP server card, or a reference in llms.txt.                                                                                                           | always                             |
+| `a2a-agent-card`          | 1      | `/.well-known/agent-card.json`.                                                                                                                                                    | always                             |
+| `agents-json`             | 1      | `/.well-known/agents.json`.                                                                                                                                                        | always                             |
+| `pricing-discoverable`    | 1      | A `/pricing` page or Offer structured data.                                                                                                                                        | only if an API or commerce surface |
+| `cart-reachable`          | 2      | `/cart` answers 200 with content that the server renders.                                                                                                                          | only if a commerce surface         |
+| `commerce-protocol`       | 2      | UCP (`/.well-known/ucp`) or ACP (`/.well-known/acp.json`).                                                                                                                         | only if a commerce surface         |
 
-## Emerging signals (+1 each, capped at +5)
+## Emerging signals (+1 each, +5 maximum)
 
 `llms-full-txt` · `web-bot-auth` (RFC 9421) · `oauth-protected-resource` (RFC 9728) ·
 `content-signals` · `api-catalog` (RFC 9727) · `agent-skills` · `webmcp` · `ucp` beyond detected surfaces · `explicit-ai-policy` ·
-`x402-payments` / MPP · `ap2-payments` · `mcp-quality` (probe mode only).
+`x402-payments` or MPP · `ap2-payments` · `mcp-quality` (probe mode only).
 
-The registry lives in [src/readiness/emerging.ts](../src/readiness/emerging.ts): adding
-a signal is one entry.
+The registry is in [src/readiness/emerging.ts](../src/readiness/emerging.ts). A new
+signal is one entry.
 
 ### WebMCP
 
-`webmcp` reports how a site exposes [WebMCP](https://github.com/webmachinelearning/webmcp)
-tools, and says which route it found: declarative `toolname` form annotations (with a
-count), an in-page registration call, or a `/.well-known/webmcp.json` manifest. Sites that
-only write about WebMCP are not counted: the API name in prose, meta keywords, comments,
-or code samples is a mention, not an implementation.
+`webmcp` reports how a site gives its [WebMCP](https://github.com/webmachinelearning/webmcp)
+tools to agents, and names the method that it found:
 
-Tools registered by JavaScript at runtime are invisible to a fetch-based scan, and the
-evidence string says so rather than implying the list is complete. A caller that already
-runs a browser can close that gap by passing `probePage`, and the disclaimer disappears
-because the scan actually looked:
+- `toolname` attributes on forms, with a count
+- a registration call in the page
+- a `/.well-known/webmcp.json` manifest
+
+A site that only writes about WebMCP does not count. The API name in text, in meta
+keywords, in comments or in code samples is not an implementation.
+
+A scan that only fetches cannot see tools that JavaScript registers at runtime. The
+evidence string says so, and does not claim that the list is complete. A caller that has
+a browser can pass `probePage`. The scan then reads the tools from the browser, and the
+evidence string does not have that note:
 
 ```js
 const report = await checkReadiness(url, {
@@ -322,55 +335,60 @@ const report = await checkReadiness(url, {
 ```
 
 See [examples/webmcp-probe.js](../examples/webmcp-probe.js) for a Playwright version.
-Honeyguide never launches a browser itself.
+Honeyguide never starts a browser.
 
-A storefront platform's own declaration counts too. Shopify writes
-`window.Shopify.MCP = { enabled, mcpEndpoint, tools }` on every storefront and loads an
-adapter that registers those tools at runtime; the registration is invisible to a
-fetch-based scan, the declaration is not, and the signal names the declared tools. The
-declared endpoint is also fed to `mcp-discovery` (partial: declared in page script, not at a
-discovery path) and to `--probe`.
+A declaration of a storefront platform counts too. Shopify writes
+`window.Shopify.MCP = { enabled, mcpEndpoint, tools }` on each storefront, and loads an
+adapter that registers those tools at runtime. A scan that only fetches cannot see the
+registration, but it can see the declaration, and the signal names the declared tools.
+The scanner also gives the declared endpoint to `mcp-discovery` and to `--probe`. For
+`mcp-discovery` the result is `partial`, because the declaration is in a page script and
+not at a discovery path.
 
-## Probe mode: live MCP server quality (`--probe`)
+## Probe mode: the quality of a live MCP server (`--probe`)
 
-Passive scans never POST. With `--probe`, Honeyguide discovers the MCP endpoint
-(well-known documents, llms.txt references, `/api/mcp`, `/mcp`, and the `mcp.<domain>`
-convention), opens a real Streamable-HTTP session, and grades the contract an agent would
-receive:
+A passive scan never sends a POST request. With `--probe`, Honeyguide finds the MCP
+endpoint, opens a real Streamable HTTP session, and grades the contract that an agent
+gets. It looks for the endpoint in the well-known documents, in the references in
+llms.txt, at `/api/mcp` and `/mcp`, and at the host `mcp.<domain>`.
 
-| id                      | What it verifies                                                                                         |
-| ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| `mcp-transport`         | Streamable HTTP (modern) vs legacy SSE.                                                                  |
-| `mcp-tool-listing`      | `tools/list` exposes ≥3 tools.                                                                           |
-| `mcp-tool-descriptions` | Every tool described (≥20 chars): agents pick tools by description.                                      |
-| `mcp-param-schemas`     | Typed `inputSchema` properties + `required` arrays.                                                      |
-| `mcp-tool-naming`       | One naming convention; descriptive, non-generic names.                                                   |
-| `mcp-tool-security`     | No prompt-injection patterns in tool definitions (they are injected into every calling agent's context). |
-| `mcp-error-handling`    | Unknown tool call → structured JSON-RPC error, not a crash.                                              |
-| `mcp-resources`         | If the resources capability is advertised, `resources/list` returns ≥1 (`na` for tool-only servers).     |
+| id                      | What it verifies                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `mcp-transport`         | Streamable HTTP (the current transport) or the older SSE transport.                                                      |
+| `mcp-tool-listing`      | `tools/list` gives 3 tools or more.                                                                                      |
+| `mcp-tool-descriptions` | Each tool has a description of 20 characters or more. Agents select a tool by its description.                           |
+| `mcp-param-schemas`     | `inputSchema` properties with types, and `required` arrays.                                                              |
+| `mcp-tool-naming`       | One naming convention, and names that describe the tool.                                                                 |
+| `mcp-tool-security`     | No prompt-injection patterns in the tool definitions. Each agent that calls the server reads these definitions.          |
+| `mcp-error-handling`    | A call to an unknown tool gives a structured JSON-RPC error and does not stop the server.                                |
+| `mcp-resources`         | If the server advertises the resources capability, `resources/list` gives 1 or more (`na` for a server with tools only). |
 
-All probe requests are read-only by protocol convention. An OAuth 401 challenge is
-reported as a _positive_ ("properly protected"). Results live in the report's `mcp` block
-and do **not** move the 0–100 score: except that a server passing most of the suite
-earns the single `mcp-quality` emerging signal.
+By the convention of the protocol, each probe request only reads. An OAuth 401 challenge
+is a good result ("properly protected"). The results are in the `mcp` block of the
+report, and they do **not** change the score from 0 to 100. There is one exception: a
+server that passes most of the checks gets the emerging signal `mcp-quality`.
 
 ## Audience profiles
 
-Every report carries `profiles`: per-audience sub-scores computed from the same check
-results (no extra fetches): `ai_search_visibility`, `browser_agent_usability`,
-`api_tool_readiness`, `agentic_commerce`. A profile whose checks are all `na` reports
-`null`. The CLI prints them as "Readiness by audience".
+Each report has `profiles`: a sub-score for each audience, calculated from the same check
+results with no more requests. The keys are `ai_search_visibility`,
+`browser_agent_usability`, `api_tool_readiness` and `agentic_commerce`. A profile is
+`null` when each of its checks is `na`. The CLI prints the profiles as "Readiness by
+audience".
 
-## Honest limitations
+## Limitations
 
-- Fetch-only: JSON-LD injected by JavaScript is invisible (deliberate: the raw HTML _is_
-  what budget-constrained agents see; rendered-DOM analysis belongs to the DOM rules).
+- The scanner only fetches. It does not see JSON-LD that JavaScript adds. This is
+  intended: the raw HTML is what an agent with a small budget sees. Analysis of the
+  rendered DOM is the task of the DOM rules.
 - The scanner parses the raw HTML with parse5, the parser that jsdom uses. It reads the
   text bodies (`robots.txt`, `llms.txt`, `AGENTS.md`) with their own parsers or with bounded
   scans. Evidence strings say what was measured.
-- Applicability detection (API surface, commerce) is heuristic; `na` evidence strings say
-  what was and wasn't detected so you can audit the decision.
-- Results reflect live network behavior; a flaky CDN can move a borderline check between
-  runs even with the retry. Gate CI on the `not-ready` tier or a threshold with headroom.
-- A score is not a proof: the definitive test is still driving a real agent through your
-  funnel. Honeyguide's [validation loop](./validation.md) exists for exactly that reason.
+- The scanner uses heuristics to decide if a site has an API surface or a commerce
+  surface. The evidence string of an `na` check says what the scanner detected and what
+  it did not detect, so that you can check the decision.
+- The results show the behavior of the live network. An unstable CDN can change a check
+  that is near a threshold between two runs, also with the second try. Gate CI on the
+  `not-ready` tier, or on a threshold with a margin.
+- A score is not a proof. The final test is a real agent that does the tasks of your
+  site. The [validation loop](./validation.md) of Honeyguide exists for that reason.

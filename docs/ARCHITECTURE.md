@@ -1,13 +1,13 @@
 # Architecture
 
-A map of the codebase and the reasoning behind the parts that are not obvious.
-Read this before adding a check, a rule, or anything that makes a request.
+This document shows where the code is, and gives the reason for each part that is not
+obvious. Read it before you add a check, a rule, or code that sends a request.
 
 ## Layout
 
 ```
 src/
-  errors.ts          Error taxonomy. Everything thrown deliberately has a stable `code`.
+  errors.ts          The error classes. Each error that the code throws on purpose has a stable `code`.
   validate.ts        Runtime validation for values crossing a trust boundary.
   severity.ts        The agent-impact scale, and its mapping onto axe's scale.
 
@@ -16,152 +16,170 @@ src/
 
   net/
     ip.ts            IP parsing and CIDR classification.
-    url-policy.ts    The one place that decides whether a destination may be contacted.
+    url-policy.ts    The one place that decides if the scanner can contact a destination.
     budget.ts        Deadline, byte budget, request budget, cancellation.
-    http-client.ts   The only outbound path: manual redirects, streaming caps, retries.
+    http-client.ts   The only outbound path: manual redirects, size limits on streams, retries.
 
   core/engine.ts     The DOM rule engine.
   rules/             The eight element-level rules, one file each.
   registry.ts        The rule registry: the single source of truth.
-  adapters/axe.ts    Optional front end for teams already running axe-core.
+  adapters/axe.ts    Optional adapter for teams that run axe-core.
 
   readiness/
     types.ts         Every shape the audit produces or consumes.
     context.ts       Fetches what a scan needs, once, and parses it.
     checks/          The 37 site-level checks, grouped by category.
-    emerging.ts      Signals too new to require.
+    emerging.ts      Signals for standards that are too new to require.
     guidance.ts      The fix catalog: problem, meaning, steps, examples.
     mcp-probe.ts     The opt-in live MCP quality suite.
     index.ts         Orchestration, option validation, scoring, tiers.
 
   cli/
-    args.ts          Argument parsing and the CI gate. No I/O, fully unit-testable.
-    main.ts          The command. Returns an exit code; it never calls process.exit.
+    args.ts          Argument parsing and the CI gate. No input or output.
+    main.ts          The command. Returns an exit code and never calls process.exit.
     dom-scan.ts      Starts the child process of --dom and stops it at a limit.
     dom-child.ts     The child process: jsdom and the DOM rules. Sends no request.
 
   browser.ts         The browser entry point, bundled to dist/browser/honeyguide.js.
-  net/pinned-fetch.ts  Default Node transport: undici, connecting only to the validated address.
+  net/pinned-fetch.ts  Default Node transport: undici, which connects only to the validated address.
 ```
 
-`bin/honeyguide.js` is a shim that calls `main()` and sets `process.exitCode`. Everything
-worth testing is therefore reachable in-process.
+`bin/honeyguide.js` calls `main()` and sets `process.exitCode`. A test can thus call the
+full command in the test process.
 
 ## Why parse5 reads the HTML, and not a parser of our own
 
-The readiness checks read raw server HTML, and the only honest way to read HTML is to
-parse it. Pattern matching is fine right up until it is not:
+The readiness checks read the raw HTML from the server. A pattern match on HTML gives a
+wrong result in these cases:
 
-- `<a href="/x" title="a>b">` ends the tag early
-- `if (a < b)` in prose looks like a tag opening
-- `</div>` inside a JavaScript string looks like markup
-- one unclosed quote swallows the rest of the document
+- `<a href="/x" title="a>b">`: the `>` in the attribute ends the tag too early.
+- `if (a < b)` in text: the `<` looks like the start of a tag.
+- `</div>` in a JavaScript string: the string looks like markup.
+- A quote that is not closed: the rest of the document becomes one attribute value.
 
-None of these are exotic; all four occur on ordinary sites, and each one produces a wrong
-measurement rather than an error, which is the worst failure mode a measurement tool has.
+Each case occurs on ordinary sites. Each case gives a wrong measurement and no error, and
+a user cannot see a wrong measurement.
 
-Parsing is parse5's — the reference WHATWG HTML parser, the one jsdom is built on. An
-earlier version carried its own tolerant tokenizer and tree builder to keep runtime
-dependencies at zero, and it was the single largest source of defects in the codebase:
-quadratic raw-text scanning, offsets shifted by a Turkish `İ`, `</script/>` left open,
-`<//>` rendered as text, an entity table read through the prototype chain. Each was a
-solved problem in a spec-complete parser, and each fix produced a regression the next review
-found. So `src/html/document.ts` now decides only what to READ out of the tree — which
-elements render text, which are chrome, what counts as the page's own copy — and
-`test/properties/browser-parity.test.ts` holds that reading to what a browser renders. The
-same reasoning picks `robots-parser` for robots.txt, `dom-accessibility-api` for accessible
-names, `content-security-policy-parser` for CSP, and undici for the transport: none of them
-has dependencies of its own, and every one replaces a class of bug this project had. The
-sixth runtime dependency, `@apidevtools/swagger-parser`, reads OpenAPI in JSON and YAML,
-and brings ajv and json-schema-ref-parser with it.
+parse5 parses the HTML. It is the reference parser for the WHATWG HTML standard, and
+jsdom uses it. An earlier version of Honeyguide had a tokenizer and a tree builder of its
+own, to keep the runtime dependencies at zero. That parser caused more defects than any
+other module:
 
-The DOM rules do not use any of this. They run against a real document (browser, jsdom,
-Playwright) where real DOM semantics are available.
+- a quadratic scan of raw text
+- offsets that a Turkish `İ` moved
+- `</script/>` that stayed open
+- `<//>` that became text
+- an entity table that read through the prototype chain
+
+A parser that implements the full standard has none of these defects. Each correction in
+the old parser also caused a regression.
+
+`src/html/document.ts` now decides only which parts of the tree to read: which elements
+give text, which elements are page chrome, and which text is the content of the page.
+`test/properties/browser-parity.test.ts` compares that result with the text that a
+browser gives.
+
+The other libraries have the same reason: `robots-parser` for robots.txt,
+`dom-accessibility-api` for accessible names, `content-security-policy-parser` for CSP,
+and undici for the transport. None of them has dependencies of its own, and each one
+replaces a class of defect that this project had. The sixth runtime dependency,
+`@apidevtools/swagger-parser`, reads OpenAPI in JSON and YAML. It brings ajv and
+json-schema-ref-parser with it.
+
+The DOM rules use none of this code. They run on a real document (in a browser, in jsdom
+or in Playwright), which has the real DOM behavior.
 
 ## Why there is a browser bundle
 
-Running the rules inside a page needs the rules to BE in the page. The tempting shortcut
-is to serialise them with `toString()` and rebuild them with `new Function` on the other
-side, and it does not work: a rebuilt function has none of the module's imports and none
-of its lexical bindings, so a rule that calls a shared helper throws `ReferenceError` the
-moment it runs. It is also dynamic code compilation, in someone else's page, for no gain.
+To run the rules in a page, the code of the rules must be in the page. One short method
+is to convert each rule to text with `toString()` and build it again with `new Function`
+in the page. That method fails. A function that is built from text has none of the
+imports of its module and none of its variables, so a rule that calls a shared helper
+throws `ReferenceError`. The method also compiles code at runtime in a page that
+Honeyguide does not own.
 
-So `src/browser.ts` is bundled into one self-contained script. Loading it is
-`page.addScriptTag`, and calling it is `window.Honeyguide.scanSerializable(document)`.
-A service embedding this writes the same two lines rather than wiring each rule across the
-boundary.
+Thus the build bundles `src/browser.ts` into one script with no imports. A caller loads
+it with `page.addScriptTag` and calls `window.Honeyguide.scanSerializable(document)`. A
+service that embeds Honeyguide writes the same two lines, and does not connect each rule
+by hand.
 
-The build refuses to emit a bundle containing `require(`, `node:` specifiers, `process.`
-or the readiness audit, because that script runs in pages Honeyguide does not own.
-`test/integration/browser-bundle.test.ts` loads the built file into a jsdom page as a real
-script tag and asserts every rule produces a result, which is what a rebuilt-from-string
-rule cannot do.
+The build stops when the bundle contains `require(`, a `node:` specifier, `process.` or
+the readiness audit, because the script runs in pages that Honeyguide does not own.
+`test/integration/browser-bundle.test.ts` loads the built file into a jsdom page as a
+script tag, and asserts that each rule gives a result.
 
 ## Why the network layer is its own module
 
-A scanner that fetches whatever a target tells it to fetch can be pointed at
-`169.254.169.254` and read cloud credentials, or at `127.0.0.1:6379` and talk to Redis.
-That is not a hypothetical: the natural implementation, `fetch(url, { redirect: 'follow' })`,
-has exactly this property, because the redirect is the target's choice.
+A scanner that fetches each URL that a target names is a risk. The target can name
+`169.254.169.254`, and the scanner then reads cloud credentials. The target can name
+`127.0.0.1:6379`, and the scanner then sends data to Redis. The simplest implementation,
+`fetch(url, { redirect: 'follow' })`, has this risk, because the target chooses the
+redirect.
 
-So every outbound request goes through `HttpClient`, which:
+Thus each outbound request goes through `HttpClient`. The client does these things:
 
-- validates each destination through `UrlPolicy` **including every redirect hop**, which
-  is why automatic redirect following is switched off
-- reads bodies as a stream against a byte counter, cancelling at the cap, rather than
-  buffering first and measuring afterwards
-- draws on a shared `ScanBudget` for deadline, total bytes and total requests
-- retries only genuinely transient failures, with capped jittered backoff
-- retries an HTTP 429 once, after its `Retry-After` time when that time is at most 5 s
-  and inside the scan deadline; a second 429 becomes a `rate-limited` failure
-- gives up on an origin that keeps failing, instead of hammering it
+- It validates each destination with `UrlPolicy`, and each redirect hop too. For that
+  reason, automatic redirects are off.
+- It reads a body as a stream and counts the bytes. It stops the stream at the limit, and
+  does not buffer the full body first.
+- It takes the deadline, the byte total and the request total from one shared
+  `ScanBudget`.
+- It tries a request again only after a transient failure, with a delay that has a
+  maximum and a random part.
+- It tries a request again one time after an HTTP 429, after the `Retry-After` time. It
+  does this only when that time is 5 seconds or less and is before the scan deadline. A
+  second 429 becomes a `rate-limited` failure.
+- It stops requests to an origin that continues to fail.
 
-Failures are values, not exceptions: a check needs to say "the homepage answered 503"
-without a try/catch around every call. `HttpResponse.failure` is non-null when no usable
-HTTP response was obtained, and `status` is 0. The one exception is `rate-limited`: it
-keeps the 429 status, and the checks that read it are reported unmeasured.
+A failure is a value, not an exception. A check must be able to report "the homepage
+answered 503" without a try/catch around each call. `HttpResponse.failure` is not null
+when the client got no usable HTTP response, and `status` is then 0. The one exception is
+`rate-limited`: it keeps the status 429, and the checks that read it are reported as
+unmeasured.
 
-The limits of this design, in particular DNS rebinding between validation and connection,
-are written down in [SECURITY.md](../SECURITY.md) rather than left to be discovered.
+[SECURITY.md](../SECURITY.md) gives the limits of this design, for example DNS rebinding
+between the validation and the connection.
 
 ## Validation and error handling
 
-TypeScript checks the code that is compiled. It cannot check what a JavaScript caller
-passes at runtime, what a network response contains, or what `JSON.parse` produced. Three
-rules follow from that:
+TypeScript checks the code that the compiler sees. It cannot check the value that a
+JavaScript caller passes at runtime, the content of a network response, or the result of
+`JSON.parse`. Three rules follow:
 
-1. **Public entry points assert.** `scanDom`, `checkReadiness` and the axe adapter validate
-   every argument and throw a typed error naming the parameter. Unknown option keys are an
-   error, not a silent no-op, because a typo in a CI gate is a gate that does not gate.
-2. **Remote data narrows.** Anything that came off the network goes through the `as*` and
-   `parse*` helpers in `validate.ts`, which return `undefined` rather than throwing.
-   `recordValues(x)` exists because `Object.values("abc")` returns the characters, which is
-   a silent wrong answer when `x` came from someone else's server.
-3. **Failures degrade, and say so.** A check that cannot run is reported as `na` with
-   `unmeasured: true` and an evidence string explaining why, never as a `fail`. It earns
-   nothing and stays in the denominator, so a partial scan's score is a lower bound on the
-   complete one; a spent deadline is a fact about the scan, not a finding about the site.
+1. **Public entry points assert.** `scanDom`, `checkReadiness` and the axe adapter
+   validate each argument, and throw a typed error that names the parameter. An unknown
+   option key is an error. If the code ignored an unknown key, a spelling error in a CI
+   gate would switch the gate off, and nobody would see it.
+2. **Remote data is narrowed.** Each value from the network goes through the `as*` and
+   `parse*` helpers in `validate.ts`. These helpers return `undefined` or `null` and do
+   not throw. `recordValues(x)` exists because `Object.values("abc")` returns the
+   characters. That is a wrong result with no error when `x` comes from a server.
+3. **A check that cannot run says so.** Such a check is `na` with `unmeasured: true` and
+   an evidence string that gives the reason. It is never a `fail`. It gets no points and
+   its weight stays in the denominator, so the score of a partial scan is a lower bound
+   of the score of a complete scan. A deadline that ended is a fact about the scan, not
+   a finding about the site.
 
 ## Scoring
 
-Weights live on the check definitions. Core weights must sum to 75, which a test enforces:
-if you add a core check you have to rebalance, deliberately. `impact` is derived from
-weight and bucket rather than judged separately, so severity can never contradict the
-score. The readable floor is the one editorial override, and it is applied in one function
-with a comment explaining why.
+Each check definition holds its weight. The core weights must sum to 75, and a test
+asserts this. When you add a core check, you must lower the weight of another core
+check. The code calculates `impact` from the weight and the bucket, so the severity
+cannot contradict the score. The readable floor is the one exception to the score. One
+function applies it, and a comment in that function gives the reason.
 
 ## Adding things
 
-**A DOM rule**: one file in `src/rules/`, registered in `src/registry.ts`, tested in
-`test/unit/rules.test.ts`, docs regenerated with `npm run docs`.
+**A DOM rule**: one file in `src/rules/`, an entry in `src/registry.ts`, tests in
+`test/unit/rules.test.ts`. Then run `npm run docs` to generate the docs again.
 
-**A readiness check**: one entry in the matching `src/readiness/checks/*.ts` file, plus a
-`GUIDANCE` entry (a test fails without one), plus a test. If it needs a document that is
-not fetched yet, add one line to `RESOURCE_PATHS` in `types.ts` and update the README's
-"What the scanner sends to your site".
+**A readiness check**: one entry in the applicable `src/readiness/checks/*.ts` file, a
+`GUIDANCE` entry (a test fails without one), and a test. If the check needs a document
+that the scanner does not fetch yet, add one line to `RESOURCE_PATHS` in `types.ts`, and
+update "What the scanner sends to your site" in the README.
 
-**Anything that makes a request**: use `context.http`. Do not call `fetch` directly; that
-is the whole point of the network layer.
+**Code that sends a request**: use `context.http`. Do not call `fetch` directly, because
+only the network layer applies the URL policy, the size limits and the scan budget.
 
 ## Toolchain
 
@@ -172,6 +190,6 @@ npm run build     # tsc to dist/, then the browser bundle
 npm test          # runs the TypeScript tests with Vitest
 ```
 
-Tests are TypeScript and run against the real sources, so they exercise what ships.
-Lint enforces readability as well as correctness: identifiers of one character, functions
-past a complexity budget and several statements on a line are build failures.
+The tests are TypeScript and run on the sources, so they test the code that the package
+contains. The linter also has rules for readability. An identifier of one character, a
+function above the complexity limit, and two statements on one line each fail the build.

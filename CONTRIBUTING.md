@@ -1,59 +1,66 @@
 # Contributing to Honeyguide
 
-What this project wants from contributions: evidence and precision over volume. False
-positive reports are the most valuable thing you can file.
+This project prefers evidence and precision to a large number of rules. A report of a
+false positive is the most useful contribution.
 
 ## Principles
 
-1. **Additive only.** A DOM rule must catch something WCAG conformance tools don't already
-   catch. If an existing tool has a rule for it, we don't restate it. When in doubt, run
-   one on a failing fixture and check.
-2. **Evidence-based.** A rule should be grounded in how agents actually behave (cite a paper,
-   a vendor doc, or a reproducible agent failure). "Feels wrong" is not a rule.
-3. **Precision over reach.** A rule that fires false positives erodes trust fast. If static
-   analysis can't be certain, report **needs-review** (return `undefined`), not a violation.
-4. **One purpose per rule.** Small, well-named, independently testable.
+1. **Additive only.** A DOM rule must find a barrier that WCAG conformance tools do not
+   find. If such a tool has a rule for the barrier, Honeyguide does not repeat it. If you
+   are not sure, run the tool on a fixture that fails, and look at the result.
+2. **Based on evidence.** A rule needs evidence of the behavior of agents: a paper, a
+   vendor document, or an agent failure that a person can reproduce. An opinion is not
+   evidence.
+3. **Precision before reach.** A rule that reports false positives loses the trust of its
+   users. If static analysis cannot be sure, report **needs-review** (return `undefined`),
+   not a violation.
+4. **One purpose for each rule.** A rule is small, has a clear name, and has its own
+   tests.
 
-## Adding a rule (the whole flow)
+## Adding a rule
 
-Everything for a rule lives in one file, authored through the `defineRule` factory:
+One file holds all parts of a rule. The `defineRule` factory makes the rule from that
+file:
 
-1. Create `src/rules/<your-rule-id>.ts` (id without the `honeyguide-` prefix). Use an existing
-   rule (e.g. `src/rules/disclosure-missing-expanded.ts`) as a template. Provide:
-   - `id`, `agentImpact`, `selector`, optional `matches`
-   - `evaluate(node)` returning `true` (pass) / `false` (violation) / `undefined` (needs review)
-   - `rationale` (why it blocks an agent) and `remediation` (how to fix)
-   - `wcag` cross-ref and `failureCode` if applicable, plus `references`
-   - Keep `evaluate` working in **both** a browser and jsdom: rely on attributes/structure,
-     not `getComputedStyle` (jsdom stubs it). Use the browser-only signal for _needs-review_,
-     never for a hard violation.
-2. Register it in `src/registry.ts` (import + add to `rules`).
-3. Add tests in `test/unit/rules.test.ts`: at minimum one **violating**, one **passing**, and
-   (if the rule uses needs-review) one **incomplete** fixture. Isolate with `{ only: '<rule-id>' }`.
-4. Run `npm run check` (types, lint, format, unused code, tests) and `npm run docs`
-   (regenerates `docs/rules/`).
-5. Open a PR describing the agent behavior it addresses and your evidence.
+1. Create `src/rules/<your-rule-id>.ts`. The id has no `honeyguide-` prefix. Use a rule
+   that exists as a template, for example `src/rules/disclosure-missing-expanded.ts`.
+   Give these values:
+   - `id`, `agentImpact`, `selector`, and `matches` if the rule needs it.
+   - `evaluate(node)`, which returns `true` (pass), `false` (violation) or `undefined`
+     (needs review).
+   - `rationale` (why the barrier stops an agent) and `remediation` (how to correct it).
+   - `wcag` and `failureCode` if they apply, and `references`.
+   - `evaluate` must work in a browser and in jsdom. Use attributes and structure, not
+     `getComputedStyle`, because jsdom gives no real computed style. A signal that only a
+     browser gives can cause needs-review, and never a violation.
+2. Add the rule to `src/registry.ts`: import it, and add it to `rules`.
+3. Add tests to `test/unit/rules.test.ts`. The minimum is one fixture with a violation
+   and one fixture that passes. Add one fixture with the result incomplete if the rule
+   uses needs-review. Use `{ only: '<rule-id>' }` to run one rule.
+4. Run `npm run check` (types, lint, format, unused code, tests). Then run
+   `npm run docs`, which generates `docs/rules/` again.
+5. Open a PR. Describe the agent behavior that the rule is about, and give your evidence.
 
-That's it, no separate metadata file, no doc to hand-write. The factory produces the axe
-rule, the axe check, the extended metadata, and the docs are generated from it.
+You write no separate metadata file and no doc page. The factory makes the axe rule, the
+axe check and the metadata, and `npm run docs` generates the docs from them.
 
-## Deciding violation vs. needs-review
+## Violation or needs-review
 
-| Use a **violation** when…                                                                                          | Use **needs-review** when…                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| The barrier is fully visible in the static DOM (e.g. inline `onclick` on a `<div>`, missing `autocomplete` token). | The signal is real but the confirmation lives in CSS/JS/runtime (e.g. hover-only behavior, drag alternatives). |
+| Use a **violation** when                                                                                                    | Use **needs-review** when                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| The static DOM shows the full barrier. Examples: an inline `onclick` on a `<div>`, or a field with no `autocomplete` token. | The signal is real, but only CSS, JavaScript or the runtime can confirm it. Examples: behavior on hover only, or a drag action. |
 
-## Running things
+## Commands
 
 ```bash
 npm ci
-npm run check     # typecheck, oxlint, oxfmt check, fallow, tests. Run this before opening a PR.
-npm test          # Vitest + jsdom + real axe-core
-npm run test:properties  # the class-of-defect property tests alone; what they cover is in docs/testing.md
+npm run check     # typecheck, oxlint, oxfmt check, fallow, tests. Run this before you open a PR.
+npm test          # Vitest, jsdom and the real axe-core
+npm run test:properties  # the property tests alone; docs/testing.md says what they cover
 npm run test:coverage    # the tests with a coverage report in coverage/
 npm run build     # compile src/ to dist/
-npm run docs      # regenerate docs/rules/ from the registry
-npm run lint:fix  # fix what the linter can fix
+npm run docs      # generate docs/rules/ again from the registry
+npm run lint:fix  # correct what the linter can correct
 npm run format    # apply oxfmt
 npm run dead-code # fallow: unused files, exports and dependencies
 ```
@@ -82,47 +89,51 @@ package. `npm run scan:corpus -- <sites.csv>` and `npm run validate -- [agent-ou
 compile them to `build/tools/` first, so they run on every supported Node version.
 [docs/validation.md](docs/validation.md) describes what they measure.
 
-Tests are TypeScript and run against the real sources, so they exercise what ships.
+The tests are TypeScript and run on the sources, so they test the code that the package
+contains.
 
 ## Adding a readiness check
 
-One entry in the matching `src/readiness/checks/*.ts` file, plus a `GUIDANCE` entry in
-`src/readiness/guidance.ts` (a test fails without one), plus a test. Core weights must sum
-to 75, so a new core check means rebalancing an existing one, deliberately. If your check
-needs a document that is not fetched yet, add one line to `RESOURCE_PATHS` in
-`src/readiness/types.ts` and update the README's "What the scanner sends to your site".
+A readiness check needs three things: one entry in the applicable
+`src/readiness/checks/*.ts` file, a `GUIDANCE` entry in `src/readiness/guidance.ts` (a test
+fails without one), and a test. The core weights must sum to 75. A new core check thus
+needs a lower weight on another core check. If your check needs a document that the
+scanner does not fetch yet, add one line to `RESOURCE_PATHS` in `src/readiness/types.ts`.
+Then update "What the scanner sends to your site" in the README.
 
-Anything that makes a request uses `context.http`. Do not call `fetch` directly: that
-client is what applies the URL policy, the size caps and the scan budget.
+Code that sends a request uses `context.http`. Do not call `fetch` directly. Only that
+client applies the URL policy, the size limits and the scan budget.
 
 ## Code style
 
-The linter enforces most of this, so CI will tell you before a reviewer does.
+The linter enforces most of these rules, and CI reports a fault before a person reads the
+PR.
 
-- TypeScript, `strict`, no `any`, no opt-outs from the compiler flags in `tsconfig.json`.
-- **Names are words.** `id-length` bans identifiers shorter than two characters. `r`, `h`
-  and `v` are not names; `response`, `headers` and `value` are.
-- Functions stay under the complexity, nesting and parameter budgets. If one does not, it
-  usually wants splitting rather than an exemption. An exemption needs a comment saying why.
-- One statement per line. oxfmt decides the rest; do not argue with it.
-- Validate at trust boundaries: assert on caller input, narrow on remote data.
-- Comment the _why_ (the agent-behavior reasoning), not the _what_.
+- TypeScript with `strict`. No `any`, and no change to the compiler flags in
+  `tsconfig.json`.
+- **Names are words.** `id-length` refuses an identifier shorter than two characters. `r`,
+  `h` and `v` are not names. `response`, `headers` and `value` are.
+- A function stays below the limits for complexity, nesting and parameters. If a function
+  is above a limit, split it. An exemption needs a comment that gives the reason.
+- One statement on each line. oxfmt decides the rest of the format.
+- Validate at trust boundaries: assert on the input of a caller, and narrow remote data.
+- A comment gives the reason (the agent behavior), not a description of the code.
 
-The layout and the reasoning behind it: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
+[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) gives the layout and the reasons for it.
 
 ## Governance
 
-Honeyguide is stewarded by the maintainers listed in the repo. Decisions favor evidence and the
-long-term neutrality of the spec. Substantial changes (new rule categories, severity-model
-changes) are proposed as issues first. See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
+The maintainers in the repo list manage Honeyguide. A decision follows the evidence and
+keeps the spec neutral. Propose a large change (a new rule category, or a change to the
+severity model) as an issue first. See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 
 ## Reporting a false positive
 
-False positives are P1 bugs. Open an issue with a minimal HTML fixture and the environment
-(browser or jsdom). A good false-positive report often becomes a new test case.
+A false positive has the highest priority. Open an issue with a minimal HTML fixture and
+the environment (browser or jsdom). A good report often becomes a new test case.
 
 ## Sign-off (DCO)
 
-By contributing, you certify the [Developer Certificate of Origin](https://developercertificate.org/):
-that you wrote the contribution or have the right to submit it under the MIT license. Add a
+When you contribute, you certify the [Developer Certificate of Origin](https://developercertificate.org/):
+you wrote the contribution, or you have the right to submit it under the MIT license. Add a
 sign-off to your commits with `git commit -s` (`Signed-off-by: Your Name <you@example.com>`).
