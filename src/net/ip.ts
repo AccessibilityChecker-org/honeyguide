@@ -168,7 +168,10 @@ const IPV6_RANGES: readonly AddressRange[] = [
   { prefix: zeroBytes(16), bits: 128, addressClass: 'unspecified' },
   { prefix: [...zeroBytes(15), 1], bits: 128, addressClass: 'loopback' },
   { prefix: [0x01, 0x00, 0, 0, 0, 0, 0, 0], bits: 64, addressClass: 'reserved' },
+  // IETF protocol assignments (RFC 2928), with Teredo in 2001::/32.
+  { prefix: [0x20, 0x01, 0x00, 0x00], bits: 23, addressClass: 'reserved' },
   { prefix: [0x20, 0x01, 0x0d, 0xb8], bits: 32, addressClass: 'documentation' },
+  { prefix: [0x3f, 0xff, 0x00], bits: 20, addressClass: 'documentation' },
   // 6to4: the second and third 16-bit groups are an embedded IPv4 address.
   // Classified below, by what it actually reaches, not matched here.
   { prefix: [0xfc, 0x00], bits: 7, addressClass: 'private' },
@@ -178,6 +181,14 @@ const IPV6_RANGES: readonly AddressRange[] = [
   { prefix: [0xfe, 0xc0], bits: 10, addressClass: 'private' },
   { prefix: [0xff, 0x00], bits: 8, addressClass: 'multicast' },
 ];
+
+/**
+ * IANA assigns global unicast addresses from 2000::/3 only. An address outside
+ * it is not on the public internet, whatever block it is in. That covers the
+ * local-use NAT64 prefix 64:ff9b:1::/48 and the IPv4-translated form
+ * `::ffff:0:a.b.c.d`, which reach an IPv4 address on a network that translates.
+ */
+const GLOBAL_UNICAST: AddressRange = { prefix: [0x20], bits: 3, addressClass: 'public' };
 
 /** Does `bytes` fall inside the given prefix? */
 function matchesPrefix(bytes: readonly number[], range: AddressRange): boolean {
@@ -267,7 +278,8 @@ function classifyIpv6(bytes: readonly number[]): AddressClass {
     return classifyIpv4(embeddedIpv4(bytes));
   }
   const match = IPV6_RANGES.find((range) => matchesPrefix(bytes, range));
-  return match?.addressClass ?? 'public';
+  if (match !== undefined) return match.addressClass;
+  return matchesPrefix(bytes, GLOBAL_UNICAST) ? 'public' : 'reserved';
 }
 
 /** Classify a parsed address. */

@@ -203,6 +203,11 @@ carries its own format version, and any calibration change is listed here.
 
 ### Fixed
 
+- The URL policy now refuses each IPv6 address outside global unicast (2000::/3), and
+  the reserved blocks 2001::/23 and 3fff::/20 inside it. Before, the policy took an IPv6
+  address for public when no block of its list matched. That let through the local-use
+  NAT64 prefix `64:ff9b:1::/48` and the IPv4-translated form `::ffff:0:a.b.c.d`, which
+  reach an IPv4 address such as 169.254.169.254 on a network that translates.
 - With `--probe`, the JSON-RPC request of `mcp-discovery` to `/api/mcp` no longer follows
   a redirect to another origin. Before, an HTTP 307 from the scanned site sent the POST
   request to a host that the site chose. The MCP session requests already had this limit.
