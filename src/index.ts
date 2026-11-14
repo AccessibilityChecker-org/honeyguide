@@ -42,6 +42,7 @@ export {
   UrlRefusedError,
   isHoneyguideError,
   type HoneyguideErrorCode,
+  type HoneyguideErrorOptions,
 } from './errors.js';
 
 /**
