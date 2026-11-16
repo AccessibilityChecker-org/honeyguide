@@ -162,7 +162,7 @@ JavaScript caller passes at runtime, the content of a network response, or the r
 
 ## Scoring
 
-Each check definition holds its weight. The core weights must sum to 75, and a test
+The weight of a check is in its definition. The core weights must sum to 75, and a test
 asserts this. When you add a core check, you must lower the weight of another core
 check. The code calculates `impact` from the weight and the bucket, so the severity
 cannot contradict the score. The readable floor is the one exception to the score. One
