@@ -115,6 +115,26 @@ Position in `TIER_ORDER`; higher is better. -1 for an unknown tier.
 function tierRank(tier: string): number;
 ```
 
+### `verifyCheck`
+
+Run one check on the homepage of a site, to confirm one fix.
+
+The scan first sends the request for the homepage only. A check that reads
+only that page then has its result after one request. A check that needs
+another file of the site is unmeasured after that step, so the scan runs
+once more with each request of `checkReadiness`. The result is the result
+that `checkReadiness` gives for the check. The `probe` option does not apply.
+
+- Throws `InvalidArgumentError`: when no check has the id `checkId`
+
+```ts
+function verifyCheck(
+  site: string,
+  checkId: string,
+  options?: ReadinessOptions,
+): Promise<CheckVerification>;
+```
+
 ## Constants
 
 ### `AUDIENCES`
@@ -242,6 +262,16 @@ const RESOURCE_PATHS: {
 };
 ```
 
+### `SCORING_VERSION`
+
+The version of the scoring. It increases when a weight, a point total, a tier
+threshold or the pass condition of a check changes, because one site can then
+get another score with no change on the site.
+
+```ts
+const SCORING_VERSION = 1;
+```
+
 ### `TIER_ORDER`
 
 Worst to best. The CLI gate compares tiers by this order, not by score.
@@ -320,6 +350,21 @@ interface CheckResult {
   readonly problem?: string;
   /** The check found something that it cannot grade. The report marks the check unmeasured. */
   readonly unmeasured?: true;
+}
+```
+
+### `CheckVerification`
+
+What `verifyCheck` returns: the result of one check, and what the scan cost.
+
+```ts
+interface CheckVerification {
+  readonly site: string;
+  /** The URL that answered for the homepage, after redirects. */
+  readonly finalUrl: string;
+  readonly check: ReadinessCheck;
+  /** The requests of the scan, redirect hops and retries included. */
+  readonly requestsMade: number;
 }
 ```
 
@@ -574,6 +619,13 @@ interface ReadinessOptions {
   /** User-Agent for the scanner's own requests. */
   userAgent?: string;
   /**
+   * The scan calls this function when it starts a step: the homepage, the
+   * other files of the site, the MCP session of `probe`, and each check. The
+   * scan does not wait for the function, and an error from it does not stop
+   * the scan.
+   */
+  onProgress?: (progress: ScanProgress) => void;
+  /**
    * Hook for a caller that runs a browser: the evidence then shows the WebMCP tools that a page
    * registers at runtime. The scan aborts `signal` at the deadline, so pass it to your browser
    * calls.
@@ -599,7 +651,13 @@ interface ReadinessOptions {
 
 ```ts
 interface ReadinessReport {
+  /** The version of the report format. */
   readonly version: 1;
+  /**
+   * The version of the scoring: `SCORING_VERSION` of the package that made the
+   * report. Two scores compare only when their scoring versions are equal.
+   */
+  readonly scoringVersion: number;
   readonly site: string;
   /** The URL that answered, after redirects. A site can redirect by the location of the scanner. */
   readonly finalUrl: string;
@@ -655,6 +713,13 @@ interface ResolvedReadinessOptions {
   readonly maxConcurrent: number;
   readonly maxResponseBytes: number;
   readonly interiorPageLimit: number;
+  /**
+   * True for the first step of `verifyCheck`: the scan sends the request for
+   * the homepage and turns each other request away.
+   */
+  readonly homepageOnly: boolean;
+  /** The `onProgress` callback of the caller, or a function that does nothing. It never throws. */
+  readonly onProgress: (progress: ScanProgress) => void;
   readonly probePage:
     | ((
         url: string,
@@ -874,6 +939,27 @@ type ResourceKey = keyof typeof RESOURCE_PATHS;
 
 ```ts
 type ResourceMap = Readonly<Record<ResourceKey, HttpResponse>>;
+```
+
+### `ScanProgress`
+
+The step that a scan starts. `homepage`: the request for the homepage.
+`site`: the requests for the other files of the site. `probe`: the MCP
+session of the `probe` option. `check`: one check.
+
+```ts
+type ScanProgress =
+  | {
+      readonly phase: 'homepage' | 'site' | 'probe';
+    }
+  | {
+      readonly phase: 'check';
+      readonly id: string;
+      readonly name: string;
+      /** The place of the check in the report. The first check has 1. */
+      readonly index: number;
+      readonly total: number;
+    };
 ```
 
 ### `SiteAccess`
