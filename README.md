@@ -9,24 +9,24 @@ npx honeyguide www.gov.uk
 
 ```text
   https://www.gov.uk
-  80.2 / 100 · Operable with friction
-  37 checks · 5 page(s) sampled · 44 requests in 0.9s
+  80.5 / 100 · Operable with friction
+  37 checks · 5 page(s) sampled · 44 requests in 1.5s
 
   Core         75 / 75      15/15 checks passed
-  Extended     4.2 / 25     2/13 applicable passed, 9 n/a
+  Extended     4.5 / 25     2/11 applicable passed, 9 n/a
   Emerging     +1       explicit-ai-policy
 
   Discovery
-    ✓ Site reachable over plain HTTP  HTTP 200, text/html; charset=utf-8
-    ✓ Homepage is indexable  no restrictive robots directives
+    ✓ Site reachable over plain HTTP  https://www.gov.uk/ answered HTTP 200 with the Content-Type text/html; charset=utf-8
+    ✓ Homepage is indexable  https://www.gov.uk/ has no robots directive
   ...
   Machine-readable content
-    ✗ llms.txt guide  no llms.txt (HTTP 404)
+    ✗ llms.txt guide  https://www.gov.uk/llms.txt answered HTTP 404
   ...
   Start with these
-    1. No llms.txt, so nothing tells a model what you offer or where to look  [medium]
-       Publish /llms.txt: a short Markdown map of what your site offers and where, written for LLMs.
-       First step: Create /llms.txt with an H1 naming your organisation and a one-line summary.
+    1. The site has no llms.txt, so no file tells a model what you offer and where  [medium]
+       Publish /llms.txt: a short Markdown file for language models that states what your site offers and where.
+       First step: Create /llms.txt with an H1 that names your organisation, and a summary of one line.
 ```
 
 This is the output of a scan of www.gov.uk. Each `...` replaces lines of the full report.
@@ -46,7 +46,7 @@ npx honeyguide www.gov.uk --json | jq '{site, score, tier, label, coverage, chec
 ```json
 {
   "site": "https://www.gov.uk",
-  "score": 80.2,
+  "score": 80.5,
   "tier": "operable",
   "label": "Operable with friction",
   "coverage": {
@@ -54,8 +54,8 @@ npx honeyguide www.gov.uk --json | jq '{site, score, tier, label, coverage, chec
     "pagesSampled": 5,
     "unmeasured": 0,
     "requestsMade": 44,
-    "bytesRead": 3590308,
-    "elapsedMs": 815
+    "bytesRead": 3590301,
+    "elapsedMs": 813
   },
   "check": {
     "id": "http-accessibility",
@@ -68,7 +68,7 @@ npx honeyguide www.gov.uk --json | jq '{site, score, tier, label, coverage, chec
     "standards": ["RFC 9110"],
     "wcag": null,
     "status": "pass",
-    "evidence": "HTTP 200, text/html; charset=utf-8"
+    "evidence": "https://www.gov.uk/ answered HTTP 200 with the Content-Type text/html; charset=utf-8"
   }
 }
 ```
