@@ -541,8 +541,7 @@ describe('a YAML document', () => {
 
 /**
  * A valid document with `levels` schemas, where each schema holds two
- * references to the next one. A resolver that follows each reference reads
- * 2^levels schemas.
+ * references to the next one.
  */
 function doublingSchemas(levels: number): unknown {
   const schemas: Record<string, unknown> = { [`s${levels}`]: { type: 'string' } };

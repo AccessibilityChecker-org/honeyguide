@@ -391,12 +391,8 @@ export function isCutOpenApiDocument(response: HttpResponse): boolean {
  */
 /**
  * The time that the library has to resolve the references of one document.
- *
- * The library reads a value again for each `$ref` that reaches it. A chain of
- * 20 schemas with two references each to the next schema held the scan for 7
- * seconds, and each schema more doubles that time. No deadline can stop
- * synchronous code. Of 8 public documents, the largest (14 MB) resolves in
- * 1.6 seconds, and the largest below 2 MiB in 0.3 seconds.
+ * The library is synchronous, so no deadline can stop it. Of 8 public
+ * documents, the largest (14 MB) resolves in 1.6 seconds.
  */
 const RESOLVE_TIMEOUT_MS = 3_000;
 
@@ -414,11 +410,6 @@ const OFFLINE_PARSE = {
   dereference: { circular: 'ignore' },
   timeoutMs: RESOLVE_TIMEOUT_MS,
 } as const;
-
-/** True for the error of the library when `timeoutMs` ends the resolution. */
-function isResolveTimeout(error: unknown): boolean {
-  return error instanceof Error && error.name === 'TimeoutError';
-}
 
 const TOO_MANY_VALUES = 'its references resolve to more values than the scanner validates';
 
@@ -468,10 +459,8 @@ function hasMoreValuesThan(root: object, limit: number): boolean {
 
 /**
  * Where the schema says that the items of a list are unique, the validator
- * compares each object of the list with each other object. A list of 16,000
- * parameters held the scan for 12 seconds, and a document of 2 MiB has room
- * for a longer list. The limit is one list of 3,162 objects. Of 8 public
- * documents, the largest count is 85,000.
+ * compares each object of the list with each other object. The limit is one
+ * list of 3,162 objects. Of 8 public documents, the largest count is 85,000.
  */
 const MAX_OBJECT_PAIRS = 10_000_000;
 
@@ -488,8 +477,8 @@ async function costProblem(source: Readonly<Record<string, unknown>>): Promise<s
   try {
     resolved = await SwaggerParser.dereference(structuredClone(source) as never, OFFLINE_PARSE);
   } catch (error) {
-    // `validateDocument` names each other problem of the document.
-    return isResolveTimeout(error) ? TOO_MANY_VALUES : null;
+    // The library ended at `timeoutMs`. `validateDocument` names each other problem.
+    return error instanceof Error && error.name === 'TimeoutError' ? TOO_MANY_VALUES : null;
   }
   let pairs = 0;
   const pending: unknown[] = [resolved];
