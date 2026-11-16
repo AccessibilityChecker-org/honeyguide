@@ -5,13 +5,19 @@ change them. [SECURITY.md](../SECURITY.md) lists what the scanner refuses to do.
 
 ## A default scan
 
-A default scan sends about 45 GET requests, and one more for each redirect hop. At most 6
+A default scan sends about 47 GET requests, and one more for each redirect hop. At most 6
 requests are in flight at one time, and the scanner tries a request again one time after a
 transient network error. The requests are:
 
-- The homepage, one content-negotiation variant, and three fetches with the user-agent
-  strings of real AI agents. Each of those three reads only enough to recognise a
-  challenge page. `--no-ua-probes` turns them off.
+- The homepage, one content-negotiation variant, and five fetches with the user-agent
+  strings of real AI agents. Each of those five reads only enough to recognise a
+  challenge page. `--no-ua-probes` turns them off. The five agents are ChatGPT-User,
+  Claude-User, Perplexity-User, Google-Agent and Meta-ExternalFetcher. The strings of the
+  last two are from the pages of their providers:
+  - [Google-Agent](https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent).
+    Google writes the Chrome version as `W.X.Y.Z`, and the probe sends `137.0.0.0`.
+  - [Meta-ExternalFetcher](https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/):
+    `meta-externalfetcher/1.1`.
 - robots.txt.
 - The sitemap: the first 3 that robots.txt declares, or `/sitemap.xml`. Below an index,
   up to 3 files on 2 levels, and 3 of the listed URLs on the site.
@@ -75,7 +81,7 @@ time and use it again:
 ```js
 import { scanOrigin, scanPage } from 'honeyguide/readiness';
 
-const origin = await scanOrigin('https://store.example'); // the ~45 requests, once
+const origin = await scanOrigin('https://store.example'); // the ~47 requests, once
 for (const url of pages) {
   const report = await scanPage(url, origin); // one request per page
 }

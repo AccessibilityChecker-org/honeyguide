@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
+import { PROBE_USER_AGENTS } from '../../src/readiness/index.js';
 import type { ReadinessReport } from '../../src/readiness/types.js';
 import { originRoutedFetch, requireCheck, scanWithFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
@@ -163,7 +164,12 @@ describe('final URL: a homepage that redirects from the apex to www', () => {
 
   it('keeps the AI user-agent probes on the typed URL, through the redirect', async () => {
     const { requests } = await scan(APEX, sites, { uaProbes: true });
-    assert.equal(requests.filter((url) => url === APEX).length, 4, requests.join('\n'));
+    // The homepage request and one request for each probe.
+    assert.equal(
+      requests.filter((url) => url === APEX).length,
+      1 + PROBE_USER_AGENTS.length,
+      requests.join('\n'),
+    );
   });
 });
 

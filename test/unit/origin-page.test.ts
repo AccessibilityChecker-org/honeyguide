@@ -183,10 +183,10 @@ describe('fewer, smaller requests', () => {
       'pass',
     );
     // The baseline homepage is read in full (it is the page under test); the
-    // three probe fetches of the same page are not. The budget shows it.
+    // five probe fetches of the same page are not. The budget shows it.
     assert.ok(
       report.coverage.bytesRead < big.length * 2,
-      `probes read the whole homepage three times: ${report.coverage.bytesRead} bytes`,
+      `probes read the whole homepage five times: ${report.coverage.bytesRead} bytes`,
     );
   });
 

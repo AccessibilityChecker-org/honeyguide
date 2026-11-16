@@ -269,7 +269,7 @@ threshold or the pass condition of a check changes, because one site can then
 get another score with no change on the site.
 
 ```ts
-const SCORING_VERSION = 2;
+const SCORING_VERSION = 3;
 ```
 
 ### `TIER_ORDER`

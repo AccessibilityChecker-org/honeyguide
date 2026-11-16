@@ -17,11 +17,11 @@ const r = await checkReadiness('https://store.example');
 ```
 
 The audit is a separate export because it sends network requests. The DOM rules send
-none. One scan sends about 45 GET requests, and one more for each redirect hop.
+none. One scan sends about 47 GET requests, and one more for each redirect hop.
 At most 6 requests are in flight at one time. The scanner tries a request again one time
 after a transient network error. [requests.md](./requests.md) lists the requests.
 
-Active probes (a live MCP session) run only with `{ probe: true }`. Three requests use
+Active probes (a live MCP session) run only with `{ probe: true }`. Five requests use
 the user-agent strings of real AI agents. `{ uaProbes: false }` or `--no-ua-probes` turns
 them off.
 
@@ -32,7 +32,7 @@ refuses to do.
 ## Many pages of one site
 
 `checkReadiness(site)` does two steps. `scanOrigin(site)` sends the requests that are
-about the site, about 45. `scanPage(url, origin)` fetches one page and reads it
+about the site, about 47. `scanPage(url, origin)` fetches one page and reads it
 with the data of the origin scan. Call `scanOrigin` one time for a site, and `scanPage`
 for each page.
 
@@ -320,23 +320,23 @@ foundational: they count in the full score, and they apply to each audience. Sho
 
 ## Core checks (75 points)
 
-| id                        | Weight | What it verifies                                                                                                                                                                                   |
-| ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `http-accessibility`      | 7      | The homepage answers 200 with `text/html` to a generic client, and the answer is not a bot-challenge page.                                                                                         |
-| `meta-robots-indexable`   | 3      | No `noindex` in meta robots or in `X-Robots-Tag`, for all crawlers, for a search crawler or for an assistant agent.                                                                                |
-| `agent-ua-reachability`   | 7      | Measured behavior. The scanner fetches the homepage as ChatGPT-User, Claude-User and Perplexity-User and compares each answer with the baseline. It finds a WAF block that robots.txt cannot show. |
-| `ai-crawler-access`       | 5      | Declared policy. robots.txt lets search crawlers and assistant agents reach `/`. Training crawlers are not in the score. A group for one crawler has precedence.                                   |
-| `sitemap`                 | 4      | An XML sitemap that robots.txt declares parses, the scanner reads two index levels, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.                                                |
-| `agent-friendly-404`      | 4      | A path that does not exist returns a real 404. A soft 404 (status 200) fails. The evidence names links that help the agent to continue.                                                            |
-| `redirect-hygiene`        | 3      | No meta-refresh page, and no page that is almost empty and redirects with JavaScript.                                                                                                              |
-| `server-rendered-content` | 13     | The raw HTML has an H1 and 500 or more characters of visible text. The shell of a single-page app fails.                                                                                           |
-| `document-metadata`       | 5      | Six identity signals: title, lang, description, canonical, og:image, og:type.                                                                                                                      |
-| `heading-hierarchy`       | 4      | One H1, and no level that is skipped.                                                                                                                                                              |
-| `semantic-landmarks`      | 4      | 3 or more of main, nav, header and footer (or their ARIA roles).                                                                                                                                   |
-| `link-text-quality`       | 4      | 5% or less of the links have generic text ("click here", "read more").                                                                                                                             |
-| `img-alt-coverage`        | 4      | 90% or more of the `<img>` elements have `alt`.                                                                                                                                                    |
-| `https-transport`         | 4      | HTTPS and HSTS.                                                                                                                                                                                    |
-| `security-headers`        | 4      | 3 or more of CSP, X-Content-Type-Options, frame protection and Referrer-Policy.                                                                                                                    |
+| id                        | Weight | What it verifies                                                                                                                                                                                                                       |
+| ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `http-accessibility`      | 7      | The homepage answers 200 with `text/html` to a generic client, and the answer is not a bot-challenge page.                                                                                                                             |
+| `meta-robots-indexable`   | 3      | No `noindex` in meta robots or in `X-Robots-Tag`, for all crawlers, for a search crawler or for an assistant agent.                                                                                                                    |
+| `agent-ua-reachability`   | 7      | Measured behavior. The scanner fetches the homepage as ChatGPT-User, Claude-User, Perplexity-User, Google-Agent and Meta-ExternalFetcher and compares each answer with the baseline. It finds a WAF block that robots.txt cannot show. |
+| `ai-crawler-access`       | 5      | Declared policy. robots.txt lets search crawlers and assistant agents reach `/`. Training crawlers are not in the score. A group for one crawler has precedence.                                                                       |
+| `sitemap`                 | 4      | An XML sitemap that robots.txt declares parses, the scanner reads two index levels, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.                                                                                    |
+| `agent-friendly-404`      | 4      | A path that does not exist returns a real 404. A soft 404 (status 200) fails. The evidence names links that help the agent to continue.                                                                                                |
+| `redirect-hygiene`        | 3      | No meta-refresh page, and no page that is almost empty and redirects with JavaScript.                                                                                                                                                  |
+| `server-rendered-content` | 13     | The raw HTML has an H1 and 500 or more characters of visible text. The shell of a single-page app fails.                                                                                                                               |
+| `document-metadata`       | 5      | Six identity signals: title, lang, description, canonical, og:image, og:type.                                                                                                                                                          |
+| `heading-hierarchy`       | 4      | One H1, and no level that is skipped.                                                                                                                                                                                                  |
+| `semantic-landmarks`      | 4      | 3 or more of main, nav, header and footer (or their ARIA roles).                                                                                                                                                                       |
+| `link-text-quality`       | 4      | 5% or less of the links have generic text ("click here", "read more").                                                                                                                                                                 |
+| `img-alt-coverage`        | 4      | 90% or more of the `<img>` elements have `alt`.                                                                                                                                                                                        |
+| `https-transport`         | 4      | HTTPS and HSTS.                                                                                                                                                                                                                        |
+| `security-headers`        | 4      | 3 or more of CSP, X-Content-Type-Options, frame protection and Referrer-Policy.                                                                                                                                                        |
 
 ## Extended checks (25 points, for the applicable checks)
 

@@ -8,19 +8,13 @@
       "body": "b1"
     },
     {
-      "request": "GET https://petstore3.swagger.io/llms-full.txt",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
-    },
-    {
-      "request": "GET https://petstore3.swagger.io/AGENTS.md",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
-    },
-    {
       "request": "GET https://petstore3.swagger.io/llms.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/llms-full.txt",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -29,6 +23,12 @@
       "request": "GET https://petstore3.swagger.io/openapi.json",
       "status": 404,
       "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/AGENTS.md",
+      "status": 404,
+      "headers": "h2",
       "body": "b2"
     },
     {
@@ -44,6 +44,12 @@
       "body": "b2"
     },
     {
+      "request": "GET https://petstore3.swagger.io/api-docs",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
       "request": "GET https://petstore3.swagger.io/swagger.json",
       "status": 404,
       "headers": "h3",
@@ -53,12 +59,6 @@
       "request": "GET https://petstore3.swagger.io/.well-known/mcp.json",
       "status": 404,
       "headers": "h3",
-      "body": "b2"
-    },
-    {
-      "request": "GET https://petstore3.swagger.io/api-docs",
-      "status": 404,
-      "headers": "h2",
       "body": "b2"
     },
     {
@@ -74,12 +74,6 @@
       "body": "b2"
     },
     {
-      "request": "GET https://petstore3.swagger.io/.well-known/api-catalog",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
-    },
-    {
       "request": "GET https://petstore3.swagger.io/.well-known/agents.json",
       "status": 404,
       "headers": "h3",
@@ -92,7 +86,7 @@
       "body": "b2"
     },
     {
-      "request": "GET https://petstore3.swagger.io/.well-known/http-message-signatures-directory",
+      "request": "GET https://petstore3.swagger.io/.well-known/api-catalog",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -110,6 +104,12 @@
       "body": "b2"
     },
     {
+      "request": "GET https://petstore3.swagger.io/.well-known/http-message-signatures-directory",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
       "request": "GET https://petstore3.swagger.io/.well-known/webmcp.json",
       "status": 404,
       "headers": "h3",
@@ -122,13 +122,13 @@
       "body": "b2"
     },
     {
-      "request": "GET https://petstore3.swagger.io/.well-known/oauth-protected-resource",
+      "request": "GET https://petstore3.swagger.io/pricing",
       "status": 404,
       "headers": "h2",
       "body": "b2"
     },
     {
-      "request": "GET https://petstore3.swagger.io/.well-known/oauth-authorization-server",
+      "request": "GET https://petstore3.swagger.io/.well-known/oauth-protected-resource",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -140,7 +140,7 @@
       "body": "b2"
     },
     {
-      "request": "GET https://petstore3.swagger.io/pricing",
+      "request": "GET https://petstore3.swagger.io/.well-known/oauth-authorization-server",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -158,6 +158,12 @@
       "body": "b2"
     },
     {
+      "request": "GET https://petstore3.swagger.io/about",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
       "request": "GET https://petstore3.swagger.io/honeyguide-probe-0",
       "status": 404,
       "headers": "h2",
@@ -168,12 +174,6 @@
       "status": 200,
       "headers": "h1",
       "body": "b1"
-    },
-    {
-      "request": "GET https://petstore3.swagger.io/about",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
     },
     {
       "request": "GET https://petstore3.swagger.io/contact",
@@ -194,13 +194,25 @@
       "body": "b1"
     },
     {
-      "request": "GET https://petstore3.swagger.io/ as=Claude-User",
+      "request": "GET https://petstore3.swagger.io/ as=Perplexity-User",
       "status": 200,
       "headers": "h1",
       "body": "b1"
     },
     {
-      "request": "GET https://petstore3.swagger.io/ as=Perplexity-User",
+      "request": "GET https://petstore3.swagger.io/ as=Google-Agent",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/ as=meta-externalfetcher",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/ as=Claude-User",
       "status": 200,
       "headers": "h1",
       "body": "b1"
@@ -212,13 +224,13 @@
       "body": "b2"
     },
     {
-      "request": "GET https://petstore3.swagger.io/about-us",
+      "request": "GET https://petstore3.swagger.io/contact-us",
       "status": 404,
       "headers": "h2",
       "body": "b2"
     },
     {
-      "request": "GET https://petstore3.swagger.io/contact-us",
+      "request": "GET https://petstore3.swagger.io/about-us",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -240,7 +252,7 @@
     "h1": {
       "content-security-policy": "frame-ancestors 'none'",
       "content-type": "text/html",
-      "last-modified": "Sat, 14 Nov 2026 04:01:37 GMT",
+      "last-modified": "Mon, 16 Nov 2026 04:01:45 GMT",
       "vary": "Accept-Encoding",
       "x-frame-options": "DENY"
     },

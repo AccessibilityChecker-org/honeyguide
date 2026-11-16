@@ -59,6 +59,6 @@ export const agentUaReachabilityCheck: CheckDefinition<'agent-ua-reachability'> 
   weight: 7,
   audiences: ['browser_agent_usability'],
   remediation:
-    'Your WAF or bot manager blocks AI agents. Add the assistant agents that you want to serve (ChatGPT-User, Claude-User, Perplexity-User) to its allow rules. This check sends real requests, so a change to robots.txt does not change the result.',
+    'Your WAF or bot manager blocks AI agents. Add the assistant agents that you want to serve (ChatGPT-User, Claude-User, Perplexity-User, Google-Agent, Meta-ExternalFetcher) to its allow rules. This check sends real requests, so a change to robots.txt does not change the result.',
   run: agentUaReachability,
 };

@@ -8,25 +8,19 @@
       "body": "b1"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/openapi.yaml",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
-    },
-    {
       "request": "GET https://www.rakuten.co.jp/AGENTS.md",
       "status": 404,
       "headers": "h2",
       "body": "b2"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/.well-known/openapi.json",
+      "request": "GET https://www.rakuten.co.jp/llms-full.txt",
       "status": 404,
-      "headers": "h3",
+      "headers": "h2",
       "body": "b2"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/llms-full.txt",
+      "request": "GET https://www.rakuten.co.jp/openapi.yaml",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -44,15 +38,15 @@
       "body": "b2"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/api-docs",
+      "request": "GET https://www.rakuten.co.jp/.well-known/openapi.json",
       "status": 404,
-      "headers": "h2",
+      "headers": "h3",
       "body": "b2"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/.well-known/mcp/server-card.json",
+      "request": "GET https://www.rakuten.co.jp/api-docs",
       "status": 404,
-      "headers": "h3",
+      "headers": "h2",
       "body": "b2"
     },
     {
@@ -62,13 +56,19 @@
       "body": "b2"
     },
     {
+      "request": "GET https://www.rakuten.co.jp/.well-known/mcp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
       "request": "GET https://www.rakuten.co.jp/.well-known/agent-card.json",
       "status": 404,
       "headers": "h3",
       "body": "b2"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/.well-known/mcp.json",
+      "request": "GET https://www.rakuten.co.jp/.well-known/mcp/server-card.json",
       "status": 404,
       "headers": "h3",
       "body": "b2"
@@ -80,13 +80,13 @@
       "body": "b2"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/.well-known/ucp",
+      "request": "GET https://www.rakuten.co.jp/.well-known/api-catalog",
       "status": 404,
       "headers": "h3",
       "body": "b2"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/.well-known/api-catalog",
+      "request": "GET https://www.rakuten.co.jp/.well-known/ucp",
       "status": 404,
       "headers": "h3",
       "body": "b2"
@@ -218,10 +218,16 @@
       "body": "b6"
     },
     {
-      "request": "GET https://www.rakuten.co.jp/sitemap.xml",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
+      "request": "GET https://www.rakuten.co.jp/ as=Google-Agent",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/ as=meta-externalfetcher",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
     },
     {
       "request": "GET https://www.rakuten.co.jp/about-us",
@@ -231,6 +237,12 @@
     },
     {
       "request": "GET https://www.rakuten.co.jp/privacy-policy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/sitemap.xml",
       "status": 404,
       "headers": "h2",
       "body": "b2"

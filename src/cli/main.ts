@@ -74,7 +74,7 @@ const DEFAULT_DEADLINE_MS = 60_000;
 const DEFAULT_TIMEOUT_MS = 12_000;
 
 /** The request estimate that README.md and docs/readiness.md also state. */
-export const ESTIMATED_REQUESTS = 45;
+export const ESTIMATED_REQUESTS = 47;
 
 /** With less time than this left, `--dom` does not start. */
 const MIN_DOM_DEADLINE_MS = 500;

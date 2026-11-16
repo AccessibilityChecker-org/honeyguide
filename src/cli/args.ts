@@ -110,7 +110,7 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
                             on other origins (off by default)
   --probe-error-contract    let the probe call a nonexistent tool to grade error
                             handling (off by default)
-  --no-ua-probes            skip the three AI-user-agent homepage fetches
+  --no-ua-probes            skip the five AI-user-agent homepage fetches
   --allow-private-addresses scan a host on a private network you control
   --timeout=<ms>            per-request timeout (default 12000)
   --deadline=<ms>           wall-clock limit for the whole scan (default 60000)

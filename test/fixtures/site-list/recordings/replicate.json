@@ -8,19 +8,13 @@
       "body": "b1"
     },
     {
-      "request": "GET https://api.replicate.com/llms-full.txt",
+      "request": "GET https://api.replicate.com/AGENTS.md",
       "status": 404,
       "headers": "h2",
       "body": "b2"
     },
     {
       "request": "GET https://api.replicate.com/swagger.json",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
-    },
-    {
-      "request": "GET https://api.replicate.com/AGENTS.md",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -44,6 +38,12 @@
       "body": "b2"
     },
     {
+      "request": "GET https://api.replicate.com/llms-full.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
       "request": "GET https://api.replicate.com/openapi.json",
       "status": 200,
       "headers": "h3",
@@ -51,12 +51,6 @@
     },
     {
       "request": "GET https://api.replicate.com/api-docs",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
-    },
-    {
-      "request": "GET https://api.replicate.com/.well-known/agent-card.json",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -74,6 +68,12 @@
       "body": "b2"
     },
     {
+      "request": "GET https://api.replicate.com/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
       "request": "GET https://api.replicate.com/.well-known/agents.json",
       "status": 404,
       "headers": "h2",
@@ -86,19 +86,13 @@
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/.well-known/acp.json",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
-    },
-    {
       "request": "GET https://api.replicate.com/.well-known/ucp",
       "status": 404,
       "headers": "h2",
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/.well-known/skills/index.json",
+      "request": "GET https://api.replicate.com/.well-known/acp.json",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -116,13 +110,13 @@
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/.well-known/oauth-authorization-server",
+      "request": "GET https://api.replicate.com/.well-known/skills/index.json",
       "status": 404,
       "headers": "h2",
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/.well-known/oauth-protected-resource",
+      "request": "GET https://api.replicate.com/.well-known/oauth-authorization-server",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -134,13 +128,13 @@
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/.well-known/x402",
+      "request": "GET https://api.replicate.com/.well-known/oauth-protected-resource",
       "status": 404,
       "headers": "h2",
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/pricing",
+      "request": "GET https://api.replicate.com/.well-known/x402",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -152,13 +146,13 @@
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/honeyguide-probe-0",
+      "request": "GET https://api.replicate.com/pricing",
       "status": 404,
       "headers": "h2",
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/about",
+      "request": "GET https://api.replicate.com/honeyguide-probe-0",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -168,6 +162,12 @@
       "status": 200,
       "headers": "h1",
       "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/about",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
     },
     {
       "request": "GET https://api.replicate.com/contact",
@@ -188,16 +188,34 @@
       "body": "b1"
     },
     {
+      "request": "GET https://api.replicate.com/ as=Claude-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/ as=Google-Agent",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
       "request": "GET https://api.replicate.com/ as=Perplexity-User",
       "status": 200,
       "headers": "h1",
       "body": "b1"
     },
     {
-      "request": "GET https://api.replicate.com/ as=Claude-User",
+      "request": "GET https://api.replicate.com/ as=meta-externalfetcher",
       "status": 200,
       "headers": "h1",
       "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/about-us",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
     },
     {
       "request": "GET https://api.replicate.com/contact-us",
@@ -206,7 +224,7 @@
       "body": "b2"
     },
     {
-      "request": "GET https://api.replicate.com/about-us",
+      "request": "GET https://api.replicate.com/privacy-policy",
       "status": 404,
       "headers": "h2",
       "body": "b2"
@@ -216,12 +234,6 @@
       "status": 404,
       "headers": "h4",
       "body": "b4"
-    },
-    {
-      "request": "GET https://api.replicate.com/privacy-policy",
-      "status": 404,
-      "headers": "h2",
-      "body": "b2"
     },
     {
       "request": "GET https://api.replicate.com/sitemap.xml",

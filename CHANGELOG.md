@@ -11,7 +11,7 @@ change increases the `scoringVersion` of the report.
 ### Added
 
 - Each report has `scoringVersion`, and `honeyguide/readiness` exports the same number
-  as `SCORING_VERSION`. It is 2 now. It increases when a weight, a point total, a tier
+  as `SCORING_VERSION`. It is 3 now. It increases when a weight, a point total, a tier
   threshold or the pass condition of a check changes. `version` stays the version of the
   report format.
 - `--format=markdown` prints the report as Markdown for a coding assistant. Each text
@@ -127,6 +127,13 @@ change increases the `scoringVersion` of the report.
   the other extended checks, so the score of a site that has neither document rises by
   1.1 at most. `CheckBucket` has the new value `emerging`. This change increases
   `scoringVersion` from 1 to 2.
+- Scoring: `agent-ua-reachability` sends two more probes, as Google-Agent and as
+  Meta-ExternalFetcher, with the user-agent strings that Google and Meta document. A
+  default scan thus sends about 47 requests, and not 45. A site whose WAF blocks one of
+  the two agents and none of the other three now gets `partial` where it got `pass`. The
+  robots.txt check does not score the two tokens, because their providers say that the
+  agents can ignore robots.txt. A robots.txt group for one of the two counts for the
+  emerging signal `explicit-ai-policy`. This change increases `scoringVersion` from 2 to 3.
 - Breaking: Honeyguide now needs Node 24 or later. Node 18 and 20 are past their end
   of life, and Node 22 gets only maintenance fixes. CI runs the tests on Node 24 and 26.
   On Node 18, 20 or 22, stay on 1.0.0.

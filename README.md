@@ -111,7 +111,7 @@ npx honeyguide verify yoursite.com llms-txt       # run one check, exit 1 while 
 npx honeyguide --help                             # every flag
 ```
 
-A default scan sends about 45 GET requests and no POST request.
+A default scan sends about 47 GET requests and no POST request.
 [docs/requests.md](./docs/requests.md) lists each request, the limits of a scan, and the
 flags that change them. Run the scanner on sites that you operate or that you have
 permission to test. [SECURITY.md](./SECURITY.md) lists what the scanner refuses to do,
@@ -312,8 +312,8 @@ with a weight, open an issue.
 Some checks that a crawler does not do:
 
 - **Measured reachability.** The scanner fetches your homepage with the user agents of
-  the assistant agents ChatGPT-User, Claude-User and Perplexity-User, and compares each
-  answer with a baseline fetch. An allow rule in robots.txt has no effect if the WAF
+  five agents that fetch for a person (ChatGPT-User, Claude-User, Perplexity-User,
+  Google-Agent and Meta-ExternalFetcher), and compares each answer with a baseline fetch. An allow rule in robots.txt has no effect if the WAF
   answers 403 to the same user agents. The requests do not come from the IP addresses of
   those providers.
 - **Sample of interior pages.** This finds a site where the server renders only the

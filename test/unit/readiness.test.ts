@@ -227,7 +227,7 @@ describe('readiness: sites that fail the fundamentals', () => {
     const one = await scanWithFetch('https://waf.example', wafFetch(/Claude-User/));
     const reach = checksById(one)['agent-ua-reachability'];
     assert.equal(reach?.status, 'partial', reach?.evidence);
-    assert.match(reach?.evidence ?? '', /blocked 1 of the 3 agent user agents: Claude-User \(/);
+    assert.match(reach?.evidence ?? '', /blocked 1 of the 5 agent user agents: Claude-User \(/);
     assert.doesNotMatch(reach?.evidence ?? '', /ChatGPT-User/);
   });
 
@@ -1048,6 +1048,8 @@ describe('readiness: the scoring version', () => {
   const SCORING_DIGESTS: Readonly<Record<number, string>> = {
     1: '95312baf6d096240',
     2: 'e4a533ec77d974cd',
+    // Two more probes of `agent-ua-reachability`. No weight changed, so the digest is the same.
+    3: 'e4a533ec77d974cd',
   };
 
   it('changes when a weight, a bucket, a point total or a tier threshold changes', () => {

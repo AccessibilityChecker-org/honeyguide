@@ -129,7 +129,7 @@
     }
   },
   "bbc": {
-    "score": 67.6,
+    "score": 69.6,
     "tier": "operable",
     "checks": {
       "http-accessibility": "pass",
@@ -144,7 +144,7 @@
       "heading-hierarchy": "partial",
       "semantic-landmarks": "pass",
       "link-text-quality": "pass",
-      "img-alt-coverage": "fail",
+      "img-alt-coverage": "partial",
       "interior-pages-render": "pass",
       "https-transport": "pass",
       "security-headers": "pass",

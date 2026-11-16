@@ -255,7 +255,7 @@ describe('CLI: verify', () => {
     const run = await verify('sitemap');
     assert.match(
       run.err[0] ?? '',
-      /running sitemap on http:\/\/127\.0\.0\.1:8080: 1 request, or about 45 more/,
+      /running sitemap on http:\/\/127\.0\.0\.1:8080: 1 request, or about 47 more/,
     );
   });
 

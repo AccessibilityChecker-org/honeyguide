@@ -14,7 +14,7 @@
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/openapi.json",
+      "request": "GET https://api.apis.guru/openapi.yaml",
       "status": 404,
       "headers": "h1",
       "body": "b1"
@@ -26,13 +26,13 @@
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/openapi.yaml",
+      "request": "GET https://api.apis.guru/AGENTS.md",
       "status": 404,
       "headers": "h1",
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/AGENTS.md",
+      "request": "GET https://api.apis.guru/openapi.json",
       "status": 404,
       "headers": "h1",
       "body": "b1"
@@ -50,19 +50,13 @@
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/swagger.json",
-      "status": 404,
-      "headers": "h1",
-      "body": "b1"
-    },
-    {
       "request": "GET https://api.apis.guru/.well-known/mcp/server-card.json",
       "status": 404,
       "headers": "h1",
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/.well-known/agent-card.json",
+      "request": "GET https://api.apis.guru/swagger.json",
       "status": 404,
       "headers": "h1",
       "body": "b1"
@@ -74,19 +68,13 @@
       "body": "b1"
     },
     {
+      "request": "GET https://api.apis.guru/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
       "request": "GET https://api.apis.guru/.well-known/agents.json",
-      "status": 404,
-      "headers": "h1",
-      "body": "b1"
-    },
-    {
-      "request": "GET https://api.apis.guru/.well-known/api-catalog",
-      "status": 404,
-      "headers": "h1",
-      "body": "b1"
-    },
-    {
-      "request": "GET https://api.apis.guru/.well-known/ucp",
       "status": 404,
       "headers": "h1",
       "body": "b1"
@@ -98,25 +86,25 @@
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/.well-known/skills/index.json",
-      "status": 404,
-      "headers": "h1",
-      "body": "b1"
-    },
-    {
       "request": "GET https://api.apis.guru/.well-known/http-message-signatures-directory",
       "status": 404,
       "headers": "h1",
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/.well-known/openid-configuration",
+      "request": "GET https://api.apis.guru/.well-known/skills/index.json",
       "status": 404,
       "headers": "h1",
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/.well-known/x402",
+      "request": "GET https://api.apis.guru/.well-known/ucp",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/api-catalog",
       "status": 404,
       "headers": "h1",
       "body": "b1"
@@ -134,7 +122,19 @@
       "body": "b1"
     },
     {
+      "request": "GET https://api.apis.guru/.well-known/openid-configuration",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
       "request": "GET https://api.apis.guru/.well-known/oauth-protected-resource",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/x402",
       "status": 404,
       "headers": "h1",
       "body": "b1"
@@ -152,6 +152,18 @@
       "body": "b2"
     },
     {
+      "request": "GET https://api.apis.guru/honeyguide-probe-0",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/ accept=text/markdown",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
       "request": "GET https://api.apis.guru/cart",
       "status": 404,
       "headers": "h1",
@@ -164,25 +176,7 @@
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/ accept=text/markdown",
-      "status": 404,
-      "headers": "h1",
-      "body": "b1"
-    },
-    {
-      "request": "GET https://api.apis.guru/honeyguide-probe-0",
-      "status": 404,
-      "headers": "h1",
-      "body": "b1"
-    },
-    {
       "request": "GET https://api.apis.guru/privacy",
-      "status": 404,
-      "headers": "h1",
-      "body": "b1"
-    },
-    {
-      "request": "GET https://api.apis.guru/ as=ChatGPT-User",
       "status": 404,
       "headers": "h1",
       "body": "b1"
@@ -194,22 +188,34 @@
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/ as=Perplexity-User",
-      "status": 404,
-      "headers": "h1",
-      "body": "b1"
-    },
-    {
       "request": "GET https://api.apis.guru/ as=Claude-User",
       "status": 404,
       "headers": "h1",
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/sitemap.xml",
-      "status": 200,
-      "headers": "h3",
-      "body": "b3"
+      "request": "GET https://api.apis.guru/ as=ChatGPT-User",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/ as=Google-Agent",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/ as=meta-externalfetcher",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/ as=Perplexity-User",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
     },
     {
       "request": "GET https://api.apis.guru/about-us",
@@ -224,13 +230,19 @@
       "body": "b1"
     },
     {
+      "request": "GET https://api.apis.guru/sitemap.xml",
+      "status": 200,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
       "request": "GET https://api.apis.guru/contact-us",
       "status": 404,
       "headers": "h1",
       "body": "b1"
     },
     {
-      "request": "GET https://api.apis.guru/x4/x5.json/",
+      "request": "GET https://api.apis.guru/docs/",
       "status": 404,
       "headers": "h1",
       "body": "b1"
@@ -243,7 +255,7 @@
       "padTo": 2097153
     },
     {
-      "request": "GET https://api.apis.guru/docs/",
+      "request": "GET https://api.apis.guru/x4/x5.json/",
       "status": 404,
       "headers": "h1",
       "body": "b1"
