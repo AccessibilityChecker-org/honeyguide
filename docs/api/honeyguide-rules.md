@@ -10,7 +10,7 @@ import { ... } from 'honeyguide/rules';
 
 ### `meta`
 
-Rule metadata without the executable parts, as a list and an id-keyed map.
+The rule metadata without the executable parts, as a list and as a map by id.
 
 ```ts
 const meta: readonly RuleMeta[];
@@ -18,11 +18,15 @@ const meta: readonly RuleMeta[];
 
 ### `metaById`
 
+The rule metadata by id.
+
 ```ts
 const metaById: ReadonlyMap<string, RuleMeta>;
 ```
 
 ### `ruleById`
+
+The rules by id.
 
 ```ts
 const ruleById: ReadonlyMap<string, Rule>;
@@ -30,7 +34,7 @@ const ruleById: ReadonlyMap<string, Rule>;
 
 ### `rules`
 
-All rules, in a stable, documented order.
+All rules, in a stable order.
 
 ```ts
 const rules: readonly Rule[];

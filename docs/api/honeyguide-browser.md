@@ -10,8 +10,7 @@ import { ... } from 'honeyguide/browser';
 
 ### `configureAxe`
 
-Register Honeyguide's rules on an axe instance that is already loaded in the
-page. The rules are real functions here, not rebuilt strings.
+Register the Honeyguide rules on an axe instance that the page loaded.
 
 ```ts
 function configureAxe(axe: { configure(payload: AxeConfigurePayload): void }): void;
@@ -19,7 +18,7 @@ function configureAxe(axe: { configure(payload: AxeConfigurePayload): void }): v
 
 ### `getRule`
 
-A rule's metadata by id, with or without the `honeyguide-` prefix.
+The metadata of a rule by id, with or without the `honeyguide-` prefix.
 
 ```ts
 function getRule(id: string): RuleMeta | null;
@@ -27,7 +26,7 @@ function getRule(id: string): RuleMeta | null;
 
 ### `scanDom`
 
-Scan a Document or Element. Identical to the Node entry point's `scanDom`.
+Scan a Document or Element. The same as `scanDom` of the Node entry point.
 
 ```ts
 function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults;
@@ -35,10 +34,7 @@ function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedR
 
 ### `scanSerializable`
 
-Scan the page and return only values that survive structured cloning.
-
-Use this from `page.evaluate`; use `scanDom` when you are already running inside
-the page and want the full result object.
+Scan the page and return only values that structured cloning keeps, for `page.evaluate`.
 
 ```ts
 function scanSerializable(root?: Document | Element, options?: DomScanOptions): SerializableResults;
@@ -46,7 +42,7 @@ function scanSerializable(root?: Document | Element, options?: DomScanOptions): 
 
 ### `toAxePayload`
 
-The `axe.configure` payload. Fresh copies each call, so re-registering is safe.
+The `axe.configure` payload. Each call makes new copies, so a second registration is safe.
 
 ```ts
 function toAxePayload(): AxeConfigurePayload;
@@ -55,6 +51,8 @@ function toAxePayload(): AxeConfigurePayload;
 ## Constants
 
 ### `AGENT_IMPACT`
+
+The agent-impact levels as constants.
 
 ```ts
 const AGENT_IMPACT: {
@@ -67,13 +65,15 @@ const AGENT_IMPACT: {
 
 ### `HONEYGUIDE_TAG`
 
+The tag and the id prefix of each Honeyguide rule.
+
 ```ts
 const HONEYGUIDE_TAG = 'honeyguide';
 ```
 
 ### `meta`
 
-Rule metadata without the executable parts, as a list and an id-keyed map.
+The rule metadata without the executable parts, as a list and as a map by id.
 
 ```ts
 const meta: readonly RuleMeta[];
@@ -81,13 +81,15 @@ const meta: readonly RuleMeta[];
 
 ### `metaById`
 
+The rule metadata by id.
+
 ```ts
 const metaById: ReadonlyMap<string, RuleMeta>;
 ```
 
 ### `rules`
 
-All rules, in a stable, documented order.
+All rules, in a stable order.
 
 ```ts
 const rules: readonly Rule[];
@@ -105,7 +107,7 @@ const VERSION = '1.0.0';
 
 ### `AxeConfigurePayload`
 
-What `axe.configure` is given.
+The argument of `axe.configure`.
 
 ```ts
 interface AxeConfigurePayload {
@@ -116,6 +118,8 @@ interface AxeConfigurePayload {
 
 ### `DomScanOptions`
 
+The options of `scanDom`.
+
 ```ts
 interface DomScanOptions {
   /** Restrict the run to these rule ids, with or without the `honeyguide-` prefix. */
@@ -125,9 +129,7 @@ interface DomScanOptions {
 
 ### `EnrichedResults`
 
-Deliberately not `extends ScanResults`: every finding list is widened to
-`EnrichedFinding`, whose metadata block may be null-filled for a rule
-Honeyguide does not publish, and `ScanResults` promises a complete one.
+Not `extends ScanResults`: the metadata block of an `EnrichedFinding` can have null fields.
 
 ```ts
 interface EnrichedResults {
@@ -141,7 +143,7 @@ interface EnrichedResults {
 
 ### `SerializableFinding`
 
-A finding flattened for transport across a `page.evaluate` boundary.
+A finding with only the values that pass a `page.evaluate` boundary.
 
 ```ts
 interface SerializableFinding {
@@ -160,11 +162,7 @@ interface SerializableFinding {
 
 ### `SerializableResults`
 
-A scan result containing only structured-cloneable values.
-
-`page.evaluate` serialises its return value, so handing back the rich result
-object silently drops anything that will not survive the trip. This shape is
-explicit about what crosses.
+A scan result with only values that structured cloning keeps.
 
 ```ts
 interface SerializableResults {
@@ -181,20 +179,13 @@ interface SerializableResults {
 
 ### `AgentImpact`
 
-Honeyguide's agent-impact severity scale.
+The agent-impact severity scale. It measures whether an agent can operate the page, not the
+effect of a barrier on a person (the `impact` of WCAG tools).
 
-Deliberately distinct from the conformance `impact` used by WCAG tooling
-(minor / moderate / serious / critical), which measures how badly a barrier
-affects a human against the success criteria. Honeyguide measures something
-else: whether an autonomous agent can still OPERATE the page. A barrier can
-be a minor conformance issue and a hard blocker for an agent, and the
-reverse.
-
-Ordered from most to least severe:
 blocker an agent cannot complete the task at this element
-serious the agent will very likely fail or take a wrong action here
+serious the agent will very likely fail or take a wrong action
 moderate the agent can often recover, at a higher error rate
-advisory a best-practice signal, unlikely to block on its own
+advisory a best-practice signal, which does not block alone
 
 ```ts
 type AgentImpact = 'blocker' | 'serious' | 'moderate' | 'advisory';
@@ -202,7 +193,7 @@ type AgentImpact = 'blocker' | 'serious' | 'moderate' | 'advisory';
 
 ### `RuleMeta`
 
-The metadata half of a rule: everything except the executable parts.
+The metadata of a rule: each part except the executable parts.
 
 ```ts
 type RuleMeta = Omit<

@@ -10,10 +10,8 @@ import { ... } from 'honeyguide/axe';
 
 ### `configure`
 
-Register Honeyguide's rules on an axe instance.
-
-`axe.configure` is global to that instance and may reset its reporter and
-locale, so configure Honeyguide first and apply your own axe settings after.
+Register the Honeyguide rules on an axe instance. `axe.configure` can reset the reporter and the
+locale, so apply your own axe settings after this call.
 
 - Throws `InvalidArgumentError`: when the argument is not an axe instance.
 
@@ -23,9 +21,9 @@ function configure<T>(axe: T): T & AxeLike;
 
 ### `run`
 
-Register, run ONLY Honeyguide's rules unless told otherwise, and enrich the results.
+Register the rules, run only the Honeyguide rules by default, and enrich the results.
 
-- Throws `InvalidArgumentError`: when the argument is not an axe instance, or when axe resolves to something that is not a results object.
+- Throws `InvalidArgumentError`: when the argument is not an axe instance, or when axe resolves to a value that is not a results object.
 
 ```ts
 function run(axe: unknown, context?: AxeContext, options?: AxeRunOptions): Promise<EnrichedResults>;
@@ -33,7 +31,7 @@ function run(axe: unknown, context?: AxeContext, options?: AxeRunOptions): Promi
 
 ### `toAxePayload`
 
-The `axe.configure` payload. Fresh copies each call, so re-registering is safe.
+The `axe.configure` payload. Each call makes new copies, so a second registration is safe.
 
 ```ts
 function toAxePayload(): AxeConfigurePayload;
@@ -43,7 +41,7 @@ function toAxePayload(): AxeConfigurePayload;
 
 ### `AxeCheck`
 
-An axe check: the function that decides a single node's verdict.
+An axe check: the function that decides the result of one node.
 
 ```ts
 interface AxeCheck {
@@ -58,7 +56,7 @@ interface AxeCheck {
 
 ### `AxeCheckMessages`
 
-A check's messages, as axe renders them.
+The messages of a check, in the format of axe.
 
 ```ts
 interface AxeCheckMessages {
@@ -70,7 +68,7 @@ interface AxeCheckMessages {
 
 ### `AxeConfigurePayload`
 
-What `axe.configure` is given.
+The argument of `axe.configure`.
 
 ```ts
 interface AxeConfigurePayload {
@@ -92,12 +90,7 @@ interface AxeLike {
 
 ### `AxeRawResults`
 
-What `axe.run` resolves to, as axe produces it.
-
-Deliberately not `RuleResult`: raw axe findings carry no `honeyguide` block
-and nest per-check data under `node.any[]`, so typing them as enriched
-results promised fields that were not there and conflicted with axe-core's
-own declarations. `run()` below is what turns these into `EnrichedResults`.
+The result of `axe.run`, with no `honeyguide` block. `run()` makes `EnrichedResults` from it.
 
 ```ts
 interface AxeRawResults {
@@ -110,7 +103,7 @@ interface AxeRawResults {
 
 ### `AxeRule`
 
-An axe rule: what to select, and which checks decide it.
+An axe rule: the selector, and the checks that decide the result.
 
 ```ts
 interface AxeRule {
@@ -131,7 +124,7 @@ interface AxeRule {
 
 ### `AxeRunOnly`
 
-The `runOnly` filter axe accepts.
+The `runOnly` filter that axe accepts.
 
 ```ts
 interface AxeRunOnly {
@@ -141,6 +134,8 @@ interface AxeRunOnly {
 ```
 
 ### `AxeRunOptions`
+
+The options of `run`.
 
 ```ts
 interface AxeRunOptions {
@@ -164,7 +159,7 @@ interface AxeRunOptions {
 
 ### `AxeContext`
 
-What axe may be pointed at: a document, an element, or a selector context.
+The context that axe accepts: a document, an element, or a selector context.
 
 ```ts
 type AxeContext =

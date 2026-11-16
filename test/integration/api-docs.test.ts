@@ -87,10 +87,7 @@ describe('the API reference', () => {
     const entry = entryOf(pageOf(directory, 'honeyguide'), 'scanDom');
     assert.match(entry, /Scan a Document or Element for agent-accessibility barriers\./);
     assert.match(entry, /- `root`: a Document or Element\./);
-    assert.match(
-      entry,
-      /- Throws `InvalidArgumentError`: when `root` is not a Document or Element/,
-    );
+    assert.match(entry, /- Throws `InvalidArgumentError`: when `root` or `options` is not valid\./);
     assert.match(
       entry,
       /function scanDom\(root\?: Document \| Element, options\?: DomScanOptions\)/,

@@ -10,13 +10,15 @@ import { ... } from 'honeyguide/readiness';
 
 ### `audiencesFor`
 
+The audiences whose sub-score counts this check.
+
 ```ts
-function audiencesFor(id: string): AudienceKey[];
+function audiencesFor(id: string): readonly AudienceKey[];
 ```
 
 ### `checkImpact`
 
-Impact restated from the check's own weight and bucket.
+The impact level of a check, from its weight and its bucket.
 
 ```ts
 function checkImpact(weight: number, bucket: CheckBucket): Impact;
@@ -36,7 +38,19 @@ Audit a site's agent readiness.
 function checkReadiness(site: string, options?: ReadinessOptions): Promise<ReadinessReport>;
 ```
 
+### `defineChecks`
+
+Keeps the id of each definition as a literal type, so `CheckId` is a union of the ids.
+
+```ts
+function defineChecks<Id extends string>(
+  checks: readonly CheckDefinition<Id>[],
+): readonly CheckDefinition<Id>[];
+```
+
 ### `labelForTier`
+
+The label of a tier for a report.
 
 ```ts
 function labelForTier(tier: Tier): string;
@@ -52,14 +66,8 @@ function normaliseSite(site: unknown): string;
 
 ### `scanOrigin`
 
-The origin-level half of a scan, reusable across the pages of one site.
-
-`checkReadiness` is `scanOrigin` followed by `scanPage` on the homepage,
-sharing one budget. A scanner that audits many pages of one site should call
-`scanOrigin` once per site and `scanPage` per page: the origin scan makes
-the forty-odd requests, a page scan makes one. Hold the result for as long
-as the site's robots.txt, well-known documents and trust pages can be
-assumed unchanged -- minutes to hours, a product decision, not the library's.
+The origin-level half of a scan, reusable for the pages of one site while its robots.txt,
+well-known documents and trust pages stay the same.
 
 ```ts
 function scanOrigin(site: string, options?: ReadinessOptions): Promise<OriginScan>;
@@ -67,14 +75,8 @@ function scanOrigin(site: string, options?: ReadinessOptions): Promise<OriginSca
 
 ### `scanPage`
 
-Audit one page of an origin that `scanOrigin` has already scanned.
-
-One request for the page itself (none when it is the homepage the origin
-scan already fetched), plus whatever the checks probe for that page. The
-site-level material -- robots, sitemap, well-known documents, trust pages,
-user-agent probes, interior sample, MCP probe -- is the origin scan's, so
-the origin-level options that produced it (`probe`, `uaProbes`,
-`interiorPageLimit`) are the origin scan's too, whatever is passed here.
+Audit one page of an origin that `scanOrigin` scanned. `probe`, `uaProbes` and
+`interiorPageLimit` have no effect here.
 
 - Throws `InvalidArgumentError`: when `url` is not on the scanned origin.
 
@@ -87,6 +89,8 @@ function scanPage(
 ```
 
 ### `scoreBuckets`
+
+The summary of each bucket of a report.
 
 ```ts
 function scoreBuckets(
@@ -115,6 +119,8 @@ function tierRank(tier: string): number;
 
 ### `AUDIENCES`
 
+The audiences that get a sub-score, with a label and a meaning.
+
 ```ts
 const AUDIENCES: Readonly<Record<AudienceKey, {
     label: string;
@@ -132,11 +138,15 @@ const CHECKS: readonly CheckDefinition[];
 
 ### `CORE_POINTS`
 
+The points of the core bucket.
+
 ```ts
 const CORE_POINTS = 75;
 ```
 
 ### `DEFAULT_USER_AGENT`
+
+The User-Agent of the requests of the scanner.
 
 ```ts
 const DEFAULT_USER_AGENT =
@@ -145,11 +155,15 @@ const DEFAULT_USER_AGENT =
 
 ### `EMERGING_CAP`
 
+The maximum number of points from emerging signals.
+
 ```ts
 const EMERGING_CAP = 5;
 ```
 
 ### `EMERGING_SIGNALS`
+
+The emerging signals, in report order.
 
 ```ts
 const EMERGING_SIGNALS: readonly EmergingDefinition[];
@@ -157,21 +171,23 @@ const EMERGING_SIGNALS: readonly EmergingDefinition[];
 
 ### `EXTENDED_POINTS`
 
+The points of the extended bucket.
+
 ```ts
 const EXTENDED_POINTS = 25;
 ```
 
 ### `GUIDANCE`
 
+The fix guidance of each check, by check id.
+
 ```ts
-const GUIDANCE: Readonly<Record<string, GuidanceEntry>>;
+const GUIDANCE: Readonly<Record<CheckId, GuidanceEntry>>;
 ```
 
 ### `IMPACT_LEVELS`
 
-What a check's impact level means. Derived from the scoring weight rather
-than judged separately, so severity and score can never disagree: ordering a
-work list by impact is ordering it by what moves the score most.
+The meaning of each impact level. The level comes from the scoring weight of the check.
 
 ```ts
 const IMPACT_LEVELS: Readonly<Record<Impact, string>>;
@@ -179,8 +195,7 @@ const IMPACT_LEVELS: Readonly<Record<Impact, string>>;
 
 ### `PROBE_USER_AGENTS`
 
-Real AI-agent user-agent strings the scanner FETCHES with, to test behaviour
-(a WAF, a bot manager) rather than declarations in robots.txt.
+The user-agent strings of real AI agents, to test a WAF or a bot manager.
 
 ```ts
 const PROBE_USER_AGENTS: readonly (readonly [string, string])[];
@@ -191,12 +206,12 @@ const PROBE_USER_AGENTS: readonly (readonly [string, string])[];
 Which checks feed each audience sub-score. A check in none is foundational.
 
 ```ts
-const PROFILES: Readonly<Record<AudienceKey, readonly string[]>>;
+const PROFILES: Readonly<Record<AudienceKey, readonly CheckId[]>>;
 ```
 
 ### `RESOURCE_PATHS`
 
-The paths that the origin scan fetches once and gives to every check.
+The paths that the origin scan fetches once for all checks.
 
 ```ts
 const RESOURCE_PATHS: {
@@ -253,15 +268,9 @@ interface BucketSummary {
   readonly available: number;
   readonly passing: number;
   readonly total: number;
-  /**
-   * The number of checks in this bucket that do not apply to the site. The
-   * score does not count them.
-   */
+  /** The number of checks in this bucket that do not apply. The score does not count them. */
   readonly notApplicable?: number;
-  /**
-   * The number of checks in this bucket that the scan could not measure. The
-   * score counts each one as zero, and `total` does not include them.
-   */
+  /** The number of checks that the scan could not measure. `total` does not include them. */
   readonly unmeasured?: number;
 }
 ```
@@ -269,12 +278,16 @@ interface BucketSummary {
 ### `CheckDefinition`
 
 ```ts
-interface CheckDefinition {
-  readonly id: string;
+interface CheckDefinition<Id extends string = CheckId> {
+  readonly id: Id;
   readonly name: string;
   readonly category: CheckCategory;
   readonly bucket: CheckBucket;
   readonly weight: number;
+  /** The audiences whose sub-score counts this check. A check with none is foundational. */
+  readonly audiences: readonly AudienceKey[];
+  /** True when the check sends requests about the origin at check time. */
+  readonly probesOrigin?: true;
   readonly remediation: string;
   run(context: ScanContext): CheckResult | Promise<CheckResult>;
 }
@@ -297,21 +310,15 @@ interface CheckGuidance {
 
 ### `CheckResult`
 
-The return value of a check. `runOneCheck` reports any other value as an unmeasured check.
+The return value of a check. `runOneCheck` reports each other value as an unmeasured check.
 
 ```ts
 interface CheckResult {
   readonly status: CheckStatus;
   readonly evidence: string;
-  /**
-   * The heading for this result, in place of the guidance `problem` of the check.
-   * Set it when the cause is not the one that the guidance describes.
-   */
+  /** The heading for this result, when the cause is not the cause that the guidance describes. */
   readonly problem?: string;
-  /**
-   * The check found something that it cannot grade. The report marks the
-   * check unmeasured, which a plain `na` does not.
-   */
+  /** The check found something that it cannot grade. The report marks the check unmeasured. */
   readonly unmeasured?: true;
 }
 ```
@@ -429,9 +436,8 @@ interface OpenApiSummary {
 
 ### `OriginProbes`
 
-The requests that checks make at check time for facts about the origin. All
-page scans of one origin share them, and each field holds a promise, so two
-checks that ask at the same time send one request.
+The check-time requests for facts about the origin, shared by all its page scans. Each field
+holds a promise, so two checks send one request.
 
 ```ts
 interface OriginProbes {
@@ -443,12 +449,12 @@ interface OriginProbes {
 
 ### `OriginScan`
 
-What `scanOrigin` returns: the reusable half of a scan, with a little about how it went.
+The result of `scanOrigin`: the reusable half of a scan.
 
 ```ts
 interface OriginScan {
   readonly origin: string;
-  /** Where the homepage actually landed, which may differ (apex to www). */
+  /** The origin of the final homepage URL, which can differ (apex to www). */
   readonly finalOrigin: string;
   readonly checkedAt: string;
   readonly coverage: Pick<
@@ -461,8 +467,6 @@ interface OriginScan {
 
 ### `PageAccess`
 
-What the response for the page under test says about access.
-
 ```ts
 interface PageAccess {
   readonly access: SiteAccess;
@@ -474,7 +478,7 @@ interface PageAccess {
 
 ### `PageProbeResult`
 
-The tools that the `probePage` hook of the caller found after the page scripts ran.
+The tools that the `probePage` hook of the caller found.
 
 ```ts
 interface PageProbeResult {
@@ -489,10 +493,7 @@ interface PageProbeResult {
 
 ```ts
 interface ProfileScore {
-  /**
-   * The number of checks in this profile that the scan could not measure. Each
-   * one counts as zero in `score`.
-   */
+  /** The number of unmeasured checks in this profile. Each one counts as zero in `score`. */
   readonly unmeasured?: number;
   readonly score: number | null;
   readonly applicable: number;
@@ -503,7 +504,7 @@ interface ProfileScore {
 
 ```ts
 interface ReadinessCheck {
-  readonly id: string;
+  readonly id: CheckId;
   readonly name: string;
   readonly category: CheckCategory;
   readonly bucket: CheckBucket;
@@ -515,11 +516,7 @@ interface ReadinessCheck {
   readonly wcag: WcagLink | null;
   readonly status: CheckStatus;
   readonly evidence: string;
-  /**
-   * True when the scan could not measure the check, for example after the
-   * deadline, a refused request or an internal error. The status is then `na`,
-   * and the score counts the check as zero.
-   */
+  /** True when the scan could not measure the check. The status is `na`, and the score is zero. */
   readonly unmeasured?: boolean;
   readonly problem?: string;
   readonly remediation?: string;
@@ -529,29 +526,19 @@ interface ReadinessCheck {
 
 ### `ReadinessOptions`
 
+The options of `checkReadiness`, `scanOrigin` and `scanPage`.
+
 ```ts
 interface ReadinessOptions {
-  /** fetch implementation. Defaults to the global. Inject for tests. */
+  /** The fetch implementation. Defaults to the global. */
   fetch?: typeof fetch;
-  /** Run ACTIVE protocol probes (a live MCP session). Default false. */
+  /** Run the active protocol probes (a live MCP session). Default false. */
   probe?: boolean;
-  /**
-   * Allow the MCP probe to contact endpoints on other origins that the TARGET's
-   * own documents named. Off by default: a site's manifest should not be able
-   * to choose who your scanner talks to.
-   */
+  /** Let the MCP probe contact endpoints on other origins that the target names. Default false. */
   probeAllowCrossOrigin?: boolean;
-  /**
-   * Exact hostnames whose cross-origin MCP endpoints the probe may contact when
-   * the target's own documents name them. More precise than
-   * `probeAllowCrossOrigin`, and the one to reach for first.
-   */
+  /** The exact hostnames whose cross-origin MCP endpoints the probe may contact. */
   probeEndpointHosts?: readonly string[];
-  /**
-   * Let the probe call a nonexistent tool to grade the server's error contract.
-   * Off by default: a conforming server rejects it harmlessly, but conformance
-   * is an assumption about someone else's server.
-   */
+  /** Let the probe call a tool that does not exist, to grade the error contract. Default false. */
   probeCallUnknownTool?: boolean;
   /** Set false to skip the three AI-user-agent homepage fetches. */
   uaProbes?: boolean;
@@ -580,24 +567,16 @@ interface ReadinessOptions {
   /** Refuse to run without DNS-based address checks. Default true. */
   requireDns?: boolean;
   /**
-   * Connect to the address the policy validated, closing the gap between the
-   * check and the connection (DNS rebinding). Default true on Node.
-   *
-   * Set false to use the platform `fetch`, which resolves the name a second
-   * time. Ignored when you supply your own `fetch`: that transport is yours.
+   * Connect to the address that the policy validated, which closes DNS rebinding. Default true on
+   * Node. Ignored when you supply your own `fetch`.
    */
   pinResolvedAddress?: boolean;
   /** User-Agent for the scanner's own requests. */
   userAgent?: string;
   /**
-   * Hook for a caller that already runs a browser. Honeyguide never launches
-   * one. Supply this and runtime-registered WebMCP tools appear in the
-   * evidence; omit it and the evidence says that blind spot out loud.
-   *
-   * The scan deadline bounds how long the REPORT waits for the hook, not the
-   * hook itself: no library can cancel a caller's promise. `signal` is aborted
-   * when the deadline passes -- pass it to your browser's navigation and
-   * evaluation calls, or a hung page keeps the process alive after the report.
+   * Hook for a caller that runs a browser: the evidence then shows the WebMCP tools that a page
+   * registers at runtime. The scan aborts `signal` at the deadline, so pass it to your browser
+   * calls.
    */
   probePage?: (
     url: string,
@@ -622,10 +601,7 @@ interface ReadinessOptions {
 interface ReadinessReport {
   readonly version: 1;
   readonly site: string;
-  /**
-   * The URL that answered, after redirects. A site can redirect by the location
-   * of the scanner, so two scans of one `site` can have different values here.
-   */
+  /** The URL that answered, after redirects. A site can redirect by the location of the scanner. */
   readonly finalUrl: string;
   /** The URL of the scanned page. It is set only when that page is not the homepage. */
   readonly page?: string;
@@ -692,19 +668,13 @@ interface ResolvedReadinessOptions {
 
 ### `ResourceAccess`
 
-Records when a check reads a response for a request that the scan did not
-send. `runOneCheck` marks such a check as unmeasured, because the failed
-response says nothing about the site.
+Records when a check reads a response for a request that the scan did not send.
 
 ```ts
 interface ResourceAccess {
-  /** Clears the recorded read. `runOneCheck` calls it before each check. */
   reset(): void;
-  /** Records one such read, with the failure message of the response. */
   note(reason?: string): void;
-  /** Returns true when a check read such a response after the last `reset`. */
   touched(): boolean;
-  /** The failure message of the first unfetched response read since the last `reset`. */
   reason(): string | null;
 }
 ```
@@ -727,23 +697,17 @@ interface ScanContext {
   readonly originHome: HttpResponse;
   readonly robots: HttpResponse;
   readonly notFound: HttpResponse;
-  /**
-   * The answer of the typed host to the missing path, when a trust page came
-   * from that host after a redirect to another site. Otherwise `notFound`.
-   */
+  /** The answer of the typed host to the missing path, when a trust page came from that host. */
   readonly typedNotFound: HttpResponse;
   readonly markdown: HttpResponse;
   readonly sitemap: SitemapReport;
   readonly about: HttpResponse;
   readonly contact: HttpResponse;
   readonly privacy: HttpResponse;
-  /**
-   * True for each trust page that is a real page of the site. The origin scan
-   * compares each page with the origin homepage and the soft-404 page.
-   */
+  /** True for each trust page that is a real page of the site. */
   readonly trustPagesVerified: Readonly<Record<TrustPageKind, boolean>>;
   readonly resources: ResourceMap;
-  /** Responses from the API descriptions the homepage's `Link` header names, in header order. */
+  /** The responses of the API descriptions that the `Link` header of the homepage names. */
   readonly linkedApiDescriptions: readonly HttpResponse[];
   readonly uaProbes: readonly UaProbe[] | null;
   readonly interiorPages: readonly InteriorPage[];
@@ -767,7 +731,6 @@ interface ScanContext {
 interface ScanCoverage {
   readonly checks: number;
   readonly pagesSampled: number;
-  /** The number of checks that the scan could not measure. */
   readonly unmeasured: number;
   readonly requestsMade: number;
   readonly bytesRead: number;
@@ -777,32 +740,26 @@ interface ScanCoverage {
 
 ### `SitemapReport`
 
-What the scan learned about the sitemap.
-
 ```ts
 interface SitemapReport {
-  /** The `Sitemap:` URLs robots.txt declares, in order. */
+  /** The `Sitemap:` URLs that robots.txt declares, in order. */
   readonly declared: readonly string[];
-  /** The sitemap that was read, or null when none could be read. */
   readonly source: string | null;
-  /** True when `source` is one robots.txt declares. */
   readonly sourceDeclared: boolean;
   readonly isIndex: boolean;
-  /** Page URLs found, from the sitemap or from the children of an index. */
+  /** The page URLs, from the sitemap or from the children of an index. */
   readonly urls: readonly string[];
   readonly samples: readonly SitemapSample[];
-  /** Why each sitemap URL that was tried could not be read. */
+  /** The reason that the scan could not read each sitemap URL that it tried. */
   readonly problems: readonly string[];
-  /** True when a URL that was tried is a gzip file, which the scanner does not decompress. */
+  /** True when a tried URL is a gzip file, which the scanner does not decompress. */
   readonly compressed: boolean;
-  /** True when the budget or the URL policy stopped a request this report needed. */
+  /** True when the budget or the URL policy stopped a request that this report needed. */
   readonly incomplete: boolean;
 }
 ```
 
 ### `SitemapSample`
-
-One listed page that was requested, and its answer.
 
 ```ts
 interface SitemapSample {
@@ -815,9 +772,10 @@ interface SitemapSample {
 
 ### `TierBand`
 
+One tier, with the lowest score that reaches it.
+
 ```ts
 interface TierBand {
-  /** Lowest score in this band. */
   readonly minimum: number;
   readonly id: Tier;
   readonly label: string;
@@ -840,7 +798,6 @@ interface WcagLink {
   readonly criterion: string;
   readonly name: string;
   readonly level: 'A' | 'AA' | 'AAA';
-  /** The axe-core rule ids for this criterion. */
   readonly axeRules: readonly string[];
   readonly why: string;
 }
@@ -878,10 +835,24 @@ type CheckCategory =
   | 'commerce';
 ```
 
+### `CheckId`
+
+The id of a check, from the check definitions.
+
+```ts
+type CheckId = (
+  | typeof discoveryChecks
+  | typeof contentChecks
+  | typeof securityChecks
+  | typeof machineContentChecks
+  | typeof protocolChecks
+  | typeof commerceChecks
+)[number]['id'];
+```
+
 ### `CheckStatus`
 
-The outcome of a check. The score does not count a `na` check, unless the
-check is also unmeasured.
+The outcome of a check. The score does not count a `na` check, unless it is also unmeasured.
 
 ```ts
 type CheckStatus = 'pass' | 'partial' | 'fail' | 'na';
@@ -907,10 +878,7 @@ type ResourceMap = Readonly<Record<ResourceKey, HttpResponse>>;
 
 ### `SiteAccess`
 
-Could the scanner read the page?
-
-`challenged`: the response was a bot challenge. `forbidden`: HTTP 401 or 403. `unreachable`: no response. A report has `ok`; an error carries the
-other values.
+Could the scanner read the page? A report has `ok`, and an error carries the other values.
 
 ```ts
 type SiteAccess = 'ok' | 'challenged' | 'forbidden' | 'unreachable';
@@ -923,8 +891,6 @@ type Tier = 'agent-ready' | 'operable' | 'struggling' | 'not-ready';
 ```
 
 ### `TrustPageKind`
-
-The trust pages that the `trust-pages` check looks for.
 
 ```ts
 type TrustPageKind = 'about' | 'contact' | 'privacy';

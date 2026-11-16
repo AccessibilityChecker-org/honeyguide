@@ -18,7 +18,7 @@ function enrich(results: EnrichableResults): EnrichedResults;
 
 ### `getRule`
 
-A rule's metadata by id, with or without the `honeyguide-` prefix.
+The metadata of a rule by id, with or without the `honeyguide-` prefix.
 
 ```ts
 function getRule(id: string): RuleMeta | null;
@@ -26,7 +26,7 @@ function getRule(id: string): RuleMeta | null;
 
 ### `isHoneyguideError`
 
-Narrowing helper for callers doing `catch (error)` under `useUnknownInCatchVariables`.
+A type guard for `catch (error)` with `useUnknownInCatchVariables`.
 
 ```ts
 function isHoneyguideError(value: unknown): value is HoneyguideError;
@@ -34,14 +34,11 @@ function isHoneyguideError(value: unknown): value is HoneyguideError;
 
 ### `scanDom`
 
-Scan a Document or Element for agent-accessibility barriers.
-
-Synchronous and side-effect free. Returns violations, needs-review findings,
-passes and inapplicable rules, plus a `honeyguide` summary.
+Scan a Document or Element for agent-accessibility barriers. Synchronous, with no side effects.
 
 - `root`: a Document or Element. Defaults to the global `document`.
-- `options`: `{ rules }` to restrict the run to specific rule ids.
-- Throws `InvalidArgumentError`: when `root` is not a Document or Element, or `options` is malformed.
+- `options`: `{ rules }` restricts the run to those rule ids.
+- Throws `InvalidArgumentError`: when `root` or `options` is not valid.
 
 ```ts
 function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults;
@@ -61,7 +58,7 @@ class AbortedError extends HoneyguideError {
 
 ### `BudgetExceededError`
 
-The scan exhausted its request or byte budget.
+The scan spent its request or byte budget.
 
 ```ts
 class BudgetExceededError extends HoneyguideError {
@@ -71,7 +68,7 @@ class BudgetExceededError extends HoneyguideError {
 
 ### `DeadlineExceededError`
 
-The scan ran out of wall-clock time.
+The scan passed its wall-clock deadline.
 
 ```ts
 class DeadlineExceededError extends HoneyguideError {
@@ -81,7 +78,7 @@ class DeadlineExceededError extends HoneyguideError {
 
 ### `HoneyguideError`
 
-Base class for everything this library throws deliberately.
+The base class of each error that the library throws on purpose.
 
 ```ts
 class HoneyguideError extends Error {
@@ -93,7 +90,7 @@ class HoneyguideError extends Error {
 
 ### `InvalidArgumentError`
 
-A caller passed an argument this library cannot work with.
+The caller passed an argument that the library cannot use.
 
 ```ts
 class InvalidArgumentError extends HoneyguideError {
@@ -127,7 +124,7 @@ class TargetBlockedError extends HoneyguideError {
 
 ### `TargetUnreachableError`
 
-The site under test could not be reached, so no report can be produced.
+The scanner could not reach the site, so it has no report.
 
 ```ts
 class TargetUnreachableError extends HoneyguideError {
@@ -137,7 +134,7 @@ class TargetUnreachableError extends HoneyguideError {
 
 ### `UnsupportedEnvironmentError`
 
-The runtime cannot support an operation (missing fetch, missing DNS, ...).
+The runtime cannot do an operation, for example without fetch or DNS.
 
 ```ts
 class UnsupportedEnvironmentError extends HoneyguideError {
@@ -147,11 +144,11 @@ class UnsupportedEnvironmentError extends HoneyguideError {
 
 ### `UrlRefusedError`
 
-The URL policy refused a destination. No connection was attempted.
+The URL policy refused a destination. The scanner did not connect.
 
 ```ts
 class UrlRefusedError extends HoneyguideError {
-  /** Stable reason slug, e.g. `private-address`, `disallowed-scheme`. */
+  /** The stable reason slug, for example `private-address` or `disallowed-scheme`. */
   readonly reason: string;
   constructor(reason: string, message: string, options?: HoneyguideErrorOptions);
 }
@@ -160,6 +157,8 @@ class UrlRefusedError extends HoneyguideError {
 ## Constants
 
 ### `AGENT_IMPACT`
+
+The agent-impact levels as constants.
 
 ```ts
 const AGENT_IMPACT: {
@@ -172,13 +171,15 @@ const AGENT_IMPACT: {
 
 ### `HONEYGUIDE_TAG`
 
+The tag and the id prefix of each Honeyguide rule.
+
 ```ts
 const HONEYGUIDE_TAG = 'honeyguide';
 ```
 
 ### `meta`
 
-Rule metadata without the executable parts, as a list and an id-keyed map.
+The rule metadata without the executable parts, as a list and as a map by id.
 
 ```ts
 const meta: readonly RuleMeta[];
@@ -186,13 +187,15 @@ const meta: readonly RuleMeta[];
 
 ### `metaById`
 
+The rule metadata by id.
+
 ```ts
 const metaById: ReadonlyMap<string, RuleMeta>;
 ```
 
 ### `rules`
 
-All rules, in a stable, documented order.
+All rules, in a stable order.
 
 ```ts
 const rules: readonly Rule[];
@@ -201,6 +204,8 @@ const rules: readonly Rule[];
 ## Interfaces
 
 ### `DomScanOptions`
+
+The options of `scanDom`.
 
 ```ts
 interface DomScanOptions {
@@ -211,9 +216,7 @@ interface DomScanOptions {
 
 ### `EnrichedResults`
 
-Deliberately not `extends ScanResults`: every finding list is widened to
-`EnrichedFinding`, whose metadata block may be null-filled for a rule
-Honeyguide does not publish, and `ScanResults` promises a complete one.
+Not `extends ScanResults`: the metadata block of an `EnrichedFinding` can have null fields.
 
 ```ts
 interface EnrichedResults {
@@ -227,9 +230,11 @@ interface EnrichedResults {
 
 ### `HoneyguideErrorOptions`
 
+The options of a `HoneyguideError`.
+
 ```ts
 interface HoneyguideErrorOptions {
-  /** Structured context for logs. Must not contain secrets. */
+  /** Structured context for logs. It must not contain secrets. */
   readonly details?: Readonly<Record<string, unknown>>;
   readonly cause?: unknown;
 }
@@ -237,25 +242,24 @@ interface HoneyguideErrorOptions {
 
 ### `NodeResult`
 
+One node of a finding.
+
 ```ts
 interface NodeResult {
-  /** A short, human-readable CSS path to the offending node. */
   readonly target: readonly string[];
-  /** The node's outer HTML, truncated. */
+  /** The markup of the node without its subtree, cut to a maximum length. */
   readonly html: string;
   readonly data: RuleData | null;
-  /** The rule's message for this outcome, with `{{token}}` values filled in. */
+  /** The message of the rule for this outcome, with the `{{token}}` values. */
   readonly message?: string;
-  /**
-   * Other elements the rule pointed at with `this.relatedNodes(...)`, as CSS
-   * paths. Empty when the rule named none. axe keeps these too, and a rule that
-   * runs on both engines should not lose them on one of them.
-   */
+  /** The CSS paths of the elements that the rule passed to `this.relatedNodes(...)`. */
   readonly relatedTargets: readonly string[];
 }
 ```
 
 ### `ResultsSummary`
+
+The `honeyguide` summary block of a results object.
 
 ```ts
 interface ResultsSummary {
@@ -271,7 +275,7 @@ interface ResultsSummary {
 
 ### `Rule`
 
-A rule after defaults are filled in. This is what both engines execute.
+A rule with its defaults. Both engines run this.
 
 ```ts
 interface Rule {
@@ -298,7 +302,7 @@ interface Rule {
 
 ### `RuleContext`
 
-The `this` both engines provide to `matches` and `evaluate`.
+The `this` that both engines give to `matches` and `evaluate`.
 
 ```ts
 interface RuleContext {
@@ -308,6 +312,8 @@ interface RuleContext {
 ```
 
 ### `RuleResult`
+
+The result of one rule: its metadata and its nodes.
 
 ```ts
 interface RuleResult {
@@ -324,6 +330,8 @@ interface RuleResult {
 
 ### `ScanResults`
 
+The results of a DOM scan, in the four lists of axe.
+
 ```ts
 interface ScanResults {
   readonly violations: RuleResult[];
@@ -337,20 +345,13 @@ interface ScanResults {
 
 ### `AgentImpact`
 
-Honeyguide's agent-impact severity scale.
+The agent-impact severity scale. It measures whether an agent can operate the page, not the
+effect of a barrier on a person (the `impact` of WCAG tools).
 
-Deliberately distinct from the conformance `impact` used by WCAG tooling
-(minor / moderate / serious / critical), which measures how badly a barrier
-affects a human against the success criteria. Honeyguide measures something
-else: whether an autonomous agent can still OPERATE the page. A barrier can
-be a minor conformance issue and a hard blocker for an agent, and the
-reverse.
-
-Ordered from most to least severe:
 blocker an agent cannot complete the task at this element
-serious the agent will very likely fail or take a wrong action here
+serious the agent will very likely fail or take a wrong action
 moderate the agent can often recover, at a higher error rate
-advisory a best-practice signal, unlikely to block on its own
+advisory a best-practice signal, which does not block alone
 
 ```ts
 type AgentImpact = 'blocker' | 'serious' | 'moderate' | 'advisory';
@@ -358,7 +359,7 @@ type AgentImpact = 'blocker' | 'serious' | 'moderate' | 'advisory';
 
 ### `AxeImpact`
 
-The conformance scale used by axe-core, for the optional adapter.
+The conformance scale of axe-core, for the adapter.
 
 ```ts
 type AxeImpact = 'critical' | 'serious' | 'moderate' | 'minor';
@@ -366,40 +367,26 @@ type AxeImpact = 'critical' | 'serious' | 'moderate' | 'minor';
 
 ### `HoneyguideErrorCode`
 
-Honeyguide's error taxonomy.
-
-Every error this library throws is a `HoneyguideError` carrying a stable,
-machine-readable `code`. Callers embedding the scanner (a CI step, a queue
-worker, a web service) need to tell "you passed me nonsense" apart from "that
-site is down" apart from "I refused to connect there on purpose", and a bare
-`Error` with a prose message cannot express that difference.
-
-`code` is part of the public API and is covered by semver. Messages are not:
-they are for humans and may be reworded.
+Each error of the library is a `HoneyguideError` with a stable `code`. The messages can change.
 
 ```ts
 type HoneyguideErrorCode =
-  /** A caller passed an argument of the wrong type, shape, or range. */
   | 'INVALID_ARGUMENT'
-  /** The runtime is missing something the library needs (e.g. no global fetch). */
   | 'UNSUPPORTED_ENVIRONMENT'
-  /** An outbound request was refused by the URL policy before any connection. */
   | 'URL_REFUSED'
-  /** The target could not be reached at all, so there is nothing to report on. */
   | 'TARGET_UNREACHABLE'
   /** The target answered the scanner with a block or a bot challenge, not with the site. */
   | 'TARGET_BLOCKED'
-  /** A response exceeded its size cap and was truncated or dropped. */
+  /** A response was larger than its size cap. */
   | 'RESPONSE_TOO_LARGE'
-  /** The scan's total byte or request budget ran out. */
   | 'BUDGET_EXCEEDED'
-  /** The scan's wall-clock deadline passed. */
   | 'DEADLINE_EXCEEDED'
-  /** The caller aborted the scan through its AbortSignal. */
   | 'ABORTED';
 ```
 
 ### `ImpactTally`
+
+The number of findings for each agent-impact level.
 
 ```ts
 type ImpactTally = Record<AgentImpact, number>;
@@ -407,7 +394,7 @@ type ImpactTally = Record<AgentImpact, number>;
 
 ### `RuleData`
 
-Structured facts a rule attaches to a finding, interpolated into messages.
+The structured facts that a rule attaches to a finding. Messages interpolate them.
 
 ```ts
 type RuleData = Readonly<Record<string, string | number | boolean | null | undefined>>;
@@ -415,7 +402,7 @@ type RuleData = Readonly<Record<string, string | number | boolean | null | undef
 
 ### `RuleMeta`
 
-The metadata half of a rule: everything except the executable parts.
+The metadata of a rule: each part except the executable parts.
 
 ```ts
 type RuleMeta = Omit<
