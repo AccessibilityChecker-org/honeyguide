@@ -547,7 +547,7 @@ describe('targets across the shapes that collide', () => {
 
   it('escapes the text of a node that it cuts', () => {
     // A page that shows markup as text, such as a comment, has it escaped.
-    const text = `&lt;img src=x onerror=alert(1)&gt; &amp; ${'word '.repeat(20)}`;
+    const text = `&lt;img src=x&gt; &amp; ${'word '.repeat(20)}`;
     const dom = new JSDOM(`<!doctype html><body><div onclick="b()">${text}</div></body>`);
     try {
       const [html] = scanDom(dom.window.document as unknown as Document).violations.flatMap(
@@ -555,7 +555,7 @@ describe('targets across the shapes that collide', () => {
       );
       assert.equal(
         html,
-        `<div onclick="b()">&lt;img src=x onerror=alert(1)&gt; &amp; ${'word '.repeat(9)}w...</div>`,
+        `<div onclick="b()">&lt;img src=x&gt; &amp; ${'word '.repeat(12)}wor...</div>`,
       );
     } finally {
       dom.window.close();

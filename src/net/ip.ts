@@ -153,12 +153,7 @@ const IPV6_RANGES: readonly AddressRange[] = [
   { prefix: [0xff, 0x00], bits: 8, addressClass: 'multicast' },
 ];
 
-/**
- * IANA assigns global unicast addresses from 2000::/3 only. An address outside
- * it is not on the public internet, whatever block it is in. That covers the
- * local-use NAT64 prefix 64:ff9b:1::/48 and the IPv4-translated form
- * `::ffff:0:a.b.c.d`, which reach an IPv4 address on a network that translates.
- */
+/** IANA assigns global unicast addresses from 2000::/3 only, so no address outside it is public. */
 const GLOBAL_UNICAST: AddressRange = { prefix: [0x20], bits: 3, addressClass: 'public' };
 
 function matchesPrefix(bytes: readonly number[], range: AddressRange): boolean {
