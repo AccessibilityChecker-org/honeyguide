@@ -127,6 +127,15 @@ describe('WebMCP: the text of each route', () => {
     );
   });
 
+  it('joins two routes with a semicolon', async () => {
+    const both =
+      '<form toolname="search"></form><script type="application/mcp">{"tools":[]}</script>';
+    assert.equal(
+      webmcpSignal(await scanPage(page(both)))?.evidence,
+      `WebMCP: 1 declarative form tool(s); in-page script registration${BLIND_SPOT}`,
+    );
+  });
+
   it('reads an empty script of the MCP type as no registration', async () => {
     const report = await scanPage(page('<script type="application/mcp+json">  </script>'));
     assert.equal(webmcpSignal(report), undefined);
@@ -138,6 +147,7 @@ describe('WebMCP: the text of each route', () => {
     const named = (count: number): { name: string }[] =>
       ['a', 'b', 'c', 'd', 'e'].slice(0, count).map((name) => ({ name }));
 
+    assert.equal(await withTools(named(2)), 'WebMCP: 2 tool(s) registered at runtime (a, b)');
     assert.equal(await withTools(named(4)), 'WebMCP: 4 tool(s) registered at runtime (a, b, c, d)');
     assert.equal(
       await withTools(named(5)),
@@ -208,6 +218,34 @@ describe('WebMCP: writing about it is not implementing it', () => {
       assert.match(out, /var r=/);
       assert.doesNotMatch(out, /gone/);
     }
+  });
+
+  it.each([
+    ['a line comment, up to the end of the line', 'a // c\nb', 'a \nb'],
+    ['a line comment at the end of the script', 'a // c', 'a '],
+    ['a block comment', 'a /* c */ b', 'a   b'],
+    ['a block comment that does not close', 'a /* c', 'a  '],
+    ['a block comment that starts with `/*/`', '/*/ x */ y', '  y'],
+    ['a regular expression after `=`', 'x = /ab+c/.test(s)', 'x =  .test(s)'],
+    ['a regular expression at the start of the script', '/re/.test(x)', ' .test(x)'],
+    ['a regular expression after a keyword', 'return /a/.test(x)', 'return  .test(x)'],
+    ['a regular expression with a slash in a class', 'x = /[a/]/; y', 'x =  ; y'],
+    ['a regular expression with an escaped slash', String.raw`x = /a\/b/; y`, 'x =  ; y'],
+    ['a regular expression that does not close on its line', 'x = /ab\ny', 'x =  \ny'],
+    ['a regular expression that does not close', 'x = /ab', 'x =  '],
+    ['a regular expression that ends with a backslash', 'x = /a\\', 'x =  '],
+    ['each kind of quote', 'a = "x//y" + \'z\' + `t`;', 'a =   +   +  ;'],
+    ['a text with an escaped quote', String.raw`a = "x\"y"; b`, 'a =  ; b'],
+    ['a text that does not close on its line', 'a = "x\nb', 'a =  \nb'],
+    ['a template text over two lines', 'a = `x\ny`; b', 'a =  ; b'],
+    ['a text that ends with a backslash', 'a = "x\\', 'a =  '],
+  ])('removes %s', (_what, source, expected) => {
+    assert.equal(stripJsCommentsAndStrings(source), expected);
+  });
+
+  it('keeps a division', () => {
+    assert.equal(stripJsCommentsAndStrings('r = a / b / c;'), 'r = a / b / c;');
+    assert.equal(stripJsCommentsAndStrings('r = (a + b) / c;'), 'r = (a + b) / c;');
   });
 
   it('strips comments and strings without eating real code', () => {
