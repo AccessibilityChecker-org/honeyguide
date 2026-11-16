@@ -39,6 +39,7 @@ import type { Format, ParsedArgs } from './args.js';
 import { explainDocument, explainLines, verificationExit, verificationLines } from './commands.js';
 import { compareWithBaseline, readBaseline } from './baseline.js';
 import type { BaselineChange } from './baseline.js';
+import type { DomFindings } from './dom-child.js';
 import { scanInChild } from './dom-scan.js';
 import type { DomChildOverrides, DomStop } from './dom-scan.js';
 import {
@@ -48,6 +49,7 @@ import {
   requestSheet,
 } from './style-sheets.js';
 import { renderMarkdown } from './markdown.js';
+import { renderSarif } from './sarif.js';
 import { printable, printableCopy, toJson } from './terminal.js';
 
 const CATEGORY_LABELS: Readonly<Record<CheckCategory, string>> = {
@@ -298,6 +300,8 @@ function printReport(
     renderer.output.log(toJson({ ...report, dom, baseline: change }));
   } else if (format === 'markdown') {
     renderer.output.log(renderMarkdown(report, extras));
+  } else if (format === 'sarif') {
+    renderer.output.log(toJson(renderSarif(report, dom)));
   } else {
     renderReport(printableCopy(report), { dom: printableCopy(dom), change }, renderer);
   }
@@ -400,7 +404,7 @@ interface DomSummary {
   readonly error?: string;
   /** With `error`, when a limit or the caller stopped the DOM phase. */
   readonly stopped?: DomStop;
-  readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
+  readonly violations?: DomFindings['violations'];
   readonly incomplete?: readonly { id: string; nodes: number }[];
   /** The external style sheets that jsdom applied for the findings. */
   readonly readStyleSheets?: number;

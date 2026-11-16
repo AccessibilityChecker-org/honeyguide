@@ -25,11 +25,37 @@ export interface DomPage {
 }
 
 export interface DomFindings {
-  readonly violations: readonly { id: string; agentImpact: string | null; nodes: number }[];
+  readonly violations: readonly {
+    id: string;
+    agentImpact: string | null;
+    nodes: number;
+    /** The CSS path of each element, up to `MAX_TARGETS` paths and `MAX_TARGET_CHARS` characters. */
+    targets: readonly string[];
+  }[];
   readonly incomplete: readonly { id: string; nodes: number }[];
   readonly readStyleSheets: number;
   /** The external style sheets that a browser applies and this scan did not read. */
   readonly unreadStyleSheets: number;
+}
+
+/**
+ * A page of 2 MB can have 100,000 elements that break one rule, and one `id` can have 2 MB. Each
+ * path is in the message to the command and in the report.
+ */
+const MAX_TARGETS = 100;
+const MAX_TARGET_CHARS = 16_384;
+
+/** The paths of the first elements. A path that is cut matches another element, so none is cut. */
+function targetsOf(nodes: readonly { readonly target: readonly string[] }[]): string[] {
+  const targets: string[] = [];
+  let chars = 0;
+  for (const node of nodes.slice(0, MAX_TARGETS)) {
+    const path = node.target.join(' ');
+    chars += path.length;
+    if (chars > MAX_TARGET_CHARS) break;
+    targets.push(path);
+  }
+  return targets;
 }
 
 export type MessageToChild =
@@ -92,6 +118,7 @@ async function scanPage(
         id: finding.id,
         agentImpact: finding.honeyguide.agentImpact,
         nodes: finding.nodes.length,
+        targets: targetsOf(finding.nodes),
       })),
       incomplete: results.incomplete.map((finding) => ({
         id: finding.id,

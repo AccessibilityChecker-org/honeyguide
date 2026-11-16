@@ -14,7 +14,10 @@ export type Gate =
 /** What the scan prints on stdout. */
 export type Format = (typeof FORMATS)[number];
 
-const FORMATS = ['text', 'json', 'markdown'] as const;
+const FORMATS = ['text', 'json', 'markdown', 'sarif'] as const;
+
+/** The options that name a format without `--format`. */
+const FORMAT_FLAGS = ['json', 'sarif'] as const;
 
 export interface ParsedArgs {
   readonly target: string;
@@ -50,7 +53,7 @@ export interface VerifyArgs extends ParsedArgs {
 const VERIFY_FLAGS = ['json', 'no-ua-probes', 'allow-private-addresses', 'timeout', 'deadline'];
 
 const BOOLEAN_FLAGS = [
-  'json',
+  ...FORMAT_FLAGS,
   'dom',
   'no-style-sheets',
   'probe',
@@ -92,10 +95,13 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
 
   --json                    one JSON document on stdout: the report, or
                             { "error": { "code", "message", ... } } when there is none
-  --format=<text|json|markdown>
+  --format=<text|json|markdown|sarif>
                             what stdout holds (default: text). --format=json is --json.
                             markdown is for a coding assistant: each text of the site
                             is in a code block, 200 characters at most
+  --sarif                   one SARIF 2.1.0 log on stdout, for a tool that shows findings
+                            in a CI run: one result for each check that fails or passes
+                            in part, and with --dom one for each element of a DOM rule
   --dom                     also run the DOM rules against the homepage HTML and its
                             style sheets (needs jsdom 31)
   --no-style-sheets         with --dom, do not fetch the style sheets of the page
@@ -268,16 +274,20 @@ function assertKnownFlag(name: string, value: string | true): void {
 
 function readFormat(flags: ReadonlyMap<string, string | true>): Format {
   const value = flags.get('format');
-  const json = flags.has('json');
-  if (value === undefined) return json ? 'json' : 'text';
+  const given = FORMAT_FLAGS.filter((flag) => flags.has(flag));
+  if (given.length > 1) {
+    throw new InvalidArgumentError(`--${given.join(' and --')} name two formats. Use one`);
+  }
+  const [named] = given;
+  if (value === undefined) return named ?? 'text';
   const format = FORMATS.find((candidate) => candidate === value);
   if (format === undefined) {
     throw new InvalidArgumentError(
       `unknown --format value "${String(value)}". Use one of: ${FORMATS.join(', ')}`,
     );
   }
-  if (json && format !== 'json') {
-    throw new InvalidArgumentError(`--json and --format=${format} name two formats. Use one`);
+  if (named !== undefined && format !== named) {
+    throw new InvalidArgumentError(`--${named} and --format=${format} name two formats. Use one`);
   }
   return format;
 }

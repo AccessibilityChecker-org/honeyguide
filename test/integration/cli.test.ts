@@ -456,10 +456,12 @@ describe('CLI: --dom reads the tree that a browser builds', () => {
     );
 
     const { dom } = JSON.parse(sink.out.join('\n')) as {
-      dom: { violations: { id: string; nodes: number }[] };
+      dom: { violations: { id: string; agentImpact: string; nodes: number }[] };
     };
     assert.deepEqual(
-      dom.violations.filter((finding) => finding.id === 'honeyguide-nonsemantic-control'),
+      dom.violations
+        .filter((finding) => finding.id === 'honeyguide-nonsemantic-control')
+        .map(({ id, agentImpact, nodes }) => ({ id, agentImpact, nodes })),
       [{ id: 'honeyguide-nonsemantic-control', agentImpact: 'blocker', nodes: MAX_TREE_DEPTH - 2 }],
     );
   });

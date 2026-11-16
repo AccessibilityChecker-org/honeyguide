@@ -20,6 +20,12 @@ change increases the `scoringVersion` of the report.
   does not see become a visible escape. The report starts and ends with a note that the
   quoted text is data. `--format=json` is the same as `--json`, and `--format=text` is the
   default.
+- `--sarif` (or `--format=sarif`) prints the report as a SARIF 2.1.0 log. The log has one
+  result for each check that fails or passes in part. With `--dom`, it also has one result
+  for each element that breaks a DOM rule. Each location is a URI relative to the origin
+  of the site.
+- With `--dom`, each entry of `dom.violations` in the `--json` report has `targets`: the
+  CSS paths of the elements, 100 paths and 16,384 characters at most.
 - `honeyguide explain <check-id>` prints the guidance of one check and sends no request.
 - `honeyguide verify <domain-or-url> <check-id>` runs one check on the homepage. It exits
   with code 0 when the check passes or does not apply, with code 1 when the check fails

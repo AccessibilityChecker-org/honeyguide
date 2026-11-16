@@ -100,6 +100,7 @@ Honeyguide is an MIT-licensed engine in TypeScript with two layers:
 npx honeyguide yoursite.com                       # text report
 npx honeyguide yoursite.com --json                # JSON report
 npx honeyguide yoursite.com --format=markdown     # for a coding assistant
+npx honeyguide yoursite.com --sarif               # SARIF 2.1.0, for a CI tool
 npx honeyguide yoursite.com --dom                 # also run the DOM rules on the homepage (needs jsdom 31)
 npx honeyguide yoursite.com --probe               # also grade a live MCP server
 npx honeyguide yoursite.com --fail-on=struggling  # exit 1 when struggling or worse
@@ -202,10 +203,31 @@ A code block does not stop a model from following the text in it. Read
 [SECURITY.md](./SECURITY.md) before you give a report of a site that you do not trust to
 an assistant that runs commands.
 
-`--format` takes `text` (the default), `json` (the same as `--json`) and `markdown`. The
-exit codes are the same for each format. When a run gives no report, `text` and
-`markdown` print nothing on stdout, and `json` prints the error document. `--json`
-with another format is a wrong argument (exit code 2).
+### A SARIF log for a CI tool
+
+```bash
+npx honeyguide yoursite.com --dom --sarif > honeyguide.sarif
+```
+
+`--sarif` prints the report as one [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/sarif-v2.1.0-errata01-os-complete.html)
+log. The log has one rule for each check, and one result for each check that fails or
+passes in part. A check that fails has the level `error` when its impact is high, and
+`warning` when it is not. A check that passes in part has the level `note`. With `--dom`,
+the log also has one result for each element that breaks a DOM rule, with the CSS path of
+the element as a logical location. For one rule, the log lists 100 elements at most, and
+stops when the paths have 16,384 characters. A notification says how many elements the
+page has.
+
+A finding is about a URL, and not about a file of your repository. Each location is a
+URI relative to the origin of the site, such as `./` for the homepage, and
+`originalUriBaseIds.SITE` gives the origin. The message of a result is the evidence of
+the check, which quotes the scanned site.
+
+`--format` takes `text` (the default), `json` (the same as `--json`), `markdown` and
+`sarif` (the same as `--sarif`). The exit codes are the same for each format. When a run
+gives no report, `text`, `markdown` and `sarif` print nothing on stdout, and `json` prints
+the error document. `--json` or `--sarif` with another format is a wrong argument (exit
+code 2).
 
 ### Fix one check: `explain` and `verify`
 

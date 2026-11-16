@@ -110,6 +110,8 @@
     "@types/jsdom": "^30.0.0",
     "@types/node": "^24.19.2",
     "@vitest/coverage-v8": "^5.1.0",
+    "ajv": "^8.20.0",
+    "ajv-draft-04": "^1.0.0",
     "axe-core": "^4.14.0",
     "esbuild": "^0.28.2",
     "fallow": "3.41.0",
