@@ -35,7 +35,7 @@ src/
     mcp/             The opt-in live MCP quality suite: discovery, session, RPC, SSE reader, grading.
     options.ts       Option validation.
     api.ts           checkReadiness, scanOrigin, scanPage, verifyCheck.
-    pipeline/        The scan steps: transport, origin step, page report, check runner, coverage.
+    pipeline/        The scan steps: transport, access, origin step, page report, check runner, coverage.
     scoring/         Tiers, buckets, audience profiles, the scoring version.
     index.ts         The public exports of the readiness entry point.
 
