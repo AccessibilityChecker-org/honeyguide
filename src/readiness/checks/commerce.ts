@@ -3,16 +3,11 @@
 import { isChallengePage } from '../bot-protection.js';
 import { defineChecks } from '../types.js';
 import type { CheckResult, ScanContext } from '../types.js';
-import {
-  describeMissing,
-  describeResponse,
-  describeUcp,
-  hasApiSurface,
-  isCatchAllPage,
-  isUsefulJsonDocument,
-  looksLikeCommerce,
-  pageDocument,
-} from '../support.js';
+import { hasApiSurface } from '../analysis/api-surface.js';
+import { describeUcp, looksLikeCommerce } from '../analysis/commerce.js';
+import { isUsefulJsonDocument } from '../analysis/json.js';
+import { isCatchAllPage, pageDocument } from '../analysis/pages.js';
+import { describeMissing, describeResponse } from '../analysis/responses.js';
 import { REQUIRED_FIELDS } from '../required-fields.js';
 
 const OFFER_TYPES = /^(?:Offer|AggregateOffer)$/i;

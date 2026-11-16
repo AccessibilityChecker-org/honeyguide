@@ -1,6 +1,6 @@
 import { InvalidArgumentError, TargetUnreachableError } from '../errors.js';
 import { assertNonEmptyString } from '../validate.js';
-import { nowIso } from './support.js';
+import { nowIso } from './analysis/time.js';
 import { CHECKS } from './checks/registry.js';
 import { buildPageContext } from './context.js';
 import type { OriginContext } from './context.js';

@@ -2,7 +2,7 @@ import { errorMessage } from '../../errors.js';
 import { CHECKS } from '../checks/registry.js';
 import { GUIDANCE } from '../guidance.js';
 import { checkImpact } from '../scoring/buckets.js';
-import { describeResponse } from '../support.js';
+import { describeResponse } from '../analysis/responses.js';
 import type {
   CheckDefinition,
   CheckGuidance,

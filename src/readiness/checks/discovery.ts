@@ -4,7 +4,8 @@ import { defineChecks } from '../types.js';
 import type { CheckResult, ScanContext, SitemapReport } from '../types.js';
 import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
 import { isChallengePage } from '../bot-protection.js';
-import { describeAnswer, describeResponse, parseRobots } from '../support.js';
+import { describeAnswer, describeResponse } from '../analysis/responses.js';
+import { parseRobots } from '../analysis/robots.js';
 
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;

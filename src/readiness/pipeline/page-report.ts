@@ -10,7 +10,7 @@ import { roundToTenth, scoreBuckets } from '../scoring/buckets.js';
 import { computeProfiles } from '../scoring/profiles.js';
 import { applyTier } from '../scoring/tiers.js';
 import { SCORING_VERSION } from '../scoring/version.js';
-import { nowIso } from '../support.js';
+import { nowIso } from '../analysis/time.js';
 import type {
   PageProbeResult,
   ReadinessReport,

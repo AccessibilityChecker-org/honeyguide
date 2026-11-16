@@ -21,9 +21,10 @@ import {
   tierForScore,
 } from '../../src/readiness/index.js';
 import { isChallengePage } from '../../src/readiness/bot-protection.js';
-import { hasApiSurface, parseRobots } from '../../src/readiness/support.js';
+import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
+import { parseRobots } from '../../src/readiness/analysis/robots.js';
 import { HtmlDocument } from '../../src/html/document.js';
-import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
+import { discoverMcpEndpoints } from '../../src/readiness/mcp/discovery.js';
 import type { ReadinessCheck, ScanContext } from '../../src/readiness/types.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { assertLinearCost } from '../support/cost.js';

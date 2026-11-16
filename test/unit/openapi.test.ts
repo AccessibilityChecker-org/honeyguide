@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'vitest';
 
-import { parseOpenApi } from '../../src/readiness/support.js';
+import { parseOpenApi } from '../../src/readiness/analysis/openapi.js';
 import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import type { StubResponseSpec } from '../support/net.js';

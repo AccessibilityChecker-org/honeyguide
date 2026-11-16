@@ -24,7 +24,7 @@ import {
   withScanMemo,
   withinControl,
 } from '../../src/dom-utils.js';
-import { hasApiSurface } from '../../src/readiness/support.js';
+import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
 import { AWKWARD_CHARACTERS, assertSameBehaviour } from '../support/differential.js';
 import { DOM_CORPUS } from '../support/dom-corpus.js';
 import type { ScanContext } from '../../src/readiness/types.js';

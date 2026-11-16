@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { HtmlDocument } from '../../src/html/document.js';
-import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
+import { discoverMcpEndpoints } from '../../src/readiness/mcp/discovery.js';
 import { AWKWARD_CHARACTERS } from '../support/differential.js';
 import { partialResponse, partialContext } from '../support/readiness.js';
 

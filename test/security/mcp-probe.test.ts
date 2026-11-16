@@ -11,8 +11,9 @@ import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
 import type { FetchLike } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
-import { allowedEndpoints, probeMcpQuality } from '../../src/readiness/mcp-probe.js';
-import type { EndpointCandidate } from '../../src/readiness/mcp-probe.js';
+import { allowedEndpoints } from '../../src/readiness/mcp/discovery.js';
+import { probeMcpQuality } from '../../src/readiness/mcp/probe.js';
+import type { EndpointCandidate } from '../../src/readiness/mcp/discovery.js';
 import type {
   McpQualityCheck,
   McpReport,

@@ -27,18 +27,11 @@ import {
 import { apiDescriptionLinks } from './link-header.js';
 import { classifyAccess } from './bot-protection.js';
 import { fetchSitemap } from './sitemap.js';
-import {
-  OPENAPI_KEYS,
-  TRUST_PAGE_MIN_CHARS,
-  isCutOpenApi,
-  isSameSite,
-  normalisedText,
-  okDocument,
-  openApiResponses,
-  parseOpenApi,
-  parseRobots,
-  summarizeJsonLd,
-} from './support.js';
+import { summarizeJsonLd } from './analysis/json-ld.js';
+import { OPENAPI_KEYS, isCutOpenApi, openApiResponses, parseOpenApi } from './analysis/openapi.js';
+import { TRUST_PAGE_MIN_CHARS, normalisedText, okDocument } from './analysis/pages.js';
+import { parseRobots } from './analysis/robots.js';
+import { isSameSite } from './analysis/site.js';
 import { PROBE_USER_AGENTS } from './bots.js';
 
 /** The User-Agent of the requests of the scanner. */

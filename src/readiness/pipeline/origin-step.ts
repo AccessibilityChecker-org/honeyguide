@@ -3,7 +3,8 @@ import type { HttpClient } from '../../net/http-client.js';
 import { CHECKS } from '../checks/registry.js';
 import { buildOriginContext, buildPageContext } from '../context.js';
 import type { OriginContext } from '../context.js';
-import { probeMcpQuality, probeOrigin } from '../mcp-probe.js';
+import { probeOrigin } from '../mcp/discovery.js';
+import { probeMcpQuality } from '../mcp/probe.js';
 import type { ResolvedReadinessOptions } from '../types.js';
 import { gateError, rejectUnreadable } from './access.js';
 

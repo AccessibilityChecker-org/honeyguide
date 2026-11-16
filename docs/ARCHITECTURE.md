@@ -31,7 +31,8 @@ src/
     checks/          The 37 site-level checks, grouped by category.
     emerging.ts      Signals for standards that are too new to require.
     guidance.ts      The fix catalog: problem, meaning, steps, examples.
-    mcp-probe.ts     The opt-in live MCP quality suite.
+    analysis/        Helpers that read remote documents, one file for each topic. No function throws on its input.
+    mcp/             The opt-in live MCP quality suite: discovery, session, RPC, SSE reader, grading.
     options.ts       Option validation.
     api.ts           checkReadiness, scanOrigin, scanPage, verifyCheck.
     pipeline/        The scan steps: transport, origin step, page report, check runner, coverage.

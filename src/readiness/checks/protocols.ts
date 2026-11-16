@@ -10,22 +10,21 @@
 
 import { parseJsonObject } from '../../validate.js';
 import { PROTOCOL_PROBE_BYTES } from '../limits.js';
-import { probeOrigin } from '../mcp-probe.js';
+import { probeOrigin } from '../mcp/discovery.js';
 import { defineChecks } from '../types.js';
 import type { CheckResult, OpenApiSummary, ScanContext } from '../types.js';
+import { hasApiSurface } from '../analysis/api-surface.js';
+import { isUsefulJsonDocument } from '../analysis/json.js';
 import {
-  describeMissing,
-  describeResponse,
-  hasApiSurface,
   isCutOpenApi,
   isCutOpenApiDocument,
-  isUsefulJsonDocument,
   looksLikeOpenApi,
   openApiCandidates,
   startsAsJsonObject,
   scopesFromDiscovery,
-  storefrontMcp,
-} from '../support.js';
+} from '../analysis/openapi.js';
+import { describeMissing, describeResponse } from '../analysis/responses.js';
+import { storefrontMcp } from '../analysis/storefront-mcp.js';
 import { carriesNoEvidence } from '../../net/http-client.js';
 import { REQUIRED_FIELDS } from '../required-fields.js';
 

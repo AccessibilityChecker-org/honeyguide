@@ -7,14 +7,12 @@ import { CODE_CONTAINERS } from '../html/document.js';
 import type { ScanContext, EmergingSignal } from './types.js';
 import { REQUIRED_FIELDS } from './required-fields.js';
 import { AI_BOTS } from './bots.js';
-import {
-  elementsWithAttribute,
-  escapeRegExp,
-  isUsefulJsonDocument,
-  looksLikeCommerce,
-  looksLikeText,
-  storefrontMcp,
-} from './support.js';
+import { looksLikeCommerce } from './analysis/commerce.js';
+import { isUsefulJsonDocument } from './analysis/json.js';
+import { elementsWithAttribute } from './analysis/pages.js';
+import { looksLikeText } from './analysis/responses.js';
+import { storefrontMcp } from './analysis/storefront-mcp.js';
+import { escapeRegExp } from './analysis/text.js';
 
 /** The maximum number of points from emerging signals. */
 export const EMERGING_CAP = 5;

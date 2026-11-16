@@ -8,12 +8,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { namesFieldPurpose } from '../../src/rules/input-missing-autocomplete.js';
-import {
-  hasApiSurface,
-  hasPlausibleDateDeep,
-  looksLikeCommerce,
-  parseOpenApi,
-} from '../../src/readiness/support.js';
+import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
+import { looksLikeCommerce } from '../../src/readiness/analysis/commerce.js';
+import { hasPlausibleDateDeep } from '../../src/readiness/analysis/json-ld.js';
+import { parseOpenApi } from '../../src/readiness/analysis/openapi.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
 import { RICH_HOME, GOOD_ROUTES, OPENAPI_GOOD } from '../support/fixtures.js';

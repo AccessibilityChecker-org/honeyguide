@@ -3,14 +3,14 @@
 import type { HttpResponse } from '../../net/http-client.js';
 import { defineChecks } from '../types.js';
 import type { CheckResult, ScanContext, TrustPageKind } from '../types.js';
+import { hasMeaningfulValue } from '../analysis/json.js';
+import { pageDocument } from '../analysis/pages.js';
 import {
   describeAnswer,
   describeMissing,
   describeResponse,
-  hasMeaningfulValue,
   looksLikeText,
-  pageDocument,
-} from '../support.js';
+} from '../analysis/responses.js';
 import { carriesNoEvidence } from '../../net/http-client.js';
 import { isRecord } from '../../validate.js';
 import { isOrganizationType } from '../organization-types.js';
