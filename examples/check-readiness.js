@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Check a site's agent readiness: scored 0–100 across essential / recommended / bonus
+ * Check a site's agent readiness: scored 0–100 across the core, extended and emerging
  * buckets (crawler access, server-rendered content, llms.txt, JSON-LD, MCP/A2A/OpenAPI,
  * transport trust). Passive GETs only unless you pass --probe. Needs Node 24+.
  *

@@ -78,6 +78,26 @@ jobs:
       - name: The published package contains what it should, and nothing else
         run: node scripts/check-package.mjs
 
+  api-reference:
+    name: API reference
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Build the API reference from the type declarations
+        run: npm run docs:api
+      # `git status` also reports a page that is new, which `git diff` does not.
+      - name: The committed API reference is in sync with the types
+        run: |
+          test -z "$(git status --porcelain docs/api)" \
+            || (git status --short docs/api \
+              && echo "::error::docs/api is out of date, run 'npm run docs:api' and commit." \
+              && exit 1)
+
   dead-code:
     name: Unused code
     runs-on: ubuntu-latest

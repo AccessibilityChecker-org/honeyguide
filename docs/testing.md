@@ -1,134 +1,145 @@
 # How Honeyguide is tested
 
-The unit and integration suites under `test/unit`, `test/integration` and
-`test/security` test features. The suites under `test/properties` test **classes of
-defect**: each enumerates every place a kind of bug could live and asserts the
-property that rules it out, so a new instance fails the moment it is written,
-whether or not anyone thinks to look for it.
+The tests under `test/unit`, `test/integration` and `test/security` test features. The
+tests under `test/properties` test classes of defect. A property test lists each place
+where one kind of defect can occur, and asserts the property that excludes the defect. A
+new defect of that kind then fails a test when a person writes it.
 
-This document explains why the property tests exist, what each one covers, and the two
-rules that govern changes to hot paths and parsers.
+This document gives the reason for the property tests, the property that each test
+covers, and two rules for a change to a hot path or a parser.
 
-`test/integration/browser-findings.test.ts` keeps jsdom and a browser in agreement. The
-suite has no browser, so `test/fixtures/browser-findings.json` holds small documents with
-the findings that Chrome gave for each, and the test compares a jsdom scan with them.
-`npm run record:browser-findings` records them again with a local Chrome, and needs no
-other package. Record again after a change to a rule or to a document, and read the diff.
+## Agreement between jsdom and a browser
+
+`test/integration/browser-findings.test.ts` compares a jsdom scan with the findings of
+Chrome. The tests use no browser. `test/fixtures/browser-findings.json` holds small
+documents and the findings that Chrome gave for each document.
+
+`npm run record:browser-findings` records the findings again with a local Chrome. The
+command needs no other package. Record again after a change to a rule or to a document,
+and read the diff.
 
 ## Why property tests
 
-Review found the same bugs repeatedly in different places. Catastrophic regular
-expression backtracking was fixed in one pattern and then found in three more;
-a `toLowerCase()` offset desynchronisation was fixed in the tokenizer and then
-reintroduced in a URL scanner; duplicate-header parsing was fixed for CSP and
-then found for two other headers. Fixing an instance leaves the class open.
+The same defects came back in different places:
 
-So a defect is not closed when the reported line is fixed. It is closed when
-every other instance of its class is fixed in the same change, and something
-mechanical prevents the next one. In order of preference:
+- A regular expression with catastrophic backtracking was corrected in one pattern. Three
+  more patterns had the same defect.
+- A `toLowerCase()` call moved the offsets in the tokenizer. After the correction, a URL
+  scanner got the same defect.
+- The parser of the CSP header read a duplicate header incorrectly. Two other headers had
+  the same defect.
 
-1. **Make it impossible.** Change the shape of the code so the class cannot
-   recur — a bounded scan instead of a backtracking pattern, a permit handed
-   over instead of a counter re-checked.
-2. **Make it fail automatically.** A property test that enumerates every site of the
+A correction of one instance does not close the class. A defect is closed when each
+instance of its class is corrected in the same change, and when a check prevents the next
+instance. Use the first of these options that is possible:
+
+1. **Make the defect impossible.** Change the structure of the code. For example, use a
+   scan with a limit in place of a pattern that backtracks.
+2. **Make the defect fail a test.** Write a property test that lists each place of the
    class and asserts the property.
-3. **Make it visible.** A comment stating the invariant and the incident that
-   produced it, so the next reader knows what the shape is for.
+3. **Make the defect visible.** Write a comment that states the invariant and the reason
+   for the structure.
 
 ## The property tests
 
-`npm run test:properties` runs them alone; `npm test` includes them. They are keyed on
-**what a defect depends on**, not on the feature it lives in:
+`npm run test:properties` runs the property tests alone. `npm test` runs them with the
+other tests. Each test is named for the cause of a defect, not for a feature:
 
-| test                 | property                                                                                                                                                                                                                                                                                                         |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `regex-cost`         | Every regular expression literal in `src/` — read out with the TypeScript parser, not a regex — stays under a ceiling on 150 KB of adversarial filler, including every contiguous join of the pattern's own literal runs (the killer input for `/Access denied \| .*/` is its own prefix, repeated).             |
-| `text-body-cost`     | Everything that reads a site-controlled text body (`llms.txt`, `robots.txt`, `AGENTS.md`, the well-known JSON documents) stays under a ceiling, plus whole scans where every such document is hostile. Keyed on the _file_ so that replacing a regex with a hand-written scan cannot move the code out of reach. |
-| `cost`               | Wall-clock ceilings on every synchronous hot path — parser, engine, rules, script stripper — over pathological page and DOM shapes. Synchronous work cannot be interrupted by a deadline, so this is the only bound it has.                                                                                      |
-| `browser-parity`     | On malformed markup, `HtmlDocument.text` matches what a browser parser renders (jsdom is the reference). Source markup must never reach the text a check measures. The two deliberate divergences are recorded, not asserted.                                                                                    |
-| `offsets`            | Parsing is structurally invariant under characters that change length when case is folded (`İ`, `K`, `ß`, astral characters, BOM, NBSP), spliced into every construct.                                                                                                                                           |
-| `address-classes`    | Every special IPv4 range, in all four IPv6 wrappings that can carry it, classifies as the address it reaches and is refused by the URL policy whenever the bare address is.                                                                                                                                      |
-| `concurrency`        | `maxConcurrent` is a real bound: peak in-flight requests, measured from inside the fetch stand-in, across interleavings and microtask chain depths — and the limit is actually reached, so a serial implementation cannot pass by accident.                                                                      |
-| `evidence`           | Every check's evidence string, over nine site shapes, carries no placeholder, no `undefined`/`null`/`NaN`, no bare status code, no `HTTP 0`, cites no fallback page as real, and is marked `unmeasured` whenever the request it needed was never sent.                                                           |
-| `score-monotonicity` | Over a descending ladder of request budgets, the score, the tier and every profile are non-increasing: a partial scan never reads better than a complete one.                                                                                                                                                    |
-| `equivalence`        | Differential cases for behaviour-preserving rewrites, each comparing the current implementation against the one it replaced.                                                                                                                                                                                     |
+| Test                 | Property                                                                                                                                                                                                                                                                                                   |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `regex-cost`         | Each regular expression literal in `src/` keeps a linear cost on 50,000 characters of hostile text. The test reads the patterns with the Oxc parser. The hostile text includes each sequence of literal parts of the pattern, repeated.                                                                    |
+| `text-body-cost`     | Each function that reads a text body from the site (`llms.txt`, `robots.txt`, `AGENTS.md`, the well-known JSON documents) keeps a linear cost. So does a full scan in which each of these documents is hostile. The test is bound to the file, so a scan without a regular expression is also in the test. |
+| `cost`               | Each synchronous hot path keeps a linear cost on hostile pages and DOM structures: the parser, the engine, the rules and the script stripper. A deadline cannot stop synchronous work, so this test is the only limit on that work.                                                                        |
+| `browser-parity`     | For malformed markup, `HtmlDocument.text` is equal to the text that a browser parser gives. jsdom is the reference. Source markup must not get into the text that a check measures.                                                                                                                        |
+| `offsets`            | The parser gives the same structure when the markup contains a character that changes length in lower case (`İ`, `K`, `ß`, astral characters, BOM, NBSP). The test puts each character in each construct.                                                                                                  |
+| `address-classes`    | Each special IPv4 range, in each of the four IPv6 forms that can contain it, gets the class of the address that it reaches. The URL policy refuses the IPv6 form when it refuses the IPv4 address.                                                                                                         |
+| `concurrency`        | `maxConcurrent` limits the requests in flight. The test measures the highest count in the fetch stand-in, for different orders of events. The test also makes sure that the count reaches the limit, so serial code cannot pass.                                                                           |
+| `evidence`           | For each check and for different kinds of site, the evidence string has no placeholder, no `undefined`, `null` or `NaN`, no status code alone and no `HTTP 0`. It names no fallback page as a real page. A check is `unmeasured` when the scanner did not send its request.                                |
+| `score-monotonicity` | For a sequence of request budgets from high to low, the score, the tier and each profile do not go up. A partial scan never gives a better result than a complete scan.                                                                                                                                    |
+| `equivalence`        | Differential cases for a rewrite that must keep the behavior. Each case compares the current code with the code that it replaced, or with a reference such as jsdom.                                                                                                                                       |
+| `dom-scan-cost`      | The cost of the DOM scan grows in proportion to the page. Each case scans one page and a smaller page and compares the two costs.                                                                                                                                                                          |
+| `dom-scan-results`   | The findings of the DOM scan for a corpus of documents are equal to the recorded findings in `test/fixtures/dom-scan-results.txt`: the element, the order, the data and the message.                                                                                                                       |
+| `style-sheet-cost`   | The cost of a hostile external style sheet in `honeyguide --dom` grows in proportion to its size. The test loads each sheet at two sizes and compares the two durations.                                                                                                                                   |
 
-### Calibration
+### How a cost test measures
 
-Two things about the cost property tests are deliberate and easy to undo by accident.
+A cost test asserts no duration. It compares the CPU time of one input with the CPU time
+of an input that is 32 times smaller. Linear work then costs 32 times more, and quadratic
+work costs 1,024 times more, on each machine. The helpers are in `test/support/cost.ts`.
 
-Input sizes are calibrated, not maximal. A test-runner timeout cannot interrupt
-synchronous work, so the only way a regression fails _fast_ is for the input to
-be small enough that even the broken version finishes: each shape is sized so
-the current code takes tens of milliseconds and the historical broken code took
-five to fifteen seconds. Green in seconds, red in under a minute, and nobody
-waits ten minutes to learn something is wrong.
+A timeout of the test runner cannot stop synchronous work. Thus each input is small
+enough that a quadratic version of the code still finishes.
 
-The work under test must be inside the ceiling. `HtmlDocument.parse` is eager;
-measuring only the reads that follow it once left the parser entirely
-unmeasured while the case named for the parser stayed green.
+The measurement must include the work that the test is about. `HtmlDocument.parse` does
+all its work at once. One earlier case measured only the reads after the parse. That case
+passed, and it did not measure the parser.
 
 ## Validating a property test
 
-A property test that passes because it tests nothing is worse than none, because it also
-stops people looking. Every property test here was validated by reintroducing the defect
-it was written for and confirming it goes red:
+A property test that cannot fail gives false confidence. For each property test, a
+maintainer put the original defect back into the code and made sure that the test failed.
+The table gives the result at the time of each check. The cost tests measured a duration
+then.
 
-| test                 | defect reintroduced                                  | result         |
-| -------------------- | ---------------------------------------------------- | -------------- |
-| `regex-cost`         | `/Access denied \| .* used Cloudflare/`              | 711ms          |
-| `regex-cost`         | `/(?:^\|\n)\s*#{1,6}\s.*\bapi\b/`                    | 13.6s          |
-| `regex-cost`         | `/^\s*(?:```\|~~~)/m` fence count                    | 13.6s          |
-| `regex-cost`         | `/\]\((https?:\/\/[^)\s]+)\)/g`                      | 1.5s           |
-| `text-body-cost`     | the `](` backtracking regex                          | 26.9s          |
-| `text-body-cost`     | the quadratic scan that replaced it                  | 1.1s           |
-| `cost`               | `[...parent.children].filter().indexOf()`            | 11.9s          |
-| `cost`               | hidden-text test re-run per child                    | 6.5s           |
-| `cost`               | label index rebuilt per node                         | 22.3s          |
-| `browser-parity`     | `<?xml …?>` emitted as text                          | 3 cases        |
-| `browser-parity`     | truncated tag emitted as text                        | 4 cases        |
-| `browser-parity`     | nameless end tag emitted as text                     | 3 cases        |
-| `browser-parity`     | unclosed `<a>` nesting                               | 2 cases        |
-| `offsets`            | (historical) a tokenizer searching a lowercased copy | `İ` everywhere |
-| `offsets`            | URL scanner searching a lowercased copy              | `İ` prefix     |
-| `address-classes`    | `::`/`::1` exception on the embedded bytes           | 2 wrappings    |
-| `concurrency`        | the increment-after-await gate                       | peak 2 of 1    |
-| `evidence`           | `llms-txt` reporting `HTTP 200`                      | 6 site shapes  |
-| `evidence`           | `/cart` credited on a catch-all                      | 1 site shape   |
-| `evidence`           | a never-sent user-agent probe graded as fail         | 1 budget       |
-| `evidence`           | `parseJsonBody` ignoring `response.ok`               | 1 body         |
-| `score-monotonicity` | unmeasured checks dropped from the divisor           | 3 site shapes  |
+| Test                 | Defect that was put back                              | Result          |
+| -------------------- | ----------------------------------------------------- | --------------- |
+| `regex-cost`         | `/Access denied \| .* used Cloudflare/`               | 711ms           |
+| `regex-cost`         | `/(?:^\|\n)\s*#{1,6}\s.*\bapi\b/`                     | 13.6s           |
+| `regex-cost`         | `/^\s*(?:```\|~~~)/m` fence count                     | 13.6s           |
+| `regex-cost`         | `/\]\((https?:\/\/[^)\s]+)\)/g`                       | 1.5s            |
+| `text-body-cost`     | the `](` regular expression that backtracks           | 26.9s           |
+| `text-body-cost`     | the quadratic scan that replaced it                   | 1.1s            |
+| `cost`               | `[...parent.children].filter().indexOf()`             | 11.9s           |
+| `cost`               | the hidden-text test, run again for each child        | 6.5s            |
+| `cost`               | the label index, built again for each node            | 22.3s           |
+| `browser-parity`     | `<?xml …?>` given as text                             | 3 cases         |
+| `browser-parity`     | a truncated tag given as text                         | 4 cases         |
+| `browser-parity`     | an end tag without a name given as text               | 3 cases         |
+| `browser-parity`     | nesting of an unclosed `<a>`                          | 2 cases         |
+| `offsets`            | a tokenizer that searches a lower-case copy (removed) | `İ` everywhere  |
+| `offsets`            | a URL scanner that searches a lower-case copy         | `İ` prefix      |
+| `address-classes`    | the `::` and `::1` exception on the embedded bytes    | 2 IPv6 forms    |
+| `concurrency`        | a gate that increments the count after an `await`     | peak 2 of 1     |
+| `evidence`           | `llms-txt` that reports `HTTP 200`                    | 6 kinds of site |
+| `evidence`           | `/cart` that gets credit on a catch-all page          | 1 kind of site  |
+| `evidence`           | a user-agent probe that was not sent, graded as fail  | 1 budget        |
+| `evidence`           | `parseJsonBody` that ignores `response.ok`            | 1 body          |
+| `score-monotonicity` | unmeasured checks removed from the divisor            | 3 kinds of site |
 
-Do this for any new property test, and when a reintroduction does **not** turn the property test
-red, the property test is the thing that is wrong. The first version of `concurrency`
-passed against the very gate it was written for, because its interleaving was
-three microtasks deep and the defect needed twenty.
+Do this check for each new property test. If the test still passes with the defect in the
+code, the test is wrong. The first version of `concurrency` passed with the defective
+gate, because its sequence of events was 3 microtasks deep and the defect needed 20.
 
-Vitest runs the TypeScript sources and the fixtures directly. There is no compiled
-copy of the tests, so a property test cannot report on stale output.
+Vitest runs the TypeScript sources and the fixtures directly. The tests have no compiled
+copy, so a property test cannot run on old output.
 
 ## Two rules for changes
 
-### Differential tests for behaviour-preserving rewrites
+### Write a differential test for a rewrite that keeps the behavior
 
-When a change is meant to preserve behaviour — replacing an algorithm with a
-faster one is the common case — keep the old implementation, assert the two
-agree over a corpus wide enough to include the awkward inputs, and only then
-delete it. `test/support/differential.ts` has the helper and the list of
-awkward characters. This is not optional for algorithm swaps: verifying only the
-symptom that prompted the rewrite ("it is fast now") is how a quadratic
-tokenizer was replaced with one that produced the right tokens for every input
-except those containing `İ`.
+Some changes must keep the behavior. The usual example replaces an algorithm with a
+faster algorithm. For such a change, do these steps:
 
-Two things make a differential case real. At least one side must reach
-production code — two test-local reimplementations agreeing with each other
-proves nothing about `src/`. And the case must fail under mutation: change the
-function it protects and watch it go red. `assertSameBehaviour` refuses a pair
-whose two sides are the same function, but that catches only the literal
-shape; mutation is the check.
+1. Keep the old implementation.
+2. Assert that the old and the new implementation agree on a corpus that includes the
+   difficult inputs.
+3. Delete the old implementation only after the assertion passes.
 
-### Review the previous change first
+`test/support/differential.ts` has the helper and the list of difficult characters. This
+rule is mandatory for a change of algorithm. One rewrite of a quadratic tokenizer was
+checked for speed only. The new tokenizer gave wrong tokens for each input that contained
+`İ`.
 
-Fixes introduce bugs at a measurable rate here, and a rewrite is riskier than
-the defect it removes. A review of new work starts with the last change — its
-differential tests as evidence — before it looks for anything else.
+A differential case is valid only when two conditions are true:
+
+- One side or both sides call production code. Two copies in the test that agree with
+  each other show nothing about `src/`.
+- The case fails when a person changes the function that it protects. Make that change
+  and look at the result. `assertSameBehaviour` refuses a pair in which the two sides are
+  the same function, but it cannot find other forms of this fault.
+
+### Examine the previous change first
+
+A correction can add a defect, and a rewrite has more risk than the defect that it
+removes. Before a reader examines new work for other faults, the reader examines the last
+change and its differential tests.

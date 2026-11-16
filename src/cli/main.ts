@@ -206,7 +206,7 @@ function banner(args: ParsedArgs): string {
   const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
   const sheets = args.styleSheets ? ` and at most ${MAX_STYLE_SHEETS} style sheets` : '';
   const dom = args.dom ? `, plus the home page${sheets} for --dom` : '';
-  return `  scanning ${printable(args.target)}: about ${ESTIMATED_REQUESTS} polite requests plus redirect hops${dom}, at most ${seconds}s`;
+  return `  scanning ${printable(args.target)}: about ${ESTIMATED_REQUESTS} requests plus redirect hops${dom}, at most ${seconds}s`;
 }
 
 async function runScan(

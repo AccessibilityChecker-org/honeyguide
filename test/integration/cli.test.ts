@@ -663,10 +663,10 @@ describe('CLI: end to end', () => {
     assert.match(report, /Start with these/);
   });
 
-  it('states the same request estimate in the banner, README.md and docs/readiness.md', async () => {
+  it('states the same request estimate in the banner, README.md and the docs', async () => {
     const sink = collector();
     await main([TARGET, '--allow-private-addresses', '--no-ua-probes'], dependenciesFor(sink));
-    const estimate = `about ${ESTIMATED_REQUESTS} polite requests`;
+    const estimate = `about ${ESTIMATED_REQUESTS} requests`;
     assert.ok(
       sink.err.some((line) => line.includes(estimate)),
       sink.err.join('\n'),
@@ -674,8 +674,10 @@ describe('CLI: end to end', () => {
     const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
     const docs = await readFile(new URL('../../docs/readiness.md', import.meta.url), 'utf8');
     assert.match(readme, new RegExp(`about ${ESTIMATED_REQUESTS} GET requests`));
-    assert.match(readme, new RegExp(`the ~${ESTIMATED_REQUESTS} requests`));
-    assert.match(docs, new RegExp(`about ${ESTIMATED_REQUESTS} polite GETs`));
+    const requests = await readFile(new URL('../../docs/requests.md', import.meta.url), 'utf8');
+    assert.match(requests, new RegExp(`about ${ESTIMATED_REQUESTS} GET requests`));
+    assert.match(requests, new RegExp(`the ~${ESTIMATED_REQUESTS} requests`));
+    assert.match(docs, new RegExp(`about ${ESTIMATED_REQUESTS} GET requests`));
   });
 
   it('emits parseable JSON under --json and nothing else on stdout', async () => {
