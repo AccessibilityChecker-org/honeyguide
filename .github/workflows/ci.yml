@@ -76,6 +76,32 @@ jobs:
       # right, run `npm run replay:sites -- --update` and commit the result.
       - run: npm run replay:sites
 
+  test-strength:
+    name: Tests detect changes to the changed code
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The comparison with the base branch needs its history.
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # `fallow mutation` makes one small change at a time to the code that the
+      # pull request changed, and runs the tests against each change. The score
+      # is the share of the changes that a test detects. The job fails below
+      # the minimum. `fallow-mutation-verdicts.json` lists the changes that
+      # cannot change the behaviour, and the score does not count them. The
+      # run summary lists each change that no test detected.
+      - name: Tests detect small changes to the changed code
+        run: |
+          npx fallow mutation --base "origin/${{ github.base_ref }}" \
+            --verdicts fallow-mutation-verdicts.json --typecheck \
+            --min-score 60 --format github-summary >> "$GITHUB_STEP_SUMMARY"
+
   package:
     name: Package contents and generated docs
     runs-on: ubuntu-latest
