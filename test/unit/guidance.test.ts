@@ -31,7 +31,7 @@ import { scanRoutes } from '../support/readiness.js';
 const GUIDANCE_DIGESTS: Readonly<Record<CheckId, string>> = {
   'a2a-agent-card': 'e99f61fd5e1c13f5',
   'agent-friendly-404': 'da59b230497d529d',
-  'agent-ua-reachability': 'c7522afdd32220a1',
+  'agent-ua-reachability': 'baf50e367a149557',
   'agents-json': '1b7a82b7041eac1e',
   'agents-md': '6ef6a49c66c7417a',
   'ai-crawler-access': '659f0d41956c0ecb',
