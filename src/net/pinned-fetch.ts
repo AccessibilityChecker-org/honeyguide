@@ -129,8 +129,8 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
       // The `RequestInit` of undici and that of the DOM differ only in optional properties.
       const request = { ...init, dispatcher: agent } as unknown as UndiciInit;
       const response = await undiciFetch(input, request);
-      // The pin is released now: a later request to the hostname gets a new approval before it
-      // connects.
+      // The pin is released now: the pool holds the socket to the approved address, and a later
+      // request to the hostname gets a new approval before it connects.
       return response as unknown as Response;
     } finally {
       release();
@@ -156,9 +156,10 @@ interface Attempt {
 }
 
 /**
- * Open a socket to the first approved address that accepts a connection. The addresses share one
- * deadline. The connect timer of undici can fire about one second late, so no address starts after
- * the deadline.
+ * Open a socket to the first approved address that accepts a connection. Only a connect failure
+ * moves to the next address, and each address comes from the same policy decision. The addresses
+ * share one deadline, because an aborted request does not stop a connection attempt. The connect
+ * timer of undici can fire about one second late, so no address starts after the deadline.
  */
 function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): void {
   const [address, ...remaining] = attempt.addresses;
@@ -178,7 +179,8 @@ function connectToFirstReachable(attempt: Attempt, callback: ConnectCallback): v
     {
       ...attempt.options,
       hostname: address,
-      // The certificate must match the name. An IP literal gets no server name (RFC 6066).
+      // The certificate must match the name. An IP literal gets no server name (RFC 6066), and
+      // Node 26 refuses one.
       servername:
         attempt.options.servername ?? (isIpLiteral(attempt.servername) ? '' : attempt.servername),
     },

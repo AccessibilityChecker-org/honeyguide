@@ -247,7 +247,10 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   return { status: 'fail', evidence: 'no MCP discovery document' };
 }
 
-/** The active probe, with `--probe` only. The endpoint comes from the probe origin. */
+/**
+ * The active probe, with `--probe` only. The endpoint comes from the probe origin, not from a
+ * document that the target controls.
+ */
 async function answersJsonRpc(context: ScanContext): Promise<boolean> {
   const probes = context.originProbes;
   probes.jsonRpc ??= context.http.postJson(

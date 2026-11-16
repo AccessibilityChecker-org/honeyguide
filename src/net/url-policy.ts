@@ -1,6 +1,7 @@
 /**
  * The outbound URL policy decides whether Honeyguide can connect to a destination. Each request and
- * each redirect hop goes through `assertAllowed`.
+ * each redirect hop goes through `assertAllowed`. One disallowed address in the DNS answer of a
+ * hostname refuses the hostname.
  *
  * The policy alone does not close DNS rebinding: the DNS answer can change before the connection.
  * The pinned fetch closes that gap on Node. See SECURITY.md.
@@ -18,7 +19,7 @@ export interface UrlPolicyOptions {
   /** When set, the scanner can contact only these hosts. `.example.com` also matches subdomains. */
   readonly allowedHosts?: readonly string[];
   readonly resolve?: DnsResolver;
-  /** Refuse to run when DNS resolution is not available. Default true. */
+  /** Refuse to run without DNS resolution, when no address check is possible. Default true. */
   readonly requireDns?: boolean;
 }
 
@@ -60,7 +61,7 @@ function article(word: string): string {
   return /^[aeiou]/i.test(word) ? 'an' : 'a';
 }
 
-/** The refusal reasons that mean "the name gave no address". */
+/** The refusal reasons that mean "the name gave no address". The policy still refuses. */
 export const NO_ADDRESS_REASONS: ReadonlySet<string> = new Set(['dns-failure', 'dns-empty']);
 
 export class UrlPolicy {

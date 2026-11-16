@@ -163,7 +163,10 @@ export interface ResourceAccess {
   reason(): string | null;
 }
 
-/** Could the scanner read the page? A report has `ok`, and an error carries the other values. */
+/**
+ * Could the scanner read the page? `challenged`: a bot challenge. `forbidden`: HTTP 401 or 403.
+ * `unreachable`: no response. A report has `ok`, and an error carries the other values.
+ */
 export type SiteAccess = 'ok' | 'challenged' | 'forbidden' | 'unreachable';
 
 export interface PageAccess {

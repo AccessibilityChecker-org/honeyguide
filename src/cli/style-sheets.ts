@@ -20,7 +20,10 @@ export const MAX_STYLE_SHEET_BYTES = 4 * MEBIBYTE;
 /** The sheet bytes that jsdom gets for one page. The sheets of the largest page are 3.8 MB. */
 export const MAX_STYLE_SHEET_TOTAL_BYTES = 8 * MEBIBYTE;
 
-/** No measured page names sheets on more than 3 other origins. A hostile page can name 100. */
+/**
+ * 188 of the 465 measured sheets are on another site, so "same site only" loses 4 of 10 sheets. No
+ * page names sheets on more than 3 other origins. A hostile page can name 100.
+ */
 export const MAX_OTHER_ORIGINS = 4;
 
 /** jsdom 31 parses `@import` rules in quadratic time. No measured sheet has more than 3. */
@@ -108,7 +111,10 @@ export async function loadStyleSheets(doc: Document, source: SheetSource): Promi
   return { read, unread };
 }
 
-/** The `<link>` elements whose sheet a browser applies, also in `<noscript>` (no scripts run). */
+/**
+ * The `<link>` elements whose sheet a browser applies. A link in `<noscript>` counts: jsdom runs no
+ * scripts, and such a link is often the fallback of a sheet that a script loads.
+ */
 function linksOf(doc: Document): HTMLLinkElement[] {
   return [
     ...doc.querySelectorAll<HTMLLinkElement>(
@@ -199,7 +205,7 @@ class SheetFetcher {
   /** One result for each URL, in the same order. `null` is a sheet that the scan did not read. */
   async fetchAll(urls: readonly (URL | null)[]): Promise<(Sheet | null)[]> {
     // Each URL passes the limits before the first request starts, so the response order has no
-    // effect.
+    // effect, and a request can follow a redirect to an origin that a later URL names.
     const admitted = urls.map((url) => (url !== null && this.admit(url) ? url.href : null));
     const pending = admitted.map(async (href) => (href === null ? null : this.sheetFor(href)));
     return (await Promise.all(pending)).map((sheet) => {
