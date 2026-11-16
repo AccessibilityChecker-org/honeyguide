@@ -678,7 +678,9 @@ async function readBodyCapped(
       // A body can stall after its headers arrive, and not every fetch passes the signal to the
       // stream.
       const { done, value } = await readChunk(reader, signal);
-      if (done || value === undefined) break;
+      if (done) break;
+      // A read that is not done and has no chunk is a broken stream, not the end of the body.
+      if (value === undefined) throw new TypeError('the response body gave a read with no chunk');
       bytes += value.byteLength;
       maxBytes = growAllowance(allowance, bytes, maxBytes);
       // Never more than the grant: the code below discards the bytes past the cap.
