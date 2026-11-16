@@ -368,11 +368,23 @@ foundational: they count in the full score, and they apply to each audience. Sho
 ## Emerging signals (+1 each, +5 maximum)
 
 `llms-full-txt` · `web-bot-auth` (RFC 9421) · `oauth-protected-resource` (RFC 9728) ·
-`content-signals` · `api-catalog` (RFC 9727) · `agent-skills` · `webmcp` · `ucp` beyond detected surfaces · `explicit-ai-policy` ·
+`content-signals` · `ai-preferences` · `api-catalog` (RFC 9727) · `agent-skills` · `webmcp` · `ucp` beyond detected surfaces · `explicit-ai-policy` ·
 `x402-payments` or MPP · `ap2-payments` · `mcp-quality` (probe mode only).
 
 The registry is in [src/readiness/emerging.ts](../src/readiness/emerging.ts). A new
 signal is one entry.
+
+### AI usage preferences
+
+`ai-preferences` reports a site that states AI usage preferences in the form of the IETF
+AIPREF drafts: a `Content-Usage` response header on the homepage, or a `Content-Usage` rule
+in robots.txt
+([draft-ietf-aipref-attach-05](https://datatracker.ietf.org/doc/html/draft-ietf-aipref-attach-05)).
+The signal needs one preference or more for a category of
+[draft-ietf-aipref-vocab-08](https://datatracker.ietf.org/doc/html/draft-ietf-aipref-vocab-08):
+`train-ai`, `ai-use` or `search`, with the value `y` or `n`. The evidence lists each
+preference. The signal does not grade the preference: `train-ai=n` counts as `train-ai=y`
+does. The drafts are not final, so the header, the rule and the categories can change.
 
 ### WebMCP
 

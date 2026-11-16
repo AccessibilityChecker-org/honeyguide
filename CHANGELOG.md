@@ -26,6 +26,11 @@ change increases the `scoringVersion` of the report.
   of the site.
 - With `--dom`, each entry of `dom.violations` in the `--json` report has `targets`: the
   CSS paths of the elements, 100 paths and 16,384 characters at most.
+- The emerging signal `ai-preferences`: the homepage sends a `Content-Usage` header, or
+  robots.txt has a `Content-Usage` rule, with a preference for `train-ai`, `ai-use` or
+  `search` (draft-ietf-aipref-attach-05 and draft-ietf-aipref-vocab-08 of the IETF). A
+  site that states a preference gets one emerging point, as for each other signal. The
+  scan sends no new request.
 - `honeyguide explain <check-id>` prints the guidance of one check and sends no request.
 - `honeyguide verify <domain-or-url> <check-id>` runs one check on the homepage. It exits
   with code 0 when the check passes or does not apply, with code 1 when the check fails

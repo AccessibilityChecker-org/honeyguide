@@ -7,6 +7,7 @@ import { CODE_CONTAINERS } from '../html/document.js';
 import type { ScanContext, EmergingSignal } from './types.js';
 import { REQUIRED_FIELDS } from './required-fields.js';
 import { AI_BOTS } from './bots.js';
+import { detectAiPreferences } from './analysis/ai-preferences.js';
 import { looksLikeCommerce } from './analysis/commerce.js';
 import { isUsefulJsonDocument } from './analysis/json.js';
 import { elementsWithAttribute } from './analysis/pages.js';
@@ -55,6 +56,7 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
       return `${context.robots.requestedUrl} has Content-Signal lines`;
     },
   },
+  { id: 'ai-preferences', detect: detectAiPreferences },
   {
     id: 'api-catalog',
     detect: (context: ScanContext): string | null =>
