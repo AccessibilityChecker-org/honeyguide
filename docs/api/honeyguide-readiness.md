@@ -269,7 +269,7 @@ threshold or the pass condition of a check changes, because one site can then
 get another score with no change on the site.
 
 ```ts
-const SCORING_VERSION = 1;
+const SCORING_VERSION = 2;
 ```
 
 ### `TIER_ORDER`
@@ -465,6 +465,8 @@ interface McpReport {
 
 ```ts
 interface OpenApiSummary {
+  /** The URL that answered with the document. */
+  readonly url: string;
   readonly operationCount: number;
   readonly operationIdPercent: number;
   /** The operation ids that occur more than once. OpenAPI requires each id to be unique. */
@@ -882,10 +884,12 @@ type AudienceKey =
 
 ### `CheckBucket`
 
-`core` checks test what every site needs. `extended` checks test surfaces for agents.
+`core` checks test what every site needs. `extended` checks test surfaces for
+agents. `emerging` checks test a standard that almost no site has: the report
+has their result, and the score does not count it.
 
 ```ts
-type CheckBucket = 'core' | 'extended';
+type CheckBucket = 'core' | 'extended' | 'emerging';
 ```
 
 ### `CheckCategory`
