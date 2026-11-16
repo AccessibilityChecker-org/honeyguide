@@ -45,7 +45,7 @@ describe('CLI: explain', () => {
   it('names the fix, each example and the standards', async () => {
     const withGood = (await runCli(['explain', 'sitemap'])).out;
     assert.ok(withGood.includes('  Fix'));
-    assert.ok(withGood.includes('  Good: A sitemap entry with a freshness signal'));
+    assert.ok(withGood.includes('  Good: A sitemap entry with the date of the last change'));
     assert.ok(withGood.includes('  Standards: sitemaps.org, robots.txt'));
     assert.equal(
       withGood.some((line) => line.startsWith('  Bad: ')),

@@ -9,7 +9,7 @@ import { main } from '../../src/cli/main.js';
 import { CHECKS } from '../../src/readiness/index.js';
 import { CLI_ROUTES, CLI_SCAN_ARGS, runCli } from '../support/cli.js';
 import { BUILT_DOM_CHILD } from '../support/dom-child.js';
-import { routedFetch } from '../support/readiness.js';
+import { fixedProbePaths, routedFetch } from '../support/readiness.js';
 
 /** Runs the command with a terminal for the progress line, and returns what the line showed. */
 async function progressOf(
@@ -47,7 +47,7 @@ describe('CLI: the progress line', () => {
     const plain = await runCli(CLI_SCAN_ARGS);
     const { run } = await progressOf(CLI_SCAN_ARGS);
     const stable = (lines: readonly string[]): string[] =>
-      lines.map((line) => line.replace(/requests in [\d.]+s/, 'requests'));
+      lines.map((line) => fixedProbePaths(line).replace(/requests in [\d.]+s/, 'requests'));
     assert.deepEqual(stable(run.out), stable(plain.out));
     assert.deepEqual(run.err, plain.err);
   });

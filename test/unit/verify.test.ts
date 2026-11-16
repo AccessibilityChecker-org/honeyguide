@@ -11,7 +11,7 @@ import type { ReadinessOptions, ScanProgress } from '../../src/readiness/index.j
 import { honeyguideError } from '../support/errors.js';
 import { APP_SHELL, GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
-import { routedFetch } from '../support/readiness.js';
+import { routedFetch, withFixedProbePaths } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
 
 const SITE = 'https://store.example';
@@ -41,7 +41,11 @@ describe('readiness: verifyCheck', () => {
       const report = await checkReadiness(SITE, scan(routes).options);
       for (const expected of report.checks) {
         const verified = await verifyCheck(SITE, expected.id, scan(routes).options);
-        assert.deepEqual(verified.check, expected, expected.id);
+        assert.deepEqual(
+          withFixedProbePaths(verified.check),
+          withFixedProbePaths(expected),
+          expected.id,
+        );
         assert.equal(verified.site, report.site);
         assert.equal(verified.finalUrl, report.finalUrl);
       }

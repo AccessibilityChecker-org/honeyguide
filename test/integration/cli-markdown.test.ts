@@ -10,7 +10,7 @@ import { describe, it } from 'vitest';
 import { DATA_NOTE, renderMarkdown } from '../../src/cli/markdown.js';
 import { CLI_ROUTES, CLI_SCAN_ARGS, CLI_TARGET, runCli } from '../support/cli.js';
 import { GOOD_ROUTES } from '../support/fixtures.js';
-import { routedFetch, scanRoutes } from '../support/readiness.js';
+import { fixedProbePaths, routedFetch, scanRoutes } from '../support/readiness.js';
 
 const MARKDOWN = [...CLI_SCAN_ARGS, '--format=markdown'];
 
@@ -42,16 +42,19 @@ describe('CLI: --format=markdown', () => {
     const markdown = (await runCli(MARKDOWN)).out[0] ?? '';
     assert.ok(markdown.includes(`**Score: ${report.score} / 100.** Tier: Operable with friction.`));
     const words: Record<string, string> = { na: 'does not apply' };
+    // The Markdown output cuts a quote at 200 characters, and the evidence of `trust-pages` is longer.
+    const quoted = (text: string): string => (text.length > 200 ? `${text.slice(0, 199)}…` : text);
+    assert.ok(report.checks.some((check) => check.evidence.length > 200));
     for (const check of report.checks) {
       const status = words[check.status] ?? check.status;
       const entry = [
         `**${status}**: ${check.name} (\`${check.id}\`)`,
         '',
         '```text',
-        check.evidence,
+        quoted(check.evidence),
         '```',
       ];
-      assert.ok(markdown.includes(entry.join('\n')), check.id);
+      assert.ok(fixedProbePaths(markdown).includes(fixedProbePaths(entry.join('\n'))), check.id);
       assert.ok(markdown.includes(check.remediation ?? ''), check.id);
     }
     assert.ok(markdown.includes('## What to fix\n\n### '), markdown);
@@ -153,7 +156,7 @@ describe('CLI: --format=markdown', () => {
 describe('CLI: --format=json and --format=text', () => {
   const stable = (lines: readonly string[]): string[] =>
     lines.map((line) =>
-      line
+      fixedProbePaths(line)
         .replace(/"(checkedAt|elapsedMs)": [^,]+/g, '"$1": 0')
         .replace(/requests in [\d.]+s/, 'requests'),
     );

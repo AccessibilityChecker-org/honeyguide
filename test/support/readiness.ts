@@ -113,6 +113,22 @@ export async function scanWithFetch(
   });
 }
 
+const PROBE_PATH = /honeyguide-(probe|missing)-[0-9a-z]+/g;
+
+/**
+ * `text` with one fixed token in the two paths that the scanner makes from the time. The evidence
+ * names those paths, so two scans of one site are equal only after this step.
+ */
+export function fixedProbePaths(text: string): string {
+  return text.replace(PROBE_PATH, 'honeyguide-$1-token');
+}
+
+/** A report, or a part of one, as plain data with `fixedProbePaths`. */
+export function withFixedProbePaths(value: unknown): unknown {
+  const data: unknown = JSON.parse(fixedProbePaths(JSON.stringify(value)));
+  return data;
+}
+
 /** Index a report's checks by id, for readable assertions. */
 export function checksById(report: ReadinessReport): Record<string, ReadinessCheck> {
   return Object.fromEntries(report.checks.map((check) => [check.id, check]));

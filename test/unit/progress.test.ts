@@ -11,7 +11,7 @@ import type { ReadinessOptions, ScanProgress } from '../../src/readiness/index.j
 import { honeyguideError } from '../support/errors.js';
 import { GOOD_ROUTES } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
-import { routedFetch } from '../support/readiness.js';
+import { routedFetch, withFixedProbePaths } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
 
 const SITE = 'https://store.example';
@@ -99,7 +99,11 @@ describe('readiness: onProgress', () => {
         ...options,
         ...(onProgress === undefined ? {} : { onProgress }),
       });
-      return { ...report, checkedAt: '', coverage: { ...report.coverage, elapsedMs: 0 } };
+      return withFixedProbePaths({
+        ...report,
+        checkedAt: '',
+        coverage: { ...report.coverage, elapsedMs: 0 },
+      });
     };
     const plain = await scan(undefined);
     const throwing = await scan(() => {

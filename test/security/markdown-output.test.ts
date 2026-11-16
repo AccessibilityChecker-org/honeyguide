@@ -265,7 +265,9 @@ describe('Markdown output: the parts that a scan of a fixture does not reach', (
     const markdown = renderMarkdown(await report(), { dom: null, change: null });
     const { outside } = parse(markdown);
     assert.ok(
-      outside.includes('No llms.txt, so nothing tells a model what you offer or where to look'),
+      outside.includes(
+        'The site has no llms.txt, so no file tells a model what you offer and where',
+      ),
     );
   });
 
