@@ -80,6 +80,10 @@ jobs:
     name: Tests detect changes to the changed code
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # The run starts no new change after 15 minutes. The other time is for the
+    # install, the first test run (5 minutes at most) and the changes that are
+    # in progress.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -97,10 +101,17 @@ jobs:
       # cannot change the behaviour, and the score does not count them. The
       # run summary lists each change that no test detected.
       - name: Tests detect small changes to the changed code
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          npx fallow mutation --base "origin/${{ github.base_ref }}" \
+          status=0
+          npx fallow mutation --base "origin/${BASE_REF}" \
             --verdicts fallow-mutation-verdicts.json --typecheck \
-            --min-score 60 --format github-summary >> "$GITHUB_STEP_SUMMARY"
+            --time-budget 15m --setup-timeout 5m --min-score 60 \
+            > "${RUNNER_TEMP}/test-strength.txt" 2>&1 || status=$?
+          cat "${RUNNER_TEMP}/test-strength.txt"
+          { echo '```text'; cat "${RUNNER_TEMP}/test-strength.txt"; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
+          exit "${status}"
 
   package:
     name: Package contents and generated docs
