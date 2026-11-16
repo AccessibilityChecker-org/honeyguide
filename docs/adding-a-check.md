@@ -166,6 +166,13 @@ Run `npm test`. A new check makes these tests fail, and each one needs a change:
 - A check that sends a new request changes the scores in the tests with a small request
   budget, in `test/unit/options.test.ts`. Look at each new score before you change an
   expected value.
+- `test/unit/readiness.test.ts` also has a digest of the scoring. A new check changes the
+  scoring, so increase `SCORING_VERSION` in `src/readiness/index.ts`, add the new digest
+  to the test, and name the new version in the CHANGELOG line.
+- `test/integration/site-list-replay.test.ts` compares a scan of the recorded sites with
+  `test/fixtures/site-list/expected.json`. Run `npm run replay:sites` and look at each
+  difference. When each difference is right, save the results with
+  `npm run replay:sites -- --update`.
 
 ### 7. Update the docs
 
