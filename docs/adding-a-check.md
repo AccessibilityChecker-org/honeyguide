@@ -26,7 +26,7 @@ A standard that is too new to require is not a check. It is one entry in
 | ----------------------- | ------------------------------------------------------------------------------------------------ |
 | The definition          | `src/readiness/checks/<category>.ts`                                                             |
 | The guidance            | `src/readiness/guidance.ts`                                                                      |
-| The audience            | `PROFILES` in `src/readiness/index.ts`                                                           |
+| The audience            | `audiences` in the definition                                                                    |
 | A document to fetch     | `RESOURCE_PATHS` in `src/readiness/types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts` |
 | The tests               | `test/unit/readiness.test.ts`, or a new file in `test/unit/`                                     |
 | The fixtures            | `test/support/fixtures.ts`                                                                       |
@@ -117,6 +117,7 @@ Add the definition to the exported list at the end of the file:
   category: 'machine-content',
   bucket: 'extended',
   weight: 1,
+  audiences: ['api_tool_readiness'],
   remediation: 'Publish /.well-known/my-document.json with ...',
   run: myCheck,
 },
@@ -146,8 +147,9 @@ test fails without it. The entry has:
 
 ### 5. Assign an audience
 
-Add the id to one or more lists of `PROFILES` in `src/readiness/index.ts`. A check in
-no list is foundational: it counts in the score and applies to each audience.
+Give one or more audience keys in `audiences` of the definition. `AUDIENCES` in
+`src/readiness/index.ts` has the keys. A check with an empty list is foundational: it
+counts in the score and applies to each audience.
 
 ### 6. Update the tests that list each check
 
