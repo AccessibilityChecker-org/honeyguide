@@ -37,7 +37,7 @@ export function explainDocument(checkId: string): Readonly<Record<string, unknow
     impact: checkImpact(weight, bucket),
     audiences: audiencesFor(id),
     remediation,
-    guidance: GUIDANCE[id] ?? null,
+    guidance: GUIDANCE[id],
   };
 }
 
@@ -53,7 +53,6 @@ export function explainLines(checkId: string, paint: Paint): string[] {
   const guidance = GUIDANCE[id];
   const facts = `${category} · ${bucket} · weight ${weight} · ${checkImpact(weight, bucket)} impact`;
   const lines = ['', `  ${paint(BOLD, name)}  ${paint(DIM, id)}`, `  ${paint(DIM, facts)}`];
-  if (guidance === undefined) return [...lines, '', `  ${remediation}`, ''];
 
   const steps = guidance.steps.map((step, index) => `    ${index + 1}. ${step}`);
   lines.push('', `  ${guidance.problem}`, `  ${guidance.meaning}`);

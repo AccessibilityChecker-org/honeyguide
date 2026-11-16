@@ -152,7 +152,7 @@ function problemLines(check: ReadinessCheck): string[] {
   const guidance = GUIDANCE[check.id];
   const { problem } = check;
   if (problem === undefined) return [];
-  if (problem === guidance?.problem || problem === guidance?.partialProblem) return [problem, ''];
+  if (problem === guidance.problem || problem === guidance.partialProblem) return [problem, ''];
   return [...quoteBlock(problem)];
 }
 
