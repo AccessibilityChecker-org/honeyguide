@@ -126,7 +126,6 @@ export async function createPinnedFetch(options: PinnedFetchOptions): Promise<Pi
     }
     const release = pins.claim(hostname, addresses);
     try {
-      // The `RequestInit` of undici and that of the DOM differ only in optional properties.
       const response = await undiciFetch(input, { ...init, dispatcher: agent });
       // The pin is released now: the pool holds the socket to the approved address, and a later
       // request to the hostname gets a new approval before it connects.

@@ -291,7 +291,7 @@ const OFFLINE_PARSE = {
 const LATER_MINOR_VERSION = /^3\.(?:[2-9]|\d{2,})\.\d+$/;
 const RESOLVABLE_VERSION = '3.1.2';
 
-/** Selects the YAML parser of the library by its extension. No code reads the URL. */
+/** The extension of each URL selects a parser of the library. No code reads the URLs. */
 const YAML_DOCUMENT_URL = 'https://document.invalid/openapi.yaml';
 const JSON_DOCUMENT_URL = 'https://document.invalid/openapi.json';
 
