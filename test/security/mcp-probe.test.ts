@@ -421,7 +421,7 @@ const DEFAULT_ANSWERS: Readonly<Record<string, Answer>> = {
 };
 
 /** An MCP server that gives one fixed answer for each method. */
-function scriptedServer(script: Script = {}): Route {
+function scriptedServer(script: Script = {}): (request: RequestFacts) => StubResponseSpec {
   return (request: RequestFacts) => {
     if (request.method !== 'POST') return { status: 405, chunks: ['method not allowed'] };
     const message = JSON.parse(request.body ?? '{}') as { id?: number; method?: string };
@@ -680,7 +680,7 @@ describe('MCP probe: the answer to a call of an unknown tool', () => {
     const server = scriptedServer();
     const recorded: Route = (request) => {
       calls.push(request.body ?? '');
-      return typeof server === 'function' ? server(request) : server;
+      return server(request);
     };
     assert.deepEqual(checkOf(await probe(recorded), 'mcp-error-handling'), {
       id: 'mcp-error-handling',

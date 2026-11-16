@@ -93,13 +93,10 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      # `fallow mutation` makes one small change at a time to the code that the
-      # pull request changed, and runs the tests against each change. The score
-      # is the share of the changes that a test detects. The job fails below
-      # the minimum. `fallow-mutation-verdicts.json` lists the changes that
-      # cannot change the behaviour, and the score does not count them. The
-      # run summary lists each change that no test detected.
-      - name: Tests detect small changes to the changed code
+      # The score is the share of the small code changes that a test detects.
+      # It does not count the changes of `fallow-mutation-verdicts.json`,
+      # which cannot change the behaviour.
+      - name: Run fallow mutation on the changed code
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
