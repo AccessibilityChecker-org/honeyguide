@@ -154,6 +154,24 @@ describe('security headers with present but meaningless values', () => {
     );
   });
 
+  it('fails a site that does not use HTTPS, also when it sends an HSTS header', async () => {
+    const report = await scanRoutes(
+      'http://h.example',
+      {
+        '/': {
+          headers: { 'content-type': 'text/html', 'strict-transport-security': 'max-age=600' },
+          chunks: [RICH_HOME],
+        },
+      },
+      { uaProbes: false },
+    );
+    const check = report.checks.find((entry) => entry.id === 'https-transport');
+    assert.deepEqual(
+      [check?.status, check?.evidence],
+      ['fail', 'http://h.example does not use HTTPS'],
+    );
+  });
+
   it('gives partial for HTTPS without an HSTS header', async () => {
     const report = await scanRoutes(
       'https://h.example',
@@ -196,6 +214,25 @@ describe('JSON documents are typed, not merely present', () => {
     for (const bad of ['', 'TBD', '0000', '1970-01-01', '9999-01-01', 42, null]) {
       assert.equal(hasPlausibleDateDeep({ dateModified: bad }, 'dateModified'), false, String(bad));
     }
+  });
+
+  it('reads structured data to a depth of 64 levels and to 20 000 nodes', () => {
+    const dated = { dateModified: '2024-03-01' };
+    const atDepth = (depth: number): unknown => {
+      let node: unknown = dated;
+      for (let level = 0; level < depth; level += 1) node = { child: node };
+      return node;
+    };
+    assert.equal(hasPlausibleDateDeep(atDepth(64), 'dateModified'), true);
+    assert.equal(hasPlausibleDateDeep(atDepth(65), 'dateModified'), false);
+
+    // The list is node 1, and its entry with index 0 is node 2.
+    const atNode = (count: number): unknown => [
+      ...Array.from({ length: count - 2 }, () => ({ name: 'x' })),
+      dated,
+    ];
+    assert.equal(hasPlausibleDateDeep(atNode(20_000), 'dateModified'), true);
+    assert.equal(hasPlausibleDateDeep(atNode(20_001), 'dateModified'), false);
   });
 
   it('does not count a $ref to a response without a schema as a typed error', async () => {

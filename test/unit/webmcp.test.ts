@@ -98,6 +98,59 @@ describe('WebMCP: the routes a fetch-based scan can see', () => {
   });
 });
 
+describe('WebMCP: the text of each route', () => {
+  const page = (body: string): string => `<html lang="en"><body>${body}</body></html>`;
+  const BLIND_SPOT =
+    '; tools registered by JavaScript at runtime are not visible to a fetch-based scan';
+
+  it('counts only the forms with a tool name that is not empty', async () => {
+    const forms =
+      '<form toolname="search"></form><form toolname="  "></form><form toolname></form>';
+    assert.equal(
+      webmcpSignal(await scanPage(page(forms)))?.evidence,
+      `WebMCP: 1 declarative form tool(s)${BLIND_SPOT}`,
+    );
+    assert.equal(webmcpSignal(await scanPage(page('<form toolname=""></form>'))), undefined);
+  });
+
+  it.each([
+    ['application/mcp', true],
+    ['application/mcp+json', true],
+    [' Application/MCP ', true],
+    ['application/mcpx', false],
+    ['text/application/mcp', false],
+  ])('reads a script of type "%s" with contents as a registration: %s', async (type, found) => {
+    const report = await scanPage(page(`<script type="${type}">{"tools":[]}</script>`));
+    assert.equal(
+      webmcpSignal(report)?.evidence,
+      found ? `WebMCP: in-page script registration${BLIND_SPOT}` : undefined,
+    );
+  });
+
+  it('reads an empty script of the MCP type as no registration', async () => {
+    const report = await scanPage(page('<script type="application/mcp+json">  </script>'));
+    assert.equal(webmcpSignal(report), undefined);
+  });
+
+  it('gives the first four names of the tools that a browser saw', async () => {
+    const withTools = async (tools: unknown[]): Promise<string | undefined> =>
+      webmcpSignal(await scanPage(MINIMAL_HOME, { probePage: async () => ({ tools }) }))?.evidence;
+    const named = (count: number): { name: string }[] =>
+      ['a', 'b', 'c', 'd', 'e'].slice(0, count).map((name) => ({ name }));
+
+    assert.equal(await withTools(named(4)), 'WebMCP: 4 tool(s) registered at runtime (a, b, c, d)');
+    assert.equal(
+      await withTools(named(5)),
+      'WebMCP: 5 tool(s) registered at runtime (a, b, c, d, …)',
+    );
+    assert.equal(
+      await withTools([{ name: '' }, { description: 'no name' }]),
+      'WebMCP: 2 tool(s) registered at runtime',
+    );
+    assert.equal(await withTools([]), undefined);
+  });
+});
+
 describe('WebMCP: writing about it is not implementing it', () => {
   it('ignores code samples in a tutorial page', async () => {
     const report = await scanPage(fixture('webmcp-tutorial.html'));

@@ -12,8 +12,8 @@ import { describe, it } from 'vitest';
 import { allowedEndpoints } from '../../src/readiness/mcp-probe.js';
 import type { EndpointCandidate } from '../../src/readiness/mcp-probe.js';
 import type { McpQualityCheck, ReadinessReport } from '../../src/readiness/types.js';
-import { GOOD_ROUTES } from '../support/fixtures.js';
-import { scanRoutes } from '../support/readiness.js';
+import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
+import { routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
 import type { StubResponseSpec } from '../support/net.js';
 import type { RequestFacts, Route, Routes } from '../support/readiness.js';
 
@@ -675,6 +675,33 @@ describe('MCP probe: the answer to a call of an unknown tool', () => {
       'mcp-error-handling',
     );
 
+  it('does not make the call without the option, and says so', async () => {
+    const calls: string[] = [];
+    const server = scriptedServer();
+    const recorded: Route = (request) => {
+      calls.push(request.body ?? '');
+      return typeof server === 'function' ? server(request) : server;
+    };
+    assert.deepEqual(checkOf(await probe(recorded), 'mcp-error-handling'), {
+      id: 'mcp-error-handling',
+      name: 'Error handling',
+      status: 'na',
+      evidence:
+        'not measured: grading the error contract means calling a nonexistent tool, which is opt-in (--probe-error-contract)',
+    });
+    assert.equal(
+      calls.some((body) => body.includes('tools/call')),
+      false,
+    );
+
+    await probe(recorded, { probeCallUnknownTool: true });
+    const call = calls.map((body) => JSON.parse(body) as { method?: string; params?: unknown });
+    assert.deepEqual(call.find((message) => message.method === 'tools/call')?.params, {
+      name: 'honeyguide_nonexistent_tool',
+      arguments: {},
+    });
+  });
+
   it('passes a JSON-RPC error, and gives its code and the first 60 characters of its message', async () => {
     const check = await contract({ error: { code: -32602, message: 'm'.repeat(61) } });
     assert.deepEqual(
@@ -749,6 +776,96 @@ describe('MCP probe: the resources that the server promises', () => {
       remediation:
         'The handshake promises resources but resources/list comes back empty. Either ship a resource or stop advertising the capability; an empty promise fails clients that rely on it.',
     });
+  });
+});
+
+describe('MCP probe: the endpoints that it tries, in order', () => {
+  /** The URLs that got an `initialize` request, on a site where no endpoint answers. */
+  async function tried(
+    site: string,
+    routes: Routes,
+    options: { probeAllowCrossOrigin?: boolean } = {},
+  ): Promise<string[]> {
+    // A site with a homepage only: no document names an MCP endpoint.
+    const home = { headers: { 'content-type': 'text/html' }, chunks: [MINIMAL_HOME] };
+    const routed = routedFetch({ '/': home, ...routes });
+    const report = await scanWithFetch(site, routed.fetch, { probe: true, ...options });
+    const posted = routed.requests
+      .filter((request) => request.method === 'POST')
+      .map((request) => request.url);
+    assert.equal(
+      report.mcp?.evidence,
+      `no MCP endpoint answered initialize (tried ${new Set(posted).size})`,
+    );
+    return [...new Set(posted)];
+  }
+
+  it('tries the addresses of the origin when no document names an endpoint', async () => {
+    assert.deepEqual(await tried('https://store.example', {}), [
+      'https://store.example/api/mcp',
+      'https://store.example/mcp',
+      'https://mcp.store.example',
+    ]);
+  });
+
+  it('adds no second `mcp.` label, and drops a `www.` label', async () => {
+    assert.deepEqual(await tried('https://mcp.store.example', {}), [
+      'https://mcp.store.example/api/mcp',
+      'https://mcp.store.example/mcp',
+    ]);
+    assert.deepEqual(await tried('https://www.store.example', {}), [
+      'https://www.store.example/api/mcp',
+      'https://www.store.example/mcp',
+      'https://mcp.store.example',
+    ]);
+  });
+
+  it('tries each URL with `mcp` in llms.txt first, and five endpoints at most', async () => {
+    const llms =
+      '# Store\nThe httpd-mcp notes. Endpoint: https://store.example/llms-mcp ' +
+      '(HTTP://partner.test/MCP-two) https://store.example/no-match\n' +
+      'last: https://store.example/end-mcp';
+    assert.deepEqual(
+      await tried(
+        'https://store.example',
+        { '/llms.txt': { chunks: [llms] } },
+        { probeAllowCrossOrigin: true },
+      ),
+      [
+        'https://store.example/llms-mcp',
+        'http://partner.test/MCP-two',
+        'https://store.example/end-mcp',
+        'https://store.example/api/mcp',
+        'https://store.example/mcp',
+      ],
+    );
+  });
+
+  it('reads no endpoint from an llms.txt that the site does not have', async () => {
+    const missing = { status: 404, chunks: ['see https://store.example/ghost-mcp'] };
+    assert.deepEqual(await tried('https://store.example', { '/llms.txt': missing }), [
+      'https://store.example/api/mcp',
+      'https://store.example/mcp',
+      'https://mcp.store.example',
+    ]);
+  });
+
+  it('tries the endpoint that a storefront script names before the addresses of the origin', async () => {
+    const home = `<html lang="en"><head><title>Shop</title><script>
+      window.Shopify.MCP.enabled = true;
+      window.Shopify.MCP.mcpEndpoint = "https://store.example/shop-mcp";
+    </script></head><body><main><h1>Shop</h1><p>${'Real copy. '.repeat(60)}</p></main></body></html>`;
+    assert.deepEqual(
+      await tried('https://store.example', {
+        '/': { headers: { 'content-type': 'text/html' }, chunks: [home] },
+      }),
+      [
+        'https://store.example/shop-mcp',
+        'https://store.example/api/mcp',
+        'https://store.example/mcp',
+        'https://mcp.store.example',
+      ],
+    );
   });
 });
 
