@@ -92,6 +92,7 @@ function opensAsHtml(body: string): boolean {
     while (at < body.length && WHITESPACE_CHAR.test(body.charAt(at))) at += 1;
     if (!body.startsWith('<!--', at)) break;
     const close = body.indexOf('-->', at + 4);
+    // A comment without an end at the top of a document is not text.
     if (close === -1) return true;
     at = close + 3;
   }
@@ -275,7 +276,8 @@ const YAML_VERSION_KEY = /^["']?(?:openapi|swagger)["']?[ \t]*:/m;
 
 /**
  * True when a body looks like an OpenAPI or Swagger document. A document with sorted keys has
- * megabytes of `components` before the version key.
+ * megabytes of `components` before the version key. An HTML page that answers each path can name
+ * the key.
  */
 export function looksLikeOpenApi(response: HttpResponse): boolean {
   if (!response.ok) return false;
@@ -322,7 +324,7 @@ const TOO_MANY_VALUES = 'its references resolve to more values than the scanner 
 const LATER_MINOR_VERSION = /^3\.(?:[2-9]|\d{2,})\.\d+$/;
 const RESOLVABLE_VERSION = '3.1.2';
 
-/** Selects the YAML parser of the library by its extension. No code reads the URL. */
+/** The extension of each URL selects a parser of the library. No code reads the URLs. */
 const YAML_DOCUMENT_URL = 'https://document.invalid/openapi.yaml';
 const JSON_DOCUMENT_URL = 'https://document.invalid/openapi.json';
 
@@ -340,7 +342,8 @@ function offlineParseOf(document: Readonly<Record<string, unknown>>): SwaggerPar
 
 /**
  * Parse a YAML document with the parser of swagger-parser, which takes a URL. A document with more
- * values than characters is refused: a validator walks an aliased value for each alias.
+ * values than characters is refused: a validator walks an aliased value for each alias, and only
+ * aliases can make such a document.
  */
 async function parseYamlObject(body: string): Promise<Readonly<Record<string, unknown>> | null> {
   const parser = new SwaggerParser();
@@ -600,7 +603,10 @@ export function isCatchAllPage(context: ScanContext, response: HttpResponse): bo
   return body === normalisedText(context.originHome);
 }
 
-/** The least `mainText` that a trust page needs. A shared menu makes all pages look alike. */
+/**
+ * The least `mainText` that a trust page needs. A shared menu makes all pages look alike, and a
+ * real contact page has a few hundred characters of address, hours and email.
+ */
 export const TRUST_PAGE_MIN_CHARS = 200;
 
 /** What a storefront platform declares inline about its MCP and WebMCP support. */
@@ -795,7 +801,10 @@ const PURCHASE_PATHS: ReadonlySet<string> = new Set(['/cart', '/checkout']);
 const ADD_TO_CART = /add to (?:cart|bag)/i;
 const PURCHASE_INTENT = /\b(?:add to cart|buy now|shop now)\b/i;
 
-/** Does this site sell something? A purchase path must be at the root of the site. */
+/**
+ * Does this site sell something? A purchase path must be at the root of the site: a link to
+ * `/payments/checkout` is a marketing page.
+ */
 export function looksLikeCommerce(context: ScanContext): boolean {
   const { resources } = context;
   if (

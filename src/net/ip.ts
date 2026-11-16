@@ -1,7 +1,8 @@
 /**
- * IP address parsing and classification for the outbound URL policy. The WHATWG URL parser
- * normalises `http://0177.0.0.1/` and `http://2130706433/`, so this module reads canonical notation
- * only.
+ * IP address parsing and classification for the outbound URL policy. A scanner that fetches each
+ * URL that a target names is a tool for server-side request forgery: `169.254.169.254` gives cloud
+ * credentials. The WHATWG URL parser normalises `http://0177.0.0.1/` and `http://2130706433/`, so
+ * this module reads canonical notation only.
  */
 
 /** The reason that a scanner must not connect to an address. */

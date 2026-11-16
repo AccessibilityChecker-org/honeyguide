@@ -96,11 +96,12 @@ change increases the `scoringVersion` of the report.
 - `scanDom()` and `scanSerializable()` of `honeyguide/browser` throw `InvalidArgumentError`
   when no global `document` exists, as `scanDom()` of `honeyguide` does. Before, they threw
   `ReferenceError`.
-- The new type `CheckId` is the union of the check ids. `ReadinessCheck.id` and the keys of
-  `GUIDANCE` have this type, not `string`. A TypeScript caller that indexes `GUIDANCE` with a
-  plain `string` gets a type error: use the `id` of a check, or narrow the value to `CheckId`.
-  The order of the ids in each list of `PROFILES` is now the order of `CHECKS`. The members
-  of each list did not change.
+- Breaking for TypeScript callers: the new type `CheckId` is the union of the check ids.
+  `ReadinessCheck.id` and the keys of `GUIDANCE` have this type, not `string`. To index
+  `GUIDANCE`, use the `id` of a check, or narrow a `string` to `CheckId`. `audiencesFor`
+  returns a `readonly` array.
+- The ids in each list of `PROFILES` are in the order of `CHECKS`. The members of each list
+  did not change.
 - The evidence text of each check names the URL that the scanner requested and the
   response that it got, in plain words. For example, `llms-txt` said "no llms.txt (HTTP
   404)" and now says "https://example.com/llms.txt answered HTTP 404". The guidance texts
