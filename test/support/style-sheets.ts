@@ -78,7 +78,7 @@ export async function loadPage(
     `<!doctype html><html lang="en"><head><title>Shop</title>${head}</head><body>${BODY}${options.body ?? ''}</body></html>`,
     { url: PAGE_URL },
   );
-  const doc = dom.window.document as unknown as Document;
+  const doc = dom.window.document;
   const load = await loadStyleSheets(doc, async (url, origins) =>
     requestSheet(client, url, origins),
   );

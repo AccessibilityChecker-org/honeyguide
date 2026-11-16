@@ -1,15 +1,13 @@
 /**
- * How the cost of the DOM scan grows with the page, for the page shapes that
- * made it grow faster than the page.
+ * How the cost of the DOM scan grows with the page, for the page shapes that can make it grow
+ * faster than the page.
  *
- * Each case scans one page and a page that is `GROWTH` times smaller, and
- * compares the two costs. A linear scan then costs `GROWTH` times more and a
- * quadratic scan costs `GROWTH` squared times more, on every machine. No case
- * asserts a duration.
+ * Each case scans one page and a page that is `GROWTH` times smaller, and compares the two costs. A
+ * linear scan then costs `GROWTH` times more and a quadratic scan costs `GROWTH` squared times
+ * more, on each machine. No case asserts a duration.
  *
- * The pages hold no links and no buttons. For those, jsdom reads the
- * computed style and the labels of the page for each name, and that cost is
- * outside the rules.
+ * The pages hold no links and no buttons. For those, jsdom reads the computed style and the labels
+ * of the page for each name, and that cost is outside the rules.
  */
 
 import { JSDOM } from 'jsdom';

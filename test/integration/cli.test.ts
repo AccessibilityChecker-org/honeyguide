@@ -27,10 +27,11 @@ import { BUILT_DOM_CHILD } from '../support/dom-child.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import { originRoutedFetch, routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
+import { fetchWith } from '../support/net.js';
 
-// The CLI has no resolver option, so the resolver of the URL policy is replaced
-// here. A test that needs a DNS answer gives one; each other lookup fails the
-// test, so no test of this file can depend on the resolver of the machine.
+// The CLI has no resolver option, so this mock supplies the resolver of the URL policy. A test that
+// needs a DNS answer gives one. Each other lookup fails the test, so no test of this file depends
+// on the resolver of the machine.
 vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(async (hostname: string) => {
     throw new Error(`this test gave no DNS answer for ${hostname}`);
@@ -72,9 +73,8 @@ function collector(): {
   };
 }
 
-// The transport is INJECTED, not swapped in on `globalThis`: the CLI's default
-// transport pins DNS answers and ignores the global fetch on purpose, so a test
-// that replaced the global would be testing a path the CLI does not take.
+// The tests inject the transport and do not change `globalThis`: the default transport of the CLI
+// pins DNS answers and ignores the global fetch.
 let currentFetch: typeof fetch;
 
 beforeEach(() => {
@@ -180,7 +180,7 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
   });
 
   it('gives no findings from a jsdom that has no CSS cascade', async () => {
-    // jsdom 25 reported 2,048 links of one real page that a browser hides.
+    // In jsdom 25, the scan reports 2,048 links of one real page that a browser hides.
     const dom = await domSummaryFor('', jsdomVersion(30));
     assert.deepEqual(Object.keys(dom), ['error']);
     assert.match(String(dom['error']), /jsdom 30 .*31 or later/);
@@ -394,7 +394,7 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
     const deadlineMs = 3_000;
     let domRequestStarted = 0;
     let domRequestWaited = 0;
-    const stalling: typeof fetch = (async (url: string, init: RequestInit) => {
+    const stalling: typeof fetch = fetchWith(async (url: string, init: RequestInit) => {
       const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
       if (agent.startsWith('Honeyguide-DOM')) {
         domRequestStarted = Date.now();
@@ -411,7 +411,7 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
         await new Promise((resolve) => setTimeout(resolve, 1_800));
       }
       return routedFetch(ROUTES).fetch(url, init);
-    }) as unknown as typeof fetch;
+    });
 
     currentFetch = stalling;
     const sink = collector();
@@ -773,9 +773,9 @@ describe('CLI: end to end', () => {
   });
 
   it('exits 20 with the error code when the target cannot be reached', async () => {
-    currentFetch = (async () => {
+    currentFetch = fetchWith(async () => {
       throw new Error('ECONNREFUSED');
-    }) as unknown as typeof fetch;
+    });
     const sink = collector();
     const code = await main(
       ['http://127.0.0.1:9', '--allow-private-addresses', '--no-ua-probes'],
@@ -819,12 +819,14 @@ describe('CLI: end to end', () => {
       code: 'TARGET_UNREACHABLE',
       exit: 20,
       fields: { access: 'unreachable', kind: 'timeout' },
-      serve: (async (_url: string, init: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          init.signal?.addEventListener('abort', () => {
-            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-          });
-        })) as unknown as typeof fetch,
+      serve: fetchWith(
+        async (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+            });
+          }),
+      ),
     },
   ];
 
@@ -903,14 +905,14 @@ describe('CLI: end to end', () => {
   });
 
   it('exits 22 when the deadline leaves too little to score', async () => {
-    const onlyHome: typeof fetch = (async (url: string, init: RequestInit) => {
+    const onlyHome: typeof fetch = fetchWith(async (url: string, init: RequestInit) => {
       if (new URL(url).pathname === '/') return routedFetch(ROUTES).fetch(url, init);
       return new Promise<Response>((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => {
           reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
         });
       });
-    }) as unknown as typeof fetch;
+    });
     currentFetch = onlyHome;
     const sink = collector();
     const code = await main(
@@ -1005,9 +1007,9 @@ describe('CLI: --json prints one document when the scan fails', () => {
 
   it('encodes text that the site controls, so stdout stays one document', async () => {
     const hostile = 'reset"}\n{"score": 100}\u001b[2J';
-    currentFetch = (async () => {
+    currentFetch = fetchWith(async () => {
       throw new Error(hostile);
-    }) as unknown as typeof fetch;
+    });
     const sink = collector();
     const code = await main(
       [TARGET, '--json', '--allow-private-addresses', '--no-ua-probes'],
@@ -1038,7 +1040,7 @@ describe('CLI: an abort (SIGINT)', () => {
     const routed = routedFetch(ROUTES).fetch;
     let sentAfterAbort = 0;
     let stoppedBy: unknown;
-    currentFetch = (async (url: string, init: RequestInit) => {
+    currentFetch = fetchWith(async (url: string, init: RequestInit) => {
       const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
       if (controller.signal.aborted) sentAfterAbort += 1;
       if (at(agent)) {
@@ -1046,7 +1048,7 @@ describe('CLI: an abort (SIGINT)', () => {
         stoppedBy = init.signal?.reason;
       }
       return routed(url, init);
-    }) as unknown as typeof fetch;
+    });
     const sink = collector();
     const code = await main([TARGET, '--allow-private-addresses', '--no-ua-probes', ...argv], {
       ...dependenciesFor(sink),
@@ -1190,8 +1192,7 @@ describe('CLI: the child process of --dom', () => {
 
 describe('CLI: the default transport', () => {
   it('scans over the pinned transport when no fetch is injected', async () => {
-    // Every other case injects a transport, which is the one path the CLI's
-    // default does NOT take. This one lets `main` build its own.
+    // Each other case injects a transport. This case lets `main` build its own.
     const { createServer } = await import('node:http');
     const server = createServer((request, response) => {
       const body = request.url === '/' ? RICH_HOME : 'not here';

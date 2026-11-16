@@ -1,10 +1,7 @@
-/**
- * Discovery checks: can an agent find the site and get through the front door?
- *
- * Core-bucket weights across all check files sum to 75, which a test enforces.
- */
+/** Discovery checks: can an agent find the site and get its pages? */
 
-import type { CheckDefinition, CheckResult, ScanContext, SitemapReport } from '../types.js';
+import { defineChecks } from '../types.js';
+import type { CheckResult, ScanContext, SitemapReport } from '../types.js';
 import { SCORED_BOTS, TRAINING_BOTS } from '../bots.js';
 import { isChallengePage } from '../bot-protection.js';
 import { describeStatus, parseRobots } from '../support.js';
@@ -12,13 +9,13 @@ import { describeStatus, parseRobots } from '../support.js';
 const JS_REDIRECT = /(?:window\.|document\.)?location(?:\.href)?\s*=|location\.replace\s*\(/i;
 const STUB_TEXT_LIMIT = 300;
 
-/** The share of scored bots blocked at which the robots.txt check fails. */
+/** The share of blocked scored bots at which the robots.txt check fails. */
 const FAIL_SHARE = 0.75;
-/** How many blocked bots the evidence names before it cuts the list. */
+/** The number of blocked bots that the evidence names. */
 const LISTED_BOTS = 6;
 /**
- * A WAF can allow a bot only from the IP addresses of its provider, so a
- * pass or a block here is evidence about the user-agent rules only.
+ * A WAF can allow a bot only from the IP addresses of its provider, so a pass or a block here is
+ * evidence about the user-agent rules only.
  */
 const PROBE_ORIGIN_NOTE =
   'a probe carries the user-agent name only and does not come from the IP addresses of its provider';
@@ -30,8 +27,7 @@ function httpAccessibility(context: ScanContext): CheckResult {
     return { status: 'fail', evidence: `homepage returned ${describeStatus(page)}${detail}` };
   }
   const contentType = page.headers.text('content-type');
-  // `page.ok` is any 2xx, so the status has to be read rather than assumed: a
-  // 203 or 206 homepage was reported as "HTTP 200 but ...".
+  // `page.ok` is each 2xx, so the evidence gives the real status.
   if (!contentType.includes('html')) {
     return {
       status: 'partial',
@@ -41,7 +37,7 @@ function httpAccessibility(context: ScanContext): CheckResult {
   return { status: 'pass', evidence: `HTTP ${page.status}, ${contentType}` };
 }
 
-/** Every directive name the robots meta tag and `X-Robots-Tag` define. */
+/** Each directive name that the robots meta tag and `X-Robots-Tag` define. */
 const ROBOTS_DIRECTIVES: ReadonlySet<string> = new Set([
   'all',
   'noindex',
@@ -59,35 +55,19 @@ const ROBOTS_DIRECTIVES: ReadonlySet<string> = new Set([
   'unavailable_after',
 ]);
 
-/** A directive, and the crawler it was scoped to. `null` means every crawler. */
+/** A directive, and the crawler that it applies to. `null` means each crawler. */
 interface ScopedDirective {
   readonly agent: string | null;
   readonly name: string;
 }
 
 /**
- * Split a robots value into scoped directives.
+ * Split a robots value into scoped directives. `max-image-preview:none` is a directive with an
+ * argument, and `googlebot: noindex` is a rule for one crawler: a token that is no known directive
+ * name is a scope.
  *
- * Two things have to be told apart, and both use a colon. `max-image-preview:none`
- * is a directive with an argument — matching the raw string reported `noindex`
- * on a page saying `index, follow, max-image-preview:none`. `googlebot: noindex`
- * is a rule scoped to one crawler, which `X-Robots-Tag` allows: dropping
- * everything before the colon read `googlebot` as the directive name and lost
- * the `noindex`, while still counting a following `nofollow` as site-wide — so
- * the same policy written in two orders produced two different verdicts.
- *
- * A token that is a known directive name is the first case; anything else is a
- * user-agent scope.
- *
- * A scope is honoured only for the directive it is written against, not for
- * the ones after it — even though `X-Robots-Tag: googlebot: noindex, nofollow`
- * does scope both. Duplicate headers arrive joined as `"value, value"`, so the
- * header boundary is already gone by the time this runs, and carrying the
- * scope forward let a CDN's `googlebot: notranslate` swallow the application's
- * own site-wide `noindex` and report the page as indexable. Stopping at the
- * token errs the other way: a later directive in a genuinely scoped header is
- * read as site-wide, which costs the site half a check rather than hiding a
- * real barrier.
+ * A scope applies only to the directive next to it. Duplicate headers arrive joined with a comma,
+ * so a scope that continued could hide the site-wide `noindex` of a second header.
  *
  * @see https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag
  */
@@ -118,11 +98,7 @@ function parseRobotsDirectives(raw: string): ScopedDirective[] {
 const SCORED_BOT_NAMES: ReadonlySet<string> = new Set(SCORED_BOTS.map((bot) => bot.toLowerCase()));
 
 /**
- * Does a scoped rule bear on agent readiness?
- *
- * An unscoped rule applies to everyone. A rule scoped to one crawler only
- * matters here if that crawler is one of the AI agents being measured: a
- * `googlebot: noindex` is a search-engine policy, not an agent barrier, and a
+ * Does a scoped rule affect agent readiness? `googlebot: noindex` is a search-engine policy, and
  * `gptbot: noindex` is a training opt-out, which the score does not count.
  */
 function bearsOnAgents(directive: ScopedDirective): boolean {
@@ -133,8 +109,7 @@ function bearsOnAgents(directive: ScopedDirective): boolean {
 function metaRobotsIndexable(context: ScanContext): CheckResult {
   const metaRobots = context.document.metaByName('robots') ?? '';
   const headerRobots = context.page.headers.text('x-robots-tag');
-  // The meta tag's own scope is its `name` attribute, and only `name="robots"`
-  // is read, so its directives are never crawler-scoped.
+  // Only `name="robots"` is read, so the directives of the meta tag have no crawler scope.
   const directives = [
     ...parseRobotsDirectives(metaRobots).map((entry) => ({ ...entry, agent: null })),
     ...parseRobotsDirectives(headerRobots),
@@ -168,13 +143,8 @@ function agentUaReachability(context: ScanContext): CheckResult {
     };
   }
 
-  // A probe that never received an HTTP response cannot support a claim about
-  // what the server did with it. The check used to fold these into `blocked`,
-  // so a transport failure produced "all AI agent user-agents blocked" with a
-  // remediation telling the operator to fix their bot manager — asserting one
-  // cause from an observation that cannot distinguish it from another. A WAF
-  // that resets connections looks the same, so this is `partial` and says what
-  // was actually seen.
+  // A probe without an HTTP response cannot show a block: a WAF that resets connections gives the
+  // same result.
   const noAnswer = probes.filter((probe) => probe.response.status === 0);
   if (noAnswer.length === probes.length) {
     const names = noAnswer.map((probe) => probe.name).join(', ');
@@ -205,11 +175,7 @@ function agentUaReachability(context: ScanContext): CheckResult {
   };
 }
 
-/**
- * The host where the homepage landed, when it is not the host that the user
- * typed. robots.txt, the sitemap and the soft-404 probe come from that host,
- * so the evidence names it.
- */
+/** The host of the final homepage URL, when it is not the typed host. The evidence names it. */
 function landedHost(context: ScanContext): string | null {
   const landed = new URL(context.finalOrigin).host;
   return landed === new URL(context.origin).host ? null : landed;
@@ -223,16 +189,13 @@ function robotsFile(context: ScanContext): string {
 function aiCrawlerAccess(context: ScanContext): CheckResult {
   const { robots } = context;
   const file = robotsFile(context);
-  // RFC 9309 §2.3.1.4: a 5xx for robots.txt means "unavailable", and a crawler
-  // MUST assume the whole site is disallowed until it recovers. That is the
-  // opposite of the 4xx case, and reporting both as "default-allow" credited a
-  // site whose robots.txt was down as open to every agent.
+  // RFC 9309 §2.3.1.4: a 5xx for robots.txt means "unavailable", and a crawler must assume that the
+  // full site is disallowed.
   if (robots.status >= 500) {
     return {
       status: 'fail',
       evidence: `${file} returned ${describeStatus(robots)}: crawlers must treat the site as fully disallowed while it does`,
-      // The generic heading and its steps talk about Disallow rules; there is
-      // no file to review. The fix is to make the path answer at all.
+      // The generic heading is about Disallow rules, but no file exists to change.
       problem: 'robots.txt is failing to load, which crawlers treat as a blanket disallow',
     };
   }
@@ -264,8 +227,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
       evidence: `blocks ${blocked.length}/${scope} from /: ${listed}${cut}${note}`,
     };
   }
-  // The generic partial heading says there is no robots.txt; there is one, and
-  // it blocks some crawlers. The heading has to describe THIS outcome.
+  // The generic partial heading says that no robots.txt exists, but one exists here.
   return {
     status: 'partial',
     evidence: `blocks ${blocked.length}/${scope} from /: ${listed}${note}`,
@@ -275,7 +237,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
 
 function sitemapDiscoverable(context: ScanContext): CheckResult {
   const { sitemap } = context;
-  // A sitemap request the budget or the URL policy refused is no evidence.
+  // A sitemap request that the budget or the URL policy refused is no evidence.
   if (sitemap.incomplete) context.access.note();
   const file = robotsFile(context);
   if (sitemap.source === null) return unreadSitemap(sitemap, file);
@@ -295,7 +257,6 @@ function sitemapDiscoverable(context: ScanContext): CheckResult {
   return { status: 'partial', evidence: `${where} is readable, ${answered}${declared}` };
 }
 
-/** A partial result when the listed URLs are missing or dead, else null. */
 function gradeListedUrls(sitemap: SitemapReport, where: string): CheckResult | null {
   if (sitemap.urls.length === 0) {
     // For an index, the problems say why its child sitemaps gave no URLs.
@@ -314,7 +275,6 @@ function gradeListedUrls(sitemap: SitemapReport, where: string): CheckResult | n
   };
 }
 
-/** No sitemap could be read: say why, for each URL that was tried. */
 function unreadSitemap(sitemap: SitemapReport, file: string): CheckResult {
   const reasons = sitemap.problems.join('; ');
   // A gzip sitemap is a real sitemap that the scanner cannot open.
@@ -364,8 +324,7 @@ function redirectHygiene(context: ScanContext): CheckResult {
     };
   }
 
-  // A genuine stub has nothing else on it. A tiny page that still offers links
-  // or a search form is minimal, not a redirect stub.
+  // A small page with links or a search form is minimal, not a redirect stub.
   const tiny = context.text.length < STUB_TEXT_LIMIT;
   const hasAffordances = context.document.links().length > 0 || context.document.has('form');
   const scripts = context.document.inlineScriptBodies().join('\n');
@@ -375,13 +334,14 @@ function redirectHygiene(context: ScanContext): CheckResult {
   return { status: 'pass', evidence: 'no meta-refresh or JavaScript-redirect stubs' };
 }
 
-export const discoveryChecks: readonly CheckDefinition[] = [
+export const discoveryChecks = defineChecks([
   {
     id: 'http-accessibility',
     name: 'Site reachable over plain HTTP',
     category: 'discovery',
     bucket: 'core',
     weight: 7,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Serve the homepage with HTTP 200 and Content-Type text/html to a generic client. Agents cannot recover from challenge pages or 403s on the front door.',
     run: httpAccessibility,
@@ -392,6 +352,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 3,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Remove noindex from the homepage meta robots tag and X-Robots-Tag header. A noindexed homepage is invisible to every AI search surface.',
     run: metaRobotsIndexable,
@@ -402,6 +363,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 7,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Your WAF or bot manager is turning away AI agents at the door. Add the assistant agents you want to serve (ChatGPT-User, Claude-User, Perplexity-User) to its allow rules. This check tests real requests, so fixing robots.txt alone will not change the result.',
     run: agentUaReachability,
@@ -412,6 +374,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 5,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Review robots.txt: allow at least the agentic fetchers (Claude-User, ChatGPT-User, Perplexity-User) on user-facing paths. Blocking training crawlers is a legitimate choice; blocking on-demand agents turns customers away.',
     run: aiCrawlerAccess,
@@ -422,6 +385,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 4,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Publish an XML sitemap, declare it in robots.txt with a `Sitemap:` line, and list only URLs that answer, so agents can enumerate your pages without crawling.',
     run: sitemapDiscoverable,
@@ -432,6 +396,7 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 4,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Missing pages should answer with status 404, not a 200 that renders the app shell. A soft 404 makes every URL look valid to a machine. Bonus points for a 404 body that links somewhere useful.',
     run: agentFriendly404,
@@ -442,8 +407,9 @@ export const discoveryChecks: readonly CheckDefinition[] = [
     category: 'discovery',
     bucket: 'core',
     weight: 3,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Use HTTP-level redirects (301/302) instead of a meta refresh or a script that sets location. A client that does not run JavaScript stops at the stub page and goes no further.',
     run: redirectHygiene,
   },
-];
+]);

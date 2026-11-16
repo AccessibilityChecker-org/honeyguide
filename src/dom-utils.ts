@@ -1,17 +1,9 @@
 /**
- * DOM helpers shared by the element-level rules.
+ * DOM helpers for the element-level rules, for a browser and for jsdom, which has no layout.
  *
- * Everything here must work in a real browser AND in jsdom. jsdom has no
- * layout, so the helpers read tag names, attributes, structure and the
- * computed values of `display`, `visibility` and `cursor`, which jsdom 31
- * computes as a browser does. They read no size and no position.
- *
- * On nullability: TypeScript's DOM library types are optimistic
- * about nullability. `document.body` is declared non-null but is genuinely null
- * for a document with no body, which the app-shell fixtures produce, and a
- * detached node can have no `ownerDocument`. These helpers run against
- * documents Honeyguide did not build, so the runtime guards stay; the lint rule
- * that calls them redundant is switched off for this module in .oxlintrc.json.
+ * `document.body` and `ownerDocument` can be null in a document that Honeyguide did not build. So
+ * the runtime guards stay, and .oxlintrc.json turns off the lint rule that calls them redundant
+ * here.
  */
 
 import { computeAccessibleName, isSubtreeInaccessible } from 'dom-accessibility-api';
@@ -48,12 +40,11 @@ const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
   'treeitem',
 ]);
 
-/** Lowercased tag name, or the empty string for a node that has none. */
 export function tagName(node: Element): string {
   return (node.tagName || '').toLowerCase();
 }
 
-/** An attribute value, or the empty string. Never null, so callers can test it directly. */
+/** An attribute value, or the empty string. */
 export function attribute(node: Element, name: string): string {
   return node.getAttribute(name) ?? '';
 }
@@ -81,13 +72,10 @@ export function isFocusable(node: Element): boolean {
   return Number.isFinite(parsed) && parsed >= 0;
 }
 
-/**
- * The scan that runs now, or `null` between scans. A memo lives for one scan
- * only, because a page can change between two scans.
- */
+/** The scan that runs now, or `null`. A memo lives for one scan: a page can change after it. */
 let currentScan: { readonly root: ParentNode } | null = null;
 
-/** Run one scan of `root` with memos for the helpers below. The DOM must not change during `work`. */
+/** Run one scan of `root` with memos for the helpers below. `work` must not change the DOM. */
 export function withScanMemo<Result>(root: ParentNode, work: () => Result): Result {
   const outer = currentScan;
   currentScan = { root };
@@ -98,11 +86,7 @@ export function withScanMemo<Result>(root: ParentNode, work: () => Result): Resu
   }
 }
 
-/**
- * A memo that `create` makes once for each scan. The returned function gives
- * the memo of the scan that runs now, and `null` between scans: a caller then
- * computes each answer again.
- */
+/** A memo that `create` makes once for each scan. The returned function gives `null` after it. */
 export function perScan<Memo extends object>(create: () => Memo): () => Memo | null {
   const memos = new WeakMap<object, Memo>();
   return (): Memo | null => {
@@ -118,13 +102,7 @@ export function perScan<Memo extends object>(create: () => Memo): () => Memo | n
 
 type NearestMemo = WeakMap<Element, Element | null>;
 
-/**
- * The nearest element for which `test` holds: the start element or one of its
- * ancestors.
- *
- * The walk stops at the first element with a known answer and then records the
- * answer for each element it passed, so one memo tests each element once.
- */
+/** The nearest element for which `test` holds, with a memo of each element that the walk passed. */
 function nearest(
   start: Element | null,
   memo: NearestMemo,
@@ -148,7 +126,7 @@ function nearest(
   return found;
 }
 
-/** True when an ANCESTOR is already a control, so the rule does not double-flag. */
+/** True when an ancestor is a control, so the rule does not report the node twice. */
 export function withinControl(node: Element): boolean {
   const control = nearest(
     node.parentElement,
@@ -160,10 +138,7 @@ export function withinControl(node: Element): boolean {
 
 const enclosingControls = perScan((): NearestMemo => new WeakMap());
 
-/**
- * The nearest element with this tag name, the element itself included: the
- * same answer as `node.closest(tag)`.
- */
+/** The same answer as `node.closest(tag)`, with a memo. */
 export function closestTag(node: Element, tag: string): Element | null {
   const byTag = enclosingTags();
   if (byTag === null) return node.closest(tag);
@@ -177,14 +152,7 @@ export function closestTag(node: Element, tag: string): Element | null {
 
 const enclosingTags = perScan(() => new Map<string, NearestMemo>());
 
-/**
- * Does the element contain a descendant that matches `selector`? The same
- * answer as `node.querySelector(selector) !== null`, for an element below the
- * scanned root.
- *
- * In a scan, one query marks each ancestor of a match, so nested elements do
- * not read the same descendants again.
- */
+/** The same answer as `node.querySelector(selector) !== null`, with a memo during a scan. */
 export function hasDescendant(node: Element, selector: string): boolean {
   const bySelector = holders();
   if (currentScan === null || bySelector === null) return node.querySelector(selector) !== null;
@@ -204,38 +172,24 @@ export function hasDescendant(node: Element, selector: string): boolean {
 const holders = perScan(() => new Map<string, WeakSet<Element>>());
 
 /**
- * The element's accessible name, by the accname algorithm.
- *
- * `computeAccessibleName` is dom-accessibility-api's — the implementation
- * Testing Library and axe-core use — so `aria-labelledby` precedence, hidden
- * subtrees, `<label>` association, `alt`, `title` and the rest follow the
- * spec rather than an approximation of it. One deliberate extension: a
- * role-less container (a `<div onclick>`) has no name by the spec, because
- * generic roles do not name from content, yet what the naming rules judge is
- * whether the thing a user clicks SAYS anything. For those, and only those,
- * the collapsed text content stands in.
+ * The accessible name of the element, from dom-accessibility-api. One extension: a container
+ * without a role (a `<div onclick>`) gets its collapsed text content as its name.
  */
 export function accessibleName(node: Element): string {
   const isControl = isNativelyInteractive(node) || hasInteractiveRole(node);
-  // The full computation runs wherever it CAN produce a name: a control, or an
-  // element carrying one of the name-bearing attributes. A bare role-less
-  // container has no name from content by the spec, so for it the computation
-  // would walk the whole subtree -- reading computed style per descendant --
-  // only to return nothing; eight hundred nested clickable divs took seconds
-  // that way. Gating on "control or aria-label" alone dropped `alt` and
-  // `title` names, which is what `nonsemantic-control`'s images run on.
+  // For a container without a role, the full computation reads the style of each descendant and
+  // returns nothing.
   if (isControl || hasNameSource(node)) {
     try {
       const name = computeAccessibleName(node).replace(/\s+/g, ' ').trim();
       if (name !== '') return name;
     } catch {
-      // A detached or exotic node: fall through to the text.
+      // A detached node: use the text.
     }
   }
   return isControl ? '' : contentName(node);
 }
 
-/** What a reader would take a role-less element to say: its text, an image's alt, its title. */
 function contentName(node: Element): string {
   const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
   if (text !== '') return text;
@@ -252,26 +206,11 @@ function hasNameSource(node: Element): boolean {
   return NAME_ATTRIBUTES.some((name) => node.hasAttribute(name));
 }
 
-/** Per-scan memo for `isHiddenFromAccessibility`; one per `scan()` call. */
 export type HiddenCache = WeakMap<Element, boolean>;
 
-/**
- * Is this element outside the accessibility tree — `hidden`, `display: none`,
- * `visibility: hidden`, or under `aria-hidden="true"`?
- *
- * The per-element test is dom-accessibility-api's `isSubtreeInaccessible`,
- * which reads the computed style. The walk up the ancestors is done here,
- * memoised, so a page of N elements costs N style reads rather than N × depth:
- * the library's own `isInaccessible` re-walks and re-reads for every element,
- * and 800 nested clickable divs took three minutes in jsdom 25, whose
- * `getComputedStyle` is not cheap. A control nobody can see or reach is not a
- * barrier, and reporting one as a blocker sent people to fix menus that were
- * closed.
- */
+/** Is this element outside the accessibility tree? One style read for each element, with a memo. */
 export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): boolean {
-  // Iterative: find the nearest ancestor with a memoised answer, then fill in
-  // downwards. A recursive form would be bounded by the tree depth, which the
-  // page controls.
+  // Iterative, because the page controls the tree depth.
   const chain: Element[] = [];
   let current: Element | null = node;
   let inherited = false;
@@ -295,20 +234,15 @@ export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): bo
 
 function subtreeInaccessible(element: Element): boolean {
   if (NEVER_HIDDEN_ROOTS.has(tagName(element))) return false;
-  // The `hidden` property is a string for `hidden="until-found"`, and the
-  // library tests for `true`. A browser keeps that content out of the
-  // accessibility tree all the same.
+  // The `hidden` property is a string for `hidden="until-found"`, and the library tests for `true`.
   if (element.hasAttribute('hidden')) return true;
   try {
     const getComputedStyle = styleReaderFor(element);
     if (isSubtreeInaccessible(element, { getComputedStyle })) return true;
-    // The library's subtree test covers `aria-hidden` and `display: none`;
-    // `visibility: hidden` is only in its full walk, which is not used here.
-    // It removes the element from the tree all the same.
+    // The subtree test of the library does not cover `visibility: hidden`.
     if (getComputedStyle(element).visibility !== 'hidden') return false;
-    // The computed value is inherited. A root that hides the page until its
-    // script runs gives `hidden` to each element, so only the inline style of
-    // the element then tells that the element itself is hidden.
+    // The computed value is inherited: a root that hides the page until its script runs gives
+    // `hidden` to each element.
     const { body } = element.ownerDocument;
     if (body === null || getComputedStyle(body).visibility !== 'hidden') return true;
     return (element as Partial<HTMLElement>).style?.visibility === 'hidden';
@@ -318,15 +252,8 @@ function subtreeInaccessible(element: Element): boolean {
 }
 
 /**
- * Where `display` and `visibility` are read from.
- *
- * In a browser and in jsdom 31 or later, the computed style. Only the cascade
- * knows a media query, specificity, a cascade layer and the rules of the
- * browser itself (a closed `<dialog>`, a `popover`).
- *
- * An older jsdom has no cascade, and its `getComputedStyle` walks every
- * ancestor on every call. There, the element's own declared style is read,
- * plus one pass over the document's stylesheets for the selectors that hide.
+ * The source of `display` and `visibility`: the computed style, or in a jsdom before 31 (no
+ * cascade) the declared style of the element and the stylesheet selectors that hide.
  */
 function styleReaderFor(element: Element): typeof window.getComputedStyle {
   const view = element.ownerDocument.defaultView;
@@ -346,7 +273,7 @@ function styleReaderFor(element: Element): typeof window.getComputedStyle {
       try {
         if (target.matches(rule.selector)) return rule.style;
       } catch {
-        // A selector jsdom cannot evaluate: skip it.
+        // jsdom cannot evaluate the selector: skip it.
       }
     }
     return declared ?? (EMPTY_STYLE as CSSStyleDeclaration);
@@ -361,10 +288,7 @@ function lacksCascade(view: Window): boolean {
   return major !== undefined && major < JSDOM_WITH_CASCADE;
 }
 
-/**
- * The major version of the jsdom behind this window, or `undefined` for a
- * browser. jsdom names itself in its user agent; there is no other flag.
- */
+/** The major version of the jsdom behind this window (from its user agent), or `undefined`. */
 export function jsdomMajor(view: Pick<Window, 'navigator'>): number | undefined {
   const major = /jsdom\/(\d+)/i.exec(view.navigator.userAgent)?.[1];
   return major === undefined ? undefined : Number(major);
@@ -377,15 +301,7 @@ interface HidingRule {
 
 const HIDING_RULES = new WeakMap<Document, readonly HidingRule[]>();
 
-/**
- * The stylesheet rules that hide what they match, collected once per document.
- *
- * Specificity and later overrides are not modelled: a rule that hides is taken
- * to hide. That is the same approximation the inline-only reading made in the
- * other direction, and it errs towards not reporting a control that CSS may
- * have shown again -- the cheaper mistake for a check whose false positives
- * send people to fix menus that were closed.
- */
+/** The stylesheet rules that hide their matches. Specificity and later rules are not modelled. */
 function hidingSelectors(doc: Document): readonly HidingRule[] {
   const known = HIDING_RULES.get(doc);
   if (known !== undefined) return known;
@@ -402,7 +318,7 @@ function hidingSelectors(doc: Document): readonly HidingRule[] {
       }
     }
   } catch {
-    // A stylesheet jsdom could not parse: what was collected still applies.
+    // jsdom could not parse the stylesheet: the collected rules still apply.
   }
   HIDING_RULES.set(doc, found);
   return found;
@@ -413,13 +329,7 @@ const EMPTY_STYLE: Pick<CSSStyleDeclaration, 'display' | 'visibility'> = {
   visibility: '',
 };
 
-/**
- * Whether the element is styled as clickable.
- *
- * Returns `undefined` when the computed style gives no cursor, which callers
- * must treat as "unknown" rather than "no": this signal only ever produces a
- * needs-review result, never a violation.
- */
+/** Whether the element has a pointer cursor. `undefined` when the style gives no cursor. */
 export function looksClickableByCursor(node: Element): boolean | undefined {
   try {
     const view = node.ownerDocument?.defaultView;
@@ -432,21 +342,11 @@ export function looksClickableByCursor(node: Element): boolean | undefined {
   }
 }
 
-/**
- * Length of the document's rendered text.
- *
- * Script, style, noscript and template contents are markup, not copy. So is
- * anything behind the `hidden` attribute or an inline `display: none` /
- * `visibility: hidden`: it renders for nobody, and counting it let an empty
- * app shell with a `<div hidden>` be reported as server-rendered. Class-based
- * hiding needs a style engine and is out of scope here.
- */
+/** The length of the rendered text, without script, style, noscript, template and hidden text. */
 export function visibleTextLength(doc: Document): number {
   const body = doc.body;
   if (body == null) return 0;
-  // The walk reads the page in place. A copy of the body without the hidden
-  // parts costs one insert for each node, and an insert in jsdom costs the
-  // depth of the node.
+  // The walk reads the page in place: an insert in jsdom costs the depth of the node.
   const walker = doc.createTreeWalker(body, SHOW_ELEMENTS_AND_TEXT, (node) =>
     node.nodeType === ELEMENT_NODE && isUnrendered(node as Element) ? FILTER_REJECT : FILTER_ACCEPT,
   );
@@ -465,7 +365,7 @@ function isUnrendered(element: Element): boolean {
 
 const UNRENDERED_TAGS: ReadonlySet<string> = new Set(['script', 'style', 'noscript', 'template']);
 
-/** The `NodeFilter` constants: the global does not exist where jsdom supplies the document. */
+/** The `NodeFilter` constants. The global does not exist where jsdom supplies the document. */
 const ELEMENT_NODE = 1;
 const SHOW_ELEMENTS_AND_TEXT = 0x1 | 0x4 | 0x8; // elements, text, CDATA sections
 const FILTER_ACCEPT = 1;

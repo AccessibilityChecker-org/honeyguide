@@ -1,9 +1,7 @@
 /**
- * The metadata layer: guidance, impact and audience membership.
- *
- * These assertions exist so the catalog and the check registry cannot drift:
- * a renamed check with an orphaned guidance entry is a silent regression that
- * only shows up as a blank panel in whatever renders the report.
+ * The metadata layer: guidance, impact and audience membership. These assertions keep the catalog
+ * and the check registry the same: a renamed check with a guidance entry that no check uses shows
+ * only as an empty panel in the report.
  */
 
 import assert from 'node:assert/strict';
@@ -18,13 +16,18 @@ import {
   audiencesFor,
   checkImpact,
 } from '../../src/readiness/index.js';
-import type { Impact } from '../../src/readiness/types.js';
+import type {
+  AudienceKey,
+  CheckDefinition,
+  CheckResult,
+  Impact,
+} from '../../src/readiness/types.js';
 import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
 
 describe('guidance catalog', () => {
   it('covers every check and nothing else', () => {
-    const ids = new Set(CHECKS.map((check) => check.id));
+    const ids = new Set<string>(CHECKS.map((check) => check.id));
     for (const check of CHECKS) {
       const entry = GUIDANCE[check.id];
       assert.ok(entry, `${check.id} has no guidance entry`);
@@ -112,18 +115,57 @@ describe('impact levels', () => {
   });
 });
 
+describe('check ids', () => {
+  it('rejects an unknown check id at compile time', () => {
+    // @ts-expect-error The catalog has no entry for an unknown id.
+    const entry: unknown = GUIDANCE['no-such-check'];
+    assert.equal(entry, undefined);
+
+    const definition = {
+      id: 'no-such-check',
+      name: 'Unknown',
+      category: 'content',
+      bucket: 'core',
+      weight: 1,
+      remediation: 'None.',
+      audiences: [],
+      run: (): CheckResult => ({ status: 'pass', evidence: '' }),
+    } as const;
+    // @ts-expect-error A definition with an unknown id is not a check of the registry.
+    const unknown: CheckDefinition = definition;
+    assert.equal(unknown.id, 'no-such-check');
+  });
+});
+
 describe('audience profiles', () => {
   it('reports membership consistent with the profile table', () => {
     for (const [audience, ids] of Object.entries(PROFILES)) {
       assert.ok(AUDIENCES[audience as keyof typeof AUDIENCES], `${audience} has no label`);
       for (const id of ids) {
-        assert.ok(audiencesFor(id).includes(audience as never), `${id} feeds ${audience} silently`);
+        assert.ok(
+          audiencesFor(id).includes(audience as AudienceKey),
+          `${id} feeds ${audience} silently`,
+        );
         assert.ok(
           CHECKS.some((check) => check.id === id),
           `PROFILES names unknown check ${id}`,
         );
       }
     }
+  });
+
+  it('gives no audience to an id that is not a check', () => {
+    assert.deepEqual(audiencesFor('no-such-check'), []);
+  });
+
+  it('puts the audiences of each check in the report', async () => {
+    const report = await scanRoutes('https://store.example', GOOD_ROUTES, { uaProbes: false });
+    for (const check of report.checks) {
+      assert.deepEqual(check.audiences, audiencesFor(check.id), check.id);
+    }
+    assert.deepEqual(report.checks.find((check) => check.id === 'sitemap')?.audiences, [
+      'ai_search_visibility',
+    ]);
   });
 
   it('reports an empty list for foundational checks rather than a wrong one', () => {

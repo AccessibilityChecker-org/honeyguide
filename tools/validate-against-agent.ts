@@ -1,12 +1,13 @@
 /**
- * Honeyguide ↔ agent validation loop (orchestrator).
+ * The validation loop between Honeyguide and the agent (orchestrator).
  *
- * Correlates Honeyguide's STATIC predictions against the checkout-agent's REAL behavioral
- * outcomes. Each run is scanned in its own child process (scan-one-run) so jsdom's
- * memory is reclaimed per run: scanning hundreds of large real DOMs in one process OOMs.
+ * It compares the static predictions of Honeyguide with the real outcomes of the checkout agent.
+ * Each run is scanned in its own child process (scan-one-run), so the memory of jsdom is
+ * released after each run: a scan of hundreds of large real DOMs in one process has no memory
+ * left.
  *
- * Findings are split by source: Honeyguide is judged ONLY on agent-specific ("custom")
- * barriers, never on ones axe-core already covers.
+ * The findings are split by source: Honeyguide is judged only on agent-specific ("custom")
+ * barriers, never on barriers that axe-core already covers.
  *
  * Usage: npm run validate -- [agent-output-dir]
  * (`npm run tools:build` compiles this file to `build/tools/`, next to scan-one-run.)
@@ -170,8 +171,8 @@ const stagePrevalence = (runs: readonly RunResult[]): Record<string, Counts> => 
 };
 
 /**
- * Hard-violation prevalence: how many real-site runs have at least one VIOLATION
- * of each rule (the claims that must be right), and the total violation nodes.
+ * How often each rule has a hard violation: the number of real-site runs with at least one
+ * violation of the rule (the claims that must be right), and the total violation nodes.
  */
 const violationPrevalence = (runs: readonly RunResult[]): Record<string, ViolationTally> => {
   const prevalence: Record<string, ViolationTally> = {};
@@ -185,7 +186,7 @@ const violationPrevalence = (runs: readonly RunResult[]): Record<string, Violati
   return prevalence;
 };
 
-/** False-positive watch: rule findings on runs the agent COMPLETED. */
+/** False-positive watch: the rule findings on runs that the agent completed. */
 const falsePositiveWatch = (completed: readonly RunResult[]): Counts => {
   const findings: Counts = {};
   for (const run of completed) {

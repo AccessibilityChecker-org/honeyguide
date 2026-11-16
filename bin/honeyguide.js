@@ -3,8 +3,8 @@
 // so the command can be tested in-process rather than by spawning it.
 import { main } from '../dist/cli/main.js';
 
-// With a listener, Node no longer exits on SIGINT. `once`, so that a second
-// Ctrl-C stops a scan that does not end.
+// With a listener, Node does not exit on SIGINT. `once`, so that a second Ctrl-C stops a scan that
+// does not end.
 const interrupt = new AbortController();
 process.once('SIGINT', () => {
   interrupt.abort();

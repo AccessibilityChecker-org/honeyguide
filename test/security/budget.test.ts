@@ -1,9 +1,6 @@
 /**
- * The scan budget as a real ceiling.
- *
- * These are the discriminating versions of the limit tests: each one is built
- * so that it FAILS when the control it names is removed, rather than passing
- * because the workload never approached the limit.
+ * The scan budget as a real limit. Each test fails when the control that it names is removed, and
+ * does not pass only because the load stays below the limit.
  */
 
 import assert from 'node:assert/strict';
@@ -15,7 +12,7 @@ import { AbortedError, DeadlineExceededError } from '../../src/errors.js';
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
-import { FakeClock, stubResolver } from '../support/net.js';
+import { FakeClock, fetchWith, stubResolver } from '../support/net.js';
 import { runOnFakeClock } from '../support/time.js';
 
 const KILOBYTE = 1024;
@@ -50,7 +47,7 @@ function clientWith(options: {
     maxRequests: 100,
   });
   const client = new HttpClient({
-    fetchImpl: options.fetchImpl as never,
+    fetchImpl: options.fetchImpl,
     policy: new UrlPolicy({ resolve: stubResolver({}) }),
     budget,
     userAgent: 'honeyguide-test',
@@ -68,7 +65,7 @@ describe('aggregate byte budget', () => {
     // Every response would individually take the whole remaining allowance. If
     // the allowance is sampled per response rather than reserved, six parallel
     // reads spend it six times over.
-    const fetchImpl = (async () => chunkedResponse(200, KILOBYTE)) as unknown as typeof fetch;
+    const fetchImpl = fetchWith(async () => chunkedResponse(200, KILOBYTE));
     const { client, budget } = clientWith({
       maxTotalBytes: 64 * KILOBYTE,
       maxResponseBytes: 64 * KILOBYTE,
@@ -87,11 +84,9 @@ describe('aggregate byte budget', () => {
     );
     assert.equal(budget.snapshot().bytesRead, totalRead);
 
-    // The cap assertion alone is satisfied by the bug it is here to catch:
-    // if five of the six reads come back as SUCCESSFUL EMPTY documents, the
-    // total is trivially under the cap and nothing downstream can tell that
-    // the scanner declined to read them. Every response must be either a
-    // complete read or an explicit budget failure -- never a silent fragment.
+    // The cap assertion alone is not sufficient: if five of the six reads come back as successful
+    // empty documents, the total is below the cap. Each response must be a complete read or an
+    // explicit budget failure, never a silent fragment.
     for (const response of responses) {
       if (response.failure !== null) {
         assert.equal(response.failure.kind, 'budget');
@@ -110,7 +105,7 @@ describe('aggregate byte budget', () => {
   });
 
   it('actually reaches the limit, so the assertion can fail', async () => {
-    const fetchImpl = (async () => chunkedResponse(100, KILOBYTE)) as unknown as typeof fetch;
+    const fetchImpl = fetchWith(async () => chunkedResponse(100, KILOBYTE));
     const { client, budget } = clientWith({
       maxTotalBytes: 8 * KILOBYTE,
       maxResponseBytes: 8 * KILOBYTE,
@@ -139,11 +134,11 @@ describe('concurrency limit', () => {
     });
 
     let started = 0;
-    const fetchImpl = (async () => {
+    const fetchImpl = fetchWith(async () => {
       started += 1;
       // The first two responses hold their bodies open; later ones do not.
       return started <= 2 ? chunkedResponse(4, KILOBYTE, held) : chunkedResponse(1, KILOBYTE);
-    }) as unknown as typeof fetch;
+    });
 
     const { client } = clientWith({
       maxTotalBytes: 1024 * KILOBYTE,
@@ -179,7 +174,7 @@ describe('scan deadline', () => {
       now: clock.now,
     });
     const client = new HttpClient({
-      fetchImpl: (async () => new Response('never reached')) as never,
+      fetchImpl: async () => new Response('never reached'),
       policy: new UrlPolicy({
         resolve: async () =>
           new Promise<string[]>(() => {
@@ -216,14 +211,14 @@ describe('scan deadline', () => {
       signal: controller.signal,
     });
     const client = new HttpClient({
-      fetchImpl: (async (_url: string, init: RequestInit) =>
+      fetchImpl: async (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => {
             const error = new Error('aborted');
             error.name = 'AbortError';
             reject(error);
           });
-        })) as never,
+        }),
       policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget,
       userAgent: 'honeyguide-test',
@@ -258,8 +253,7 @@ describe('scan deadline', () => {
     const stalled = new Promise<void>(() => {
       // deliberately never settles
     });
-    const fetchImpl = (async () =>
-      chunkedResponse(10, KILOBYTE, stalled)) as unknown as typeof fetch;
+    const fetchImpl = fetchWith(async () => chunkedResponse(10, KILOBYTE, stalled));
     const budget = new ScanBudget({
       deadlineMs: 30_000,
       maxTotalBytes: 1024 * KILOBYTE,
@@ -289,15 +283,17 @@ describe('scan deadline', () => {
 });
 
 /** A transport that waits for the request signal and rejects with its reason, as fetch does. */
-const fetchUntilAborted = (async (_url: string, init: RequestInit) =>
-  new Promise<Response>((_resolve, reject) => {
-    const signal = init.signal;
-    if (signal === null || signal === undefined) return;
-    signal.addEventListener('abort', () => {
-      const reason: unknown = signal.reason;
-      reject(reason instanceof Error ? reason : new Error(String(reason)));
-    });
-  })) as unknown as typeof fetch;
+const fetchUntilAborted = fetchWith(
+  async (_url: string, init: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      const signal = init.signal;
+      if (signal === null || signal === undefined) return;
+      signal.addEventListener('abort', () => {
+        const reason: unknown = signal.reason;
+        reject(reason instanceof Error ? reason : new Error(String(reason)));
+      });
+    }),
+);
 
 /** A resolver that never answers, so the address check waits until the budget stops it. */
 const hungResolver = async (): Promise<string[]> => new Promise<string[]>(() => undefined);
@@ -308,7 +304,7 @@ function abortableClient(
   resolve: (hostname: string) => Promise<readonly string[]> = stubResolver({}),
 ): HttpClient {
   return new HttpClient({
-    fetchImpl: fetchUntilAborted as never,
+    fetchImpl: fetchUntilAborted,
     policy: new UrlPolicy({ resolve }),
     budget,
     userAgent: 'honeyguide-test',

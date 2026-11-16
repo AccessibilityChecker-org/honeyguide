@@ -1,13 +1,4 @@
-/**
- * Shared helpers for the readiness checks.
- *
- * Everything that reads HTML now goes through the parser in `src/html`, not
- * through regular expressions. What is left here is genuinely line-oriented
- * (robots.txt), genuinely JSON (JSON-LD, OpenAPI) or a signature match against
- * body text (bot-challenge pages), and each is validated rather than assumed:
- * a spec whose `paths` is a string, or a security scheme that is a number, is
- * remote input and must not throw.
- */
+/** Shared helpers for the readiness checks. The input is remote, so no function throws on it. */
 
 import SwaggerParser from '@apidevtools/swagger-parser';
 import robotsParser from 'robots-parser';
@@ -32,44 +23,27 @@ import type {
   ResourceMap,
   ScanContext,
 } from './types.js';
+import { MAX_TOOLS_ARRAY_CHARS, PAGE_TEXT_SAMPLE_CHARS } from './limits.js';
 import { REQUIRED_FIELDS } from './required-fields.js';
 
 /**
- * A parsed robots.txt, answering the one question the checks ask of it.
- *
- * Parsing and matching are `robots-parser`'s. Honeyguide carried its own for
- * a while and it was wrong five separate times — substring user-agent
- * matching, a bare `User-agent:` matching every bot, `Disallow: /*` not read
- * as the root, an empty `Allow:` overriding `Disallow: /`, and precedence by
- * order instead of by longest match. The library implements RFC 9309 and the
- * Google extensions (`*`, `$`); this wrapper only chooses the URL to ask about.
- *
- * User-agent lines match the crawler's product token exactly, case-insensitively:
- * `User-agent: GPTBot` names GPTBot, and `User-agent: Claude` names a crawler
- * called "Claude", not ClaudeBot. That is the library's (and RFC 9309's)
- * reading, and it replaces an earlier prefix rule of Honeyguide's own.
+ * A parsed robots.txt (`robots-parser`, RFC 9309). A User-agent line matches the product token of
+ * the crawler exactly: `User-agent: Claude` does not name ClaudeBot.
  */
 export interface RobotsPolicy {
-  /** Is this crawler disallowed from the site root? */
   isRootDisallowed(bot: string): boolean;
-  /** Every `Sitemap:` URL the file declares. */
   sitemaps(): readonly string[];
 }
 
-/**
- * True when two URLs are on one site: the same host apart from a `www.` prefix,
- * on the same port. A change of scheme alone keeps the site.
- */
+/** True when two URLs are on one site: the same host apart from `www.`, on the same port. */
 export function isSameSite(first: string, second: string): boolean {
   const [one, other] = [new URL(first), new URL(second)];
   const bare = (url: URL): string => url.hostname.replace(/^www\./, '');
   return bare(one) === bare(other) && one.port === other.port;
 }
 
-/** Parse a robots.txt body for the given origin. Never throws. */
 export function parseRobots(body: string, origin = 'https://robots.invalid'): RobotsPolicy {
-  const text = typeof body === 'string' ? body : '';
-  const parsed = robotsParser(`${origin}/robots.txt`, text);
+  const parsed = robotsParser(`${origin}/robots.txt`, body);
   const root = `${origin}/`;
   return {
     isRootDisallowed: (bot) => parsed.isDisallowed(root, bot) === true,
@@ -77,20 +51,7 @@ export function parseRobots(body: string, origin = 'https://robots.invalid'): Ro
   };
 }
 
-// ---------------------------------------------------------------------------
-// Response shape helpers
-// ---------------------------------------------------------------------------
-
-/**
- * A successful JSON response that actually says something.
- *
- * A catch-all route answering `200 {}` to every well-known path would otherwise
- * earn positive OAuth, MCP, A2A, agents.json and commerce findings at once. A
- * document has to carry at least one of the fields that make it useful before
- * it counts as discovery.
- *
- * @param requiredFields any one of these present and non-empty is enough.
- */
+/** A successful JSON response with one of the required fields: `200 {}` is not discovery. */
 export function isUsefulJsonDocument(
   response: HttpResponse | undefined,
   requiredFields: readonly string[],
@@ -102,7 +63,6 @@ export function isUsefulJsonDocument(
   return requiredFields.some((field) => hasMeaningfulValue(parsed[field]));
 }
 
-/** Present, and not an empty string, array or object. */
 export function hasMeaningfulValue(value: unknown): boolean {
   if (value === null || value === undefined) return false;
   if (typeof value === 'string') return value.trim() !== '';
@@ -111,13 +71,8 @@ export function hasMeaningfulValue(value: unknown): boolean {
   return true;
 }
 
-/** A response's body parsed as JSON, or `undefined`. Never throws. */
 function parseJsonBody(response: HttpResponse | undefined): unknown {
-  // A 404 with a JSON body is not a published document. Every well-known JSON
-  // check reads through here, so without the `.ok` test a framework that
-  // answers unknown paths with `{"name":"NotFoundError",...}` passes the MCP
-  // manifest, agent card and agents.json checks: `name` is in three of the
-  // required-field lists.
+  // A framework can answer unknown paths with a 404 and `{"name":"NotFoundError",...}`.
   if (response === undefined || !response.ok || response.body === '') return undefined;
   if (!/^\s*[[{]/.test(response.body)) return undefined;
   try {
@@ -127,26 +82,15 @@ function parseJsonBody(response: HttpResponse | undefined): unknown {
   }
 }
 
-/** How many leading comments to skip before deciding a body is not HTML. */
 const MAX_LEADING_COMMENTS = 8;
 
-/**
- * Does this body open as an HTML document?
- *
- * Skips a BOM and any leading comments and whitespace first. Matching the raw
- * prefix with `/^\s*(?:<!doctype html|<html)/i` was defeated by a nineteen-
- * character build-stamp comment above the doctype — routine output from build
- * tooling — and by `<!doctype  html>` or a newline inside the doctype, each of
- * which let a single-page app's catch-all shell be credited as a published
- * llms.txt, AGENTS.md or llms-full.txt.
- */
+/** Does this body open as an HTML document? Skips a BOM, leading comments and whitespace first. */
 function opensAsHtml(body: string): boolean {
   let at = body.charCodeAt(0) === 0xfeff ? 1 : 0;
   for (let skipped = 0; skipped <= MAX_LEADING_COMMENTS; skipped += 1) {
     while (at < body.length && WHITESPACE_CHAR.test(body.charAt(at))) at += 1;
     if (!body.startsWith('<!--', at)) break;
     const close = body.indexOf('-->', at + 4);
-    // An unterminated comment at the top of a document is not text either.
     if (close === -1) return true;
     at = close + 3;
   }
@@ -156,31 +100,19 @@ function opensAsHtml(body: string): boolean {
 
 const WHITESPACE_CHAR = /\s/;
 
-/**
- * A text document rather than an app shell. Single-page apps answer every path
- * with their HTML, so `/llms.txt` returning 200 proves nothing on its own.
- */
+/** A text document, not an app shell: a single-page app answers each path with its HTML. */
 export function looksLikeText(response: HttpResponse): boolean {
   if (response.body.length === 0) return false;
   if (opensAsHtml(response.body)) return false;
 
-  // The declared type, which was sitting unused in the response. Only decisive
-  // when the body opens with markup: a server that mislabels real markdown as
-  // text/html should not cost the site the document.
+  // The declared type decides only when the body opens with markup: a server can label markdown as
+  // text/html.
   const declared = response.headers.text('content-type').toLowerCase();
   const isMarkup = response.body.trimStart().startsWith('<');
   return !(isMarkup && (declared.includes('html') || declared.includes('xml')));
 }
 
-/**
- * How a response's outcome should be written in evidence.
- *
- * `HttpResponse.status` is 0 when no HTTP response was ever received — a
- * timeout, a refused destination, an abandoned origin — and five checks
- * interpolated it raw, so a transport failure read as `no llms.txt (HTTP 0)`:
- * a sentence that looks like a server reply and names a status that does not
- * exist. One helper, so the sentinel cannot leak again from a sixth site.
- */
+/** The outcome of a response for the evidence. A status of 0 means that no HTTP response came. */
 export function describeStatus(response: HttpResponse): string {
   if (response.status !== 0) return `HTTP ${response.status}`;
   const failure = response.failure;
@@ -188,21 +120,9 @@ export function describeStatus(response: HttpResponse): string {
   return failure.kind === 'timeout' ? 'no response: timed out' : `no response: ${failure.kind}`;
 }
 
-// ---------------------------------------------------------------------------
-// JSON-LD
-// ---------------------------------------------------------------------------
-
 const ORGANIZATION_TYPE = /^(?:Organization|OnlineStore|Corporation|LocalBusiness)$/i;
 
-/**
- * How deep a JSON-LD graph is walked, and how many nodes are visited.
- *
- * This is a document a stranger's server returned. A recursive walk of a deeply
- * nested one exhausts the call stack, and an enormous one wastes the scan's
- * whole time budget, so the traversals below are iterative and bounded. Real
- * structured data is a handful of levels deep; anything past the cap is not
- * markup an agent would read either.
- */
+/** The limits of a JSON-LD walk: a deep remote document can exhaust the stack or the time. */
 const MAX_JSON_LD_DEPTH = 64;
 const MAX_JSON_LD_NODES = 20_000;
 
@@ -211,10 +131,6 @@ interface JsonWalkFrame {
   readonly depth: number;
 }
 
-/**
- * Depth-first walk over a parsed JSON value, bounded in depth and node count.
- * Yields every object encountered, arrays transparently flattened.
- */
 function* walkJson(root: unknown): Generator<Readonly<Record<string, unknown>>> {
   const stack: JsonWalkFrame[] = [{ value: root, depth: 0 }];
   let visited = 0;
@@ -246,7 +162,6 @@ function* walkJson(root: unknown): Generator<Readonly<Record<string, unknown>>> 
   }
 }
 
-/** Every `@type` named anywhere in the graph. */
 function collectTypes(node: unknown, into: Set<string>): void {
   for (const record of walkJson(node)) {
     const declared = record['@type'];
@@ -256,7 +171,6 @@ function collectTypes(node: unknown, into: Set<string>): void {
   }
 }
 
-/** The first node in the graph whose `@type` matches. */
 function findNodeOfType(node: unknown, pattern: RegExp): Readonly<Record<string, unknown>> | null {
   for (const record of walkJson(node)) {
     const declared = record['@type'];
@@ -266,7 +180,7 @@ function findNodeOfType(node: unknown, pattern: RegExp): Readonly<Record<string,
   return null;
 }
 
-/** Summarise every JSON-LD block on a page. Unparseable blocks are counted, not thrown. */
+/** Summarise each JSON-LD block on a page. A block that does not parse is counted. */
 export function summarizeJsonLd(document: HtmlDocument): JsonLdSummary {
   const types = new Set<string>();
   let invalid = 0;
@@ -289,12 +203,7 @@ export function summarizeJsonLd(document: HtmlDocument): JsonLdSummary {
   return { blocks: blocks.length, types, invalid, organization, hasDateModified };
 }
 
-/**
- * Does any node carry `key` with a value that is a plausible date?
- *
- * `dateModified: ""`, `dateModified: null` and `dateModified: "TBD"` all have
- * the key; none of them says when the page changed.
- */
+/** Does a node have `key` with a value that can be a date? `""`, `null` and `"TBD"` cannot. */
 export function hasPlausibleDateDeep(node: unknown, key: string): boolean {
   for (const record of walkJson(node)) {
     const value = record[key];
@@ -307,13 +216,9 @@ export function hasPlausibleDateDeep(node: unknown, key: string): boolean {
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// OpenAPI
-// ---------------------------------------------------------------------------
-
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const;
 
-/** The fixed paths an OpenAPI document is looked for at, in the order they are tried. */
+/** The fixed paths where the scanner looks for an OpenAPI document, in order. */
 export const OPENAPI_KEYS: readonly ResourceKey[] = [
   'openapi',
   'openapiWellKnown',
@@ -322,11 +227,7 @@ export const OPENAPI_KEYS: readonly ResourceKey[] = [
   'apiDocs',
 ];
 
-/**
- * Every response that may hold the site's OpenAPI document, in the order they
- * are tried. The `Link` targets go first: the site declared them, while the
- * fixed paths are only conventions.
- */
+/** Each response that can hold the OpenAPI document. The `Link` targets of the site go first. */
 export function openApiResponses(
   resources: ResourceMap,
   linked: readonly HttpResponse[],
@@ -334,7 +235,6 @@ export function openApiResponses(
   return [...linked, ...OPENAPI_KEYS.map((key) => resources[key])];
 }
 
-/** The responses that can hold the OpenAPI document of the scanned site. */
 export function openApiCandidates(context: ScanContext): HttpResponse[] {
   return openApiResponses(context.resources, context.linkedApiDescriptions);
 }
@@ -351,10 +251,8 @@ function startsAsMarkup(body: string): boolean {
 const YAML_VERSION_KEY = /^["']?(?:openapi|swagger)["']?[ \t]*:/m;
 
 /**
- * True when a body looks like an OpenAPI or Swagger document at all.
- *
- * A document with sorted keys has megabytes of `components` before the version
- * key. An HTML page that answers every path can name the key.
+ * True when a body looks like an OpenAPI or Swagger document. A document with sorted keys has
+ * megabytes of `components` before the version key.
  */
 export function looksLikeOpenApi(response: HttpResponse): boolean {
   if (!response.ok) return false;
@@ -363,18 +261,14 @@ export function looksLikeOpenApi(response: HttpResponse): boolean {
   return !startsAsMarkup(body) && YAML_VERSION_KEY.test(body);
 }
 
-/**
- * True when the byte cap cut the body at an OpenAPI path, and the body is not
- * an HTML page.
- */
+/** True when the byte cap cut the body at an OpenAPI path, and the body is not an HTML page. */
 export function isCutOpenApi(response: HttpResponse): boolean {
   return response.ok && response.truncated && !startsAsMarkup(response.body);
 }
 
 /**
- * True when the part of a cut body that arrived is the start of an OpenAPI
- * document: it names the version key, or it is a JSON object that the server
- * sent as JSON. A document with sorted keys has the version key after the cap.
+ * True when a cut body is the start of an OpenAPI document: it names the version key, or it is a
+ * JSON object that the server sent as JSON.
  */
 export function isCutOpenApiDocument(response: HttpResponse): boolean {
   if (!response.ok || !response.truncated) return false;
@@ -382,13 +276,6 @@ export function isCutOpenApiDocument(response: HttpResponse): boolean {
   return startsAsJsonObject(response.body) && /json/i.test(response.headers.text('content-type'));
 }
 
-/**
- * Parse an OpenAPI document into the quality stats the checks report on.
- *
- * Every level walks through a validating accessor, because this is a document
- * a stranger's server returned: `paths` may be a string, an operation may be a
- * number, and `securitySchemes` may be an array.
- */
 /**
  * The time that the library has to resolve the references of one document.
  *
@@ -401,13 +288,8 @@ export function isCutOpenApiDocument(response: HttpResponse): boolean {
 const RESOLVE_TIMEOUT_MS = 3_000;
 
 /**
- * Options that keep a stranger's document from reaching anything.
- *
- * A `$ref` may point at any URL or file path, and a dereferencer follows them
- * by default: a spec published by the site under scan could point the scanner
- * at a cloud metadata address, or at a file on the machine running it. Only
- * references inside the document itself are followed; the rest are left as
- * they are, and a response behind one is simply not credited as typed.
+ * Options that keep the parser inside the document: by default the library follows a `$ref` to a
+ * URL or a file path, such as a cloud metadata address.
  */
 const OFFLINE_PARSE = {
   resolve: { external: false, file: false, http: false },
@@ -428,14 +310,23 @@ const RESOLVABLE_VERSION = '3.1.2';
 
 /** Selects the YAML parser of the library by its extension. No code reads the URL. */
 const YAML_DOCUMENT_URL = 'https://document.invalid/openapi.yaml';
+const JSON_DOCUMENT_URL = 'https://document.invalid/openapi.json';
 
 /**
- * Parse a YAML document with the parser that swagger-parser has.
- *
- * The library takes a URL, not text, so a resolver gives it the body. The
- * parser stops at a depth of 100. A validator walks an aliased value once per
- * alias, so a document with more values than characters is refused: only
- * aliases, or a cycle of them, can make one.
+ * Options that give the library the document as JSON text. The types of the library accept an
+ * object only when it is a valid document, and this document is not validated yet.
+ */
+function offlineParseOf(document: Readonly<Record<string, unknown>>): SwaggerParser.Options {
+  const text = JSON.stringify(document);
+  return {
+    ...OFFLINE_PARSE,
+    resolve: { ...OFFLINE_PARSE.resolve, body: { order: 1, canRead: true, read: () => text } },
+  };
+}
+
+/**
+ * Parse a YAML document with the parser of swagger-parser, which takes a URL. A document with more
+ * values than characters is refused: a validator walks an aliased value for each alias.
  */
 async function parseYamlObject(body: string): Promise<Readonly<Record<string, unknown>> | null> {
   const parser = new SwaggerParser();
@@ -444,9 +335,8 @@ async function parseYamlObject(body: string): Promise<Readonly<Record<string, un
       resolve: { ...OFFLINE_PARSE.resolve, body: { order: 1, canRead: true, read: () => body } },
     });
   } catch {
-    // `parse` also rejects a version that it does not know and a document
-    // with no `paths`. `api` has the document then, and `validateDocument`
-    // names the problem. After a YAML error, `api` is null.
+    // `parse` also rejects an unknown version and a document with no `paths`, but `api` then has
+    // the document.
   }
   const document = asRecord(parser.api);
   if (document === undefined || hasMoreValuesThan(document, body.length)) return null;
@@ -505,16 +395,12 @@ async function costProblem(source: Readonly<Record<string, unknown>>): Promise<s
 }
 
 interface ValidatedDocument {
-  /** The document with its references resolved, where the library resolved them. */
   readonly result: unknown;
   readonly validationProblem: string | null;
   readonly unvalidatedVersion: string | null;
 }
 
-/**
- * OpenAPI 3.1 and later permit `components` with no `paths`. The library
- * accepts a document with no `paths` only when it has `webhooks`.
- */
+/** The library accepts an OpenAPI 3.1 document with no `paths` only when it has `webhooks`. */
 function needsWebhooks(spec: Readonly<Record<string, unknown>>): boolean {
   return (
     spec['paths'] === undefined &&
@@ -538,26 +424,21 @@ async function validateDocument(
   source: Readonly<Record<string, unknown>>,
 ): Promise<ValidatedDocument> {
   const version = asString(spec['openapi']) ?? '';
-  // The library types its result as an OpenAPI document; the checks read it
-  // as the untrusted record it still is, so the value is re-checked, not cast.
+  // The result of the library is still untrusted data, so the checks validate it as a record.
   try {
-    const result: unknown = await SwaggerParser.validate(
-      structuredClone(source) as never,
-      OFFLINE_PARSE,
-    );
+    const result: unknown = await SwaggerParser.validate(JSON_DOCUMENT_URL, offlineParseOf(source));
     return { result, validationProblem: null, unvalidatedVersion: null };
   } catch (error) {
-    // The library refuses to resolve the references of a later 3.x version.
-    // A `$ref` resolves the same way in each 3.x version.
+    // A `$ref` resolves the same way in each 3.x version, also in a later version that the library
+    // refuses.
     const later = LATER_MINOR_VERSION.test(version);
     const resolvable = later ? { ...source, openapi: RESOLVABLE_VERSION } : source;
     let result: unknown;
     try {
-      result = await SwaggerParser.dereference(structuredClone(resolvable) as never, OFFLINE_PARSE);
+      result = await SwaggerParser.dereference(JSON_DOCUMENT_URL, offlineParseOf(resolvable));
     } catch {
-      // A reference that points nowhere stops dereferencing, but the document
-      // is still a published spec: summarise what was written, with every
-      // `$ref` left bare and therefore uncredited.
+      // A reference that points nowhere stops the dereference, but the document is still a
+      // published spec.
       result = spec;
     }
     return {
@@ -569,17 +450,8 @@ async function validateDocument(
 }
 
 /**
- * Parse an OpenAPI document into the quality stats the checks report on.
- *
- * Validation and `$ref` resolution are swagger-parser's -- the reference
- * implementation, validating against the official schemas for Swagger 2.0 and
- * OpenAPI 3.0/3.1. Honeyguide used to walk the document itself, resolving one
- * hop of local references by hand, and every review found another case it got
- * wrong: a pointer to nothing counted as a typed error, a duplicated
- * operationId went unnoticed, `paths` as a string was read as an object. A
- * document that fails validation is still a published spec, so it is still
- * summarised; the first validation problem travels with the summary and the
- * quality check reports it.
+ * Parse an OpenAPI document into the quality stats that the checks report. A document that fails
+ * validation is still a published spec: the summary covers it and carries the first problem.
  */
 export async function parseOpenApi(
   response: HttpResponse | undefined,
@@ -628,7 +500,6 @@ export async function parseOpenApi(
   };
 }
 
-/** The first thing the validator objected to, in one line. */
 function describeValidationError(error: unknown): string {
   const details = (error as { details?: unknown }).details;
   if (Array.isArray(details) && details.length > 0) {
@@ -640,7 +511,6 @@ function describeValidationError(error: unknown): string {
   return errorMessage(error).split('\n')[0] ?? 'invalid OpenAPI document';
 }
 
-/** Ids that appear more than once, in first-seen order. */
 function findDuplicates(values: readonly string[]): string[] {
   const seen = new Set<string>();
   const duplicated = new Set<string>();
@@ -652,12 +522,8 @@ function findDuplicates(values: readonly string[]): string[] {
 }
 
 /**
- * Does the operation declare a body schema for any 4xx/5xx response?
- *
- * The document is dereferenced by the time this runs, so a response that was a
- * local `$ref` is the response object itself, and one that pointed outside the
- * document is still a bare `$ref` -- and is not credited, because nothing was
- * fetched to know what it says.
+ * Does the operation declare a body schema for a 4xx or 5xx response? A `$ref` that points outside
+ * the document gets no credit.
  */
 function hasTypedErrorResponse(operation: Readonly<Record<string, unknown>>): boolean {
   const responses = asRecord(operation['responses']);
@@ -685,29 +551,19 @@ function collectOAuthScopes(spec: Readonly<Record<string, unknown>>): string[] {
   return [...scopes];
 }
 
-/** Scope names published in OAuth discovery metadata. */
 export function scopesFromDiscovery(response: HttpResponse | undefined): string[] {
   const parsed = parseJsonBody(response);
   return isRecord(parsed) ? stringsOf(parsed['scopes_supported']) : [];
 }
 
-/**
- * Normalised page text, for telling one page from another.
- *
- * A site that answers every URL with its homepage would otherwise "have" every
- * page anyone asks about. Two thousand characters is enough to distinguish
- * real pages and cheap to compare.
- */
+/** Normalised page text, to tell one page from another. */
 export function normalisedText(response: HttpResponse): string {
-  return pageDocument(response).mainText.slice(0, 2000);
+  return pageDocument(response).mainText.slice(0, PAGE_TEXT_SAMPLE_CHARS);
 }
 
 const parsedPages = new WeakMap<HttpResponse, HtmlDocument>();
 
-/**
- * The parsed body of a response, parsed on the first call only. Several checks
- * read the same page, and a body can be megabytes.
- */
+/** The parsed body of a response, parsed on the first call only. */
 export function pageDocument(response: HttpResponse): HtmlDocument {
   let document = parsedPages.get(response);
   if (document === undefined) {
@@ -717,20 +573,11 @@ export function pageDocument(response: HttpResponse): HtmlDocument {
   return document;
 }
 
-/** The parsed body of a page that answered, and an empty document for one that did not. */
 export function okDocument(response: HttpResponse): HtmlDocument {
   return response.ok ? pageDocument(response) : HtmlDocument.parse('');
 }
 
-/**
- * Is this 200 actually the site's catch-all rather than the page asked for?
- *
- * Whatever the site returns for a path that certainly does not exist is its
- * fallback, and a page matching it is that fallback. Without this, a catch-all
- * site was credited with "/pricing page with real content" and "/cart renders
- * server-side" in the same report that flagged its soft 404 and refused to
- * credit its about page — three answers to one question.
- */
+/** Is this 200 the catch-all page of the site: the response to a path that does not exist? */
 export function isCatchAllPage(context: ScanContext, response: HttpResponse): boolean {
   if (!response.ok) return false;
   const body = normalisedText(response);
@@ -740,26 +587,13 @@ export function isCatchAllPage(context: ScanContext, response: HttpResponse): bo
   return body === normalisedText(context.originHome);
 }
 
-/**
- * The least main-content text a trust page needs before it counts as real.
- *
- * The count covers only the page's own copy (`<main>`, or the body without
- * header, nav, footer and aside), because a shared menu makes all pages look
- * alike. A real contact page is a few hundred characters of address, hours
- * and email.
- */
+/** The least `mainText` that a trust page needs. A shared menu makes all pages look alike. */
 export const TRUST_PAGE_MIN_CHARS = 200;
 
-// ---------------------------------------------------------------------------
-// Platform-provided agent surfaces
-// ---------------------------------------------------------------------------
-
-/** What a storefront platform declares inline about its MCP/WebMCP support. */
+/** What a storefront platform declares inline about its MCP and WebMCP support. */
 export interface StorefrontMcp {
   readonly platform: 'Shopify';
-  /** The JSON-RPC endpoint the storefront names, when it names one. */
   readonly endpoint: string | null;
-  /** Tool names the storefront declares for its WebMCP adapter to register. */
   readonly tools: readonly string[];
 }
 
@@ -768,16 +602,8 @@ const SHOPIFY_MCP_ENDPOINT = /window\.Shopify\.MCP\.mcpEndpoint\s*=\s*"((?:[^"\\
 const SHOPIFY_MCP_TOOLS = /window\.Shopify\.MCP\.tools\s*=\s*(\[)/;
 
 /**
- * Shopify switches WebMCP on for every storefront by writing an inline
- * `window.Shopify.MCP = { enabled, mcpEndpoint, tools }` block and a bootstrap
- * that loads its adapter, which registers those tools at runtime. The
- * registration itself is invisible to a fetch-based scan, but the declaration
- * is plain markup, and a scan that ignored it told every Shopify merchant they
- * had no WebMCP when the article they were reading said it was already on.
- *
- * Read strictly: the exact property writes, the endpoint as a JSON string, and
- * the tools as a JSON array that parses. A theme that merely mentions
- * `Shopify.MCP` in prose declares nothing.
+ * Shopify writes an inline `window.Shopify.MCP = { enabled, mcpEndpoint, tools }` block in each
+ * storefront. The read is strict: a theme that only mentions `Shopify.MCP` declares nothing.
  */
 export function storefrontMcp(context: ScanContext): StorefrontMcp | null {
   for (const body of context.document.inlineScriptBodies()) {
@@ -799,7 +625,6 @@ function unescapeJsonString(escaped: string): string | null {
   }
 }
 
-/** The `tools = [...]` array, parsed as JSON from its opening bracket to the matching close. */
 function declaredToolNames(body: string): string[] {
   const match = SHOPIFY_MCP_TOOLS.exec(body);
   if (match === null) return [];
@@ -818,11 +643,15 @@ function declaredToolNames(body: string): string[] {
     .filter((name): name is string => typeof name === 'string' && name !== '');
 }
 
-/** Index of the `]` closing the array that opens at `start`, honouring JSON strings. */
+/** The index of the `]` that closes the array at `start`. Skips JSON strings. */
 function matchingBracket(text: string, start: number): number {
   let depth = 0;
   let inString = false;
-  for (let index = start; index < text.length && index < start + 1_000_000; index += 1) {
+  for (
+    let index = start;
+    index < text.length && index < start + MAX_TOOLS_ARRAY_CHARS;
+    index += 1
+  ) {
     const char = text.charAt(index);
     if (inString) {
       if (char === '\\') index += 1;
@@ -839,47 +668,22 @@ function matchingBracket(text: string, start: number): number {
   return -1;
 }
 
-// ---------------------------------------------------------------------------
-// Surface detection
-// ---------------------------------------------------------------------------
-
 const API_PROSE = /\b(?:api reference|api docs|developer docs|rest api|graphql)\b/i;
 const API_LINK_PATH = /(?:\/docs\/api|\/api\/docs)/i;
 
-/**
- * An llms.txt line that points at an API, rather than one that mentions the word.
- *
- * `\bapi\b` matched "No public api yet." and turned four protocol checks from
- * `na` into `fail`, which then told a bakery to publish an OpenAPI document.
- * These require the shape of a reference: a heading, a link, or a named
- * artefact — not the noun on its own.
- */
+/** An llms.txt line that points at an API: a heading, a link or a named artefact, not the word. */
 const LLMS_API_HEADING = /^[ \t]*#{1,6}[ \t].*\bapi\b/i;
 const LLMS_API_TERM = /\b(?:openapi|graphql|rest api|api reference|api docs|api endpoint)\b/i;
 const API_WORD = /\bapi\b/i;
 
-/**
- * Does a markdown link target on this line point at an API?
- *
- * The link target is sliced out and tested on its own rather than matched with
- * `/\]\([^)\n]{0,2048}\bapi\b/`. A bounded negated class followed by a literal
- * the class can also match is the backtracking shape this codebase keeps
- * reinventing: `](` repeated cost 320ms over 150 KB, and the regex property test
- * caught it where five reviews had not.
- */
+/** Does a link target on this line point at an API? Sliced: a bounded pattern backtracks. */
 function linkTargetMentionsApi(line: string): boolean {
   let at = 0;
   for (;;) {
     at = line.indexOf('](', at);
     if (at === -1) return false;
     const close = line.indexOf(')', at + 2);
-    // Bounded whether or not the target is closed, and the cursor advances
-    // PAST it rather than by two. An unbounded slice per `](` was quadratic in
-    // both time and allocation: on 150 KB of `](` the scan took 1149ms where
-    // the regex it replaced took 382ms, so the fix for a ReDoS was three times
-    // slower than the ReDoS. Applying the bound only to the unclosed case left
-    // it inert on every real link, and the comment claiming otherwise stood
-    // for a pass.
+    // A slice without a limit for each `](` is quadratic.
     const limit = at + 2 + MAX_LINK_TARGET;
     const end = Math.min(close === -1 ? line.length : close, limit);
     if (API_WORD.test(line.slice(at + 2, end))) return true;
@@ -887,18 +691,9 @@ function linkTargetMentionsApi(line: string): boolean {
   }
 }
 
-/** The longest link target worth reading. Real ones are a fraction of this. */
 const MAX_LINK_TARGET = 2048;
 
-/**
- * Deliberately line-by-line rather than one multi-line pattern.
- *
- * `(?:^|\n)\s*#{1,6}` looks harmless and is quadratic: `\s` matches `\n`, so
- * from every newline the engine runs to the end of the whitespace run and then
- * backtracks one character at a time. 64 KiB of blank lines in a
- * site-controlled `llms.txt` cost seconds of blocked event loop. Anchoring each
- * line with `^[ \t]*` keeps the whitespace run out of the pattern entirely.
- */
+/** Line by line: `(?:^|\n)\s*#{1,6}` is quadratic on blank lines, because `\s` matches `\n`. */
 function mentionsApiSurface(body: string): boolean {
   if (LLMS_API_TERM.test(body)) return true;
   for (const line of body.split('\n')) {
@@ -907,14 +702,13 @@ function mentionsApiSurface(body: string): boolean {
   return false;
 }
 
-/** Does this site expose an API at all? Drives which protocol checks apply. */
+/** Does this site have an API? The answer decides which protocol checks apply. */
 export function hasApiSurface(context: ScanContext): boolean {
   if (context.openapi !== null) return true;
   const { resources } = context;
   if (openApiCandidates(context).some(looksLikeOpenApi)) return true;
   if (openApiCandidates(context).some(isCutOpenApiDocument)) return true;
-  // `{}` at a well-known path is a catch-all answering JSON, not an API. Each
-  // document has to carry at least one of the fields its specification names.
+  // `{}` at a well-known path is a catch-all that answers JSON, not an API.
   if (
     isUsefulJsonDocument(resources.apiCatalog, REQUIRED_FIELDS.apiCatalog) ||
     isUsefulJsonDocument(
@@ -928,9 +722,7 @@ export function hasApiSurface(context: ScanContext): boolean {
   ) {
     return true;
   }
-  // `looksLikeText` because a single-page app answers /llms.txt with its own
-  // HTML shell, and an `href="https://api.example.com"` in that shell is not a
-  // claim the site makes about having an API.
+  // `looksLikeText`, because the HTML shell of a single-page app can link to an API host.
   const { llms } = resources;
   if (llms.ok && looksLikeText(llms) && mentionsApiSurface(llms.body)) return true;
   return linksShowApi(context);
@@ -939,7 +731,7 @@ export function hasApiSurface(context: ScanContext): boolean {
 function linksShowApi(context: ScanContext): boolean {
   const hrefs = context.document.links();
   if (hrefs.length === 0) return false;
-  // Relative links resolve against the page itself, which may sit below a redirect.
+  // Relative links resolve against the page itself, which can be the target of a redirect.
   const links = hrefs.flatMap((link) => {
     try {
       return [new URL(link.href, context.page.url)];
@@ -947,9 +739,8 @@ function linksShowApi(context: ScanContext): boolean {
       return [];
     }
   });
-  // A `developer.` or `api.` host counts only below the host where the homepage
-  // landed, without `www.`. Without a public-suffix list, a parent such as `co.uk`
-  // is not safe, so a sibling of `blog.example.com` does not count.
+  // A `developer.` or `api.` host counts only below the host of the final homepage URL. Without a
+  // public-suffix list, a parent such as `co.uk` is not safe.
   const site = siteDomain(new URL(context.finalOrigin).hostname);
   const isSiteSubdomain = (url: URL, prefix: RegExp): boolean => {
     const host = withoutTrailingDot(url.hostname);
@@ -960,8 +751,8 @@ function linksShowApi(context: ScanContext): boolean {
   ) {
     return true;
   }
-  // A documentation site such as MDN says "API reference" about APIs it does
-  // not serve, so the prose counts only next to a link to an API document.
+  // A documentation site says "API reference" about APIs that it does not serve, so the text counts
+  // only next to a link to an API document.
   return (
     API_PROSE.test(context.text) &&
     links.some((url) => API_DOCUMENT_PATH.test(url.pathname) || isSiteSubdomain(url, /^api\./i))
@@ -972,8 +763,7 @@ const withoutTrailingDot = (host: string): string => host.replace(/\.$/, '');
 
 const siteDomain = (host: string): string => withoutTrailingDot(host).replace(/^www\./, '');
 
-// A bare `graphql` or `swagger` segment deeper in a path is often a tag or a
-// category page about that word, so it counts only at the root or under `/api`.
+// A `graphql` or `swagger` segment deeper in a path is often a tag or a category page.
 const API_DOCUMENT_PATH =
   /\/(?:openapi|swagger)\.(?:json|ya?ml)$|\/(?:api-reference|api-docs|redoc)(?:\/|$)|^(?:\/api)?\/(?:openapi|swagger|graphql|graphiql)\/?$/i;
 
@@ -981,10 +771,7 @@ const PURCHASE_PATHS: ReadonlySet<string> = new Set(['/cart', '/checkout']);
 const ADD_TO_CART = /add to (?:cart|bag)/i;
 const PURCHASE_INTENT = /\b(?:add to cart|buy now|shop now)\b/i;
 
-/**
- * Does this site sell something? A link to `/payments/checkout` is a marketing
- * page, not a store, so a purchase path has to be at the root of the site.
- */
+/** Does this site sell something? A purchase path must be at the root of the site. */
 export function looksLikeCommerce(context: ScanContext): boolean {
   const { resources } = context;
   if (
@@ -999,8 +786,7 @@ export function looksLikeCommerce(context: ScanContext): boolean {
 
   if (ADD_TO_CART.test(context.text) || hasRootPurchaseLink(context)) return true;
 
-  // Product plus Offer markup alone is common on SaaS sites, so it needs a
-  // purchase path alongside it before it counts as commerce.
+  // Product and Offer markup alone is common on SaaS sites, so it also needs a purchase path.
   const hasProduct = types.some((type) => /^(?:Product|AggregateOffer)$/i.test(type));
   const hasOffer = types.some((type) => /^Offer$/i.test(type));
   return hasProduct && hasOffer && PURCHASE_INTENT.test(context.text);
@@ -1017,7 +803,6 @@ function hasRootPurchaseLink(context: ScanContext): boolean {
   });
 }
 
-/** A one-line description of a UCP profile for the evidence string. */
 export function describeUcp(response: HttpResponse): string {
   const profile = parseJsonObject(response.body);
   if (profile === null) return 'UCP profile present (unparseable JSON)';
@@ -1032,11 +817,7 @@ export function describeUcp(response: HttpResponse): string {
   return `UCP ${version}${listed}`;
 }
 
-// ---------------------------------------------------------------------------
-// Misc
-// ---------------------------------------------------------------------------
-
-/** Elements carrying an attribute, excluding any inside a code-sample container. */
+/** The elements with an attribute, except those inside a code-sample container. */
 export function elementsWithAttribute(
   document: HtmlDocument,
   attribute: string,

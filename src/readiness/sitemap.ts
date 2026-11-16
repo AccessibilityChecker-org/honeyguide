@@ -1,13 +1,7 @@
 /**
- * Fetch and read a site's XML sitemap.
- *
- * The sitemaps robots.txt declares come first, then `/sitemap.xml`. A sitemap
- * index is followed two levels down. A sample of the listed pages is then
- * requested, because a sitemap that lists dead URLs tells an agent nothing.
- *
- * Every request goes through the scan's HTTP client, so the URL policy and the
- * scan budget apply to each of them. The counts below keep the cost of a large
- * site close to the cost of a small one.
+ * Fetch and read the XML sitemap of a site: the sitemaps that robots.txt declares, then
+ * `/sitemap.xml`. The scan follows an index two levels down, and requests a sample of the listed
+ * pages.
  */
 
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
@@ -15,18 +9,16 @@ import { carriesNoEvidence } from '../net/http-client.js';
 import { describeStatus } from './support.js';
 import type { SitemapReport, SitemapSample } from './types.js';
 
-/** Declared sitemaps tried before `/sitemap.xml`. A site can declare hundreds. */
+/** The declared sitemaps that the scan tries before `/sitemap.xml`. */
 const MAX_DECLARED_SITEMAPS = 3;
-/** Files read below one index, on both levels together. Each one can be megabytes. */
+/** The files that the scan reads below one index, on both levels together. */
 const MAX_CHILD_SITEMAPS = 3;
-/** Listed pages requested to verify that the sitemap points at live URLs. */
+/** The listed pages that the scan requests to verify that the URLs are live. */
 const SAMPLED_URLS = 3;
-/** The leading part of a sitemap is enough to find the first few `<loc>` entries. */
+/** The start of a sitemap is sufficient to find the first `<loc>` entries. */
 const SITEMAP_MAX_BYTES = 512 * 1024;
-/** A sampled page is graded on its status only. */
 const SAMPLE_MAX_BYTES = 16 * 1024;
 
-/** Which XML document a sitemap body is, or why it is not one. */
 type SitemapKind = 'urlset' | 'index' | 'html' | 'gzip' | 'not-xml';
 
 interface ParsedSitemap {
@@ -34,10 +26,9 @@ interface ParsedSitemap {
   readonly locs: readonly string[];
 }
 
-/** The origin a sitemap belongs to, and the sitemaps its robots.txt declares. */
 export interface SitemapTarget {
   readonly origin: string;
-  /** Where the homepage landed. `/sitemap.xml` and a relative `Sitemap:` URL resolve against it. */
+  /** The origin of the final homepage URL. `/sitemap.xml` and a relative `Sitemap:` URL resolve against it. */
   readonly finalOrigin: string;
   readonly declared: readonly string[];
   readonly maxBytes: number;
@@ -52,7 +43,6 @@ interface Attempt {
 interface Findings {
   readonly problems: string[];
   compressed: boolean;
-  /** A refused request that decided the result. */
   incomplete: boolean;
 }
 
@@ -70,12 +60,11 @@ export async function fetchSitemap(
 
   const declared = resolveDeclared(target.declared, target.finalOrigin);
   const tried = declared.slice(0, MAX_DECLARED_SITEMAPS);
-  // Together, because a declared sitemap that hangs must not hold up the next one.
+  // In parallel, because a declared sitemap that hangs must not delay the next one.
   const attempts = await Promise.all(tried.map(attempt));
   const declaredSitemap = firstSitemap(attempts, target, findings);
   const sourceDeclared = declaredSitemap !== null;
   const fallback = `${target.finalOrigin}/sitemap.xml`;
-  // A declared `/sitemap.xml` that failed does not need a second request.
   const chosen =
     declaredSitemap ??
     (tried.includes(fallback) ? null : firstSitemap([await attempt(fallback)], target, findings));
@@ -103,13 +92,7 @@ export async function fetchSitemap(
 const isSitemap = (parsed: ParsedSitemap | null): boolean =>
   parsed?.kind === 'urlset' || parsed?.kind === 'index';
 
-/**
- * The first sitemap that lists a URL of the site, else the first readable one.
- * Each attempt before it says why it failed.
- *
- * A site can declare a sitemap of another host first, and the order of the
- * `Sitemap:` lines must not decide the grade.
- */
+/** The first sitemap that lists a URL of the site. A site can declare one of another host first. */
 function firstSitemap(
   attempts: readonly Attempt[],
   target: SitemapTarget,
@@ -122,7 +105,7 @@ function firstSitemap(
     if (result === chosen) return result;
     record(result, findings);
   }
-  // A declared sitemap that was never requested could have been the one.
+  // A declared sitemap that the scan did not request could be the right one.
   if (attempts.some(({ response }) => carriesNoEvidence(response.failure))) {
     findings.incomplete = true;
   }
@@ -139,10 +122,7 @@ function record({ url, response, parsed }: Attempt, findings: Findings): void {
   findings.problems.push(`${url}: ${KIND_PROBLEMS[parsed.kind]}`);
 }
 
-/**
- * The declared URLs, absolute and each one once. robots-parser keeps a relative
- * `Sitemap: /sitemap.xml` as written, and the HTTP client refuses a relative URL.
- */
+/** The declared URLs, absolute and without duplicates. robots-parser keeps a relative URL. */
 function resolveDeclared(declared: readonly string[], origin: string): string[] {
   const unique = new Set<string>();
   for (const url of declared) {
@@ -154,8 +134,7 @@ function resolveDeclared(declared: readonly string[], origin: string): string[] 
 
 const KIND_PROBLEMS: Readonly<Record<Exclude<SitemapKind, 'urlset' | 'index'>, string>> = {
   html: 'an HTML page, not an XML sitemap',
-  // The HTTP client decodes a gzip Content-Encoding, but a `.xml.gz` file is
-  // gzip data in the body itself, which the scanner does not decompress.
+  // The HTTP client decodes a gzip Content-Encoding, but a `.xml.gz` file is gzip data in the body.
   gzip: 'a gzip-compressed file, which the scanner does not decompress',
   'not-xml': 'not an XML sitemap (no <urlset> or <sitemapindex> root)',
 };
@@ -164,11 +143,10 @@ const TOO_DEEP = 'a sitemap index 2 levels below the first, which the scanner do
 
 interface Child {
   readonly url: string;
-  /** True for a file that a child index lists. */
   readonly nested: boolean;
 }
 
-/** The files of an index that are on the site and not yet seen. Each one is then seen. */
+/** The files of an index that are on the site and not seen. The call marks each one as seen. */
 function unseenChildren(
   locs: readonly string[],
   target: SitemapTarget,
@@ -187,11 +165,10 @@ interface IndexWalk {
   readonly target: SitemapTarget;
   readonly attempt: (url: string) => Promise<Attempt>;
   readonly findings: Findings;
-  /** Each URL is requested once, so an index that lists itself costs nothing more. */
+  /** The scan requests each URL once, so an index that lists itself costs no more. */
   readonly seen: Set<string>;
 }
 
-/** Read one file below an index: its page URLs, or the files of a child index to read next. */
 async function readChild(
   child: Child,
   { target, attempt, findings, seen }: IndexWalk,
@@ -208,10 +185,8 @@ async function readChild(
 }
 
 /**
- * Read the files below an index one at a time, and stop once there are URLs to sample.
- *
- * The protocol defines an index as a list of sitemap files, but large sites
- * list an index in an index. The files of such a child come next, one level only.
+ * Read the files below an index in sequence, until URLs are available. Large sites list an index in
+ * an index, so the files of such a child come next, one level only.
  */
 async function readChildren(
   index: { readonly url: string; readonly locs: readonly string[] },
@@ -229,12 +204,12 @@ async function readChildren(
     pending.unshift(...file.next);
     refused ||= file.refused;
   }
-  // An index with no URLs says nothing when a child it needed was not requested.
+  // An index without URLs is not evidence when the scan did not request a child.
   if (urls.length === 0 && refused) walk.findings.incomplete = true;
   return urls;
 }
 
-/** At most `limit` distinct URLs on the scanned site. A sitemap is no reason to contact another one. */
+/** At most `limit` distinct URLs on the scanned site: a sitemap is no reason to contact another. */
 function onSite(urls: readonly string[], target: SitemapTarget, limit: number): string[] {
   const unique = new Set<string>();
   for (const url of urls) {
@@ -271,17 +246,12 @@ function parseResponse(response: HttpResponse): ParsedSitemap | null {
 }
 
 const GZIP_TYPE = /\bgzip\b/;
-/** The first gzip byte, which survives UTF-8 decoding; the second does not. */
+/** The first gzip byte, which stays the same after UTF-8 decoding. */
 const GZIP_MAGIC = '\u001f';
 
 /**
- * Read the root element and the `<loc>` entries of a sitemap.
- *
- * No XML library is a runtime dependency, and a sitemap needs only this much.
- * The scan is `indexOf`-based and linear in the body, because the body is
- * site-controlled and a backtracking pattern over it can block the event loop.
- * `<loc>` counts only with the root element's prefix, so an extension such as
- * `<image:loc>` is not read as a page URL.
+ * Read the root element and the `<loc>` entries of a sitemap with `indexOf`, linear in the body.
+ * `<loc>` counts only with the prefix of the root element.
  */
 function parseSitemapXml(body: string): ParsedSitemap {
   const root = rootElement(body);
@@ -298,7 +268,6 @@ function parseSitemapXml(body: string): ParsedSitemap {
   };
 }
 
-/** The first element name and where its start tag ends, past prolog, comments and doctype. */
 function rootElement(body: string): { name: string; end: number } | null {
   let open = body.indexOf('<');
   while (open !== -1) {
@@ -315,7 +284,7 @@ function rootElement(body: string): { name: string; end: number } | null {
   return null;
 }
 
-/** Markup before the root element, and where each kind ends. The comment comes before `<!`. */
+/** The markup before the root element, and the end of each kind. The comment comes before `<!`. */
 const MARKUP_TERMINATORS: readonly (readonly [string, string])[] = [
   ['<?', '?>'],
   ['<!--', '-->'],
@@ -325,10 +294,7 @@ const MARKUP_TERMINATORS: readonly (readonly [string, string])[] = [
 const ELEMENT_NAME = /^[A-Za-z_][\w.:-]*/;
 const MAX_NAME_LENGTH = 128;
 
-/**
- * The URL in every `<tag>...</tag>` in the body, from `from` on. The URL parser
- * encodes or drops a control character, which a terminal can run as an escape.
- */
+/** The URL in each `<tag>...</tag>`. The URL parser encodes or removes a control character. */
 function urlsOf(body: string, tag: string, from: number): string[] {
   const open = `<${tag}>`;
   const close = `</${tag}>`;

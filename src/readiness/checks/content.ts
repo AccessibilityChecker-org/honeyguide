@@ -1,10 +1,8 @@
-/**
- * Content checks: once an agent is in, is there real, structured,
- * server-rendered content to read?
- */
+/** Content checks: does the site serve real, structured, server-rendered content? */
 
 import type { HtmlDocument } from '../../html/document.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
+import { defineChecks } from '../types.js';
+import type { CheckResult, ScanContext } from '../types.js';
 import { isChallengePage } from '../bot-protection.js';
 
 const SPA_ROOT_IDS: ReadonlySet<string> = new Set(['root', 'app', '__next', '__nuxt']);
@@ -58,10 +56,8 @@ function serverRenderedContent(context: ScanContext): CheckResult {
     const missingH1 = hasH1 ? '' : ', no H1';
     return { status: 'partial', evidence: `only ${length} chars of text in raw HTML${missingH1}` };
   }
-  // A short page is only a client-rendering failure if there is client
-  // rendering to blame. A complete document with no app shell and no scripts is
-  // thin, not broken, and calling it broken both misdirects the fix and
-  // suppresses the readable floor that exists for exactly this case.
+  // A short page with no app shell and no scripts is thin, not a client-rendering failure, and the
+  // readable floor applies to it.
   const spaRoot = hasSpaMountPoint(context.document);
   const hasScripts = context.document.has('script');
   if (spaRoot || hasScripts) {
@@ -243,13 +239,14 @@ function pathOf(url: string): string {
   }
 }
 
-export const contentChecks: readonly CheckDefinition[] = [
+export const contentChecks = defineChecks([
   {
     id: 'server-rendered-content',
     name: 'Content without JavaScript',
     category: 'content',
     bucket: 'core',
     weight: 13,
+    audiences: ['browser_agent_usability'],
     remediation:
       'The HTML your server sends does not carry the page. Make sure the initial response already contains the main content and an H1: render it on the server (SSR or prerendering) if it currently waits on JavaScript, or put the substance an agent needs into the markup if the page is simply thin.',
     run: serverRenderedContent,
@@ -260,6 +257,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     category: 'content',
     bucket: 'core',
     weight: 5,
+    audiences: ['ai_search_visibility'],
     remediation:
       'Set a descriptive <title>, html lang, meta description, a canonical URL, and og:image plus og:type. Agents use these six signals for entity resolution and attribution.',
     run: documentMetadata,
@@ -270,6 +268,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     category: 'content',
     bucket: 'core',
     weight: 4,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Use exactly one H1 and do not skip levels (H2 to H4). Agents reconstruct your page outline from headings.',
     run: headingHierarchy,
@@ -280,6 +279,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     category: 'content',
     bucket: 'core',
     weight: 4,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Wrap page regions in <main>, <nav>, <header>, <footer> (or ARIA landmark roles). Landmarks are how agents orient before acting.',
     run: semanticLandmarks,
@@ -290,6 +290,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     category: 'content',
     bucket: 'core',
     weight: 4,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Replace "click here" and "learn more" links with text naming the destination. An agent scanning the link list must know where each one goes.',
     run: linkTextQuality,
@@ -300,6 +301,7 @@ export const contentChecks: readonly CheckDefinition[] = [
     category: 'content',
     bucket: 'core',
     weight: 4,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Give informative images an alt attribute (empty alt="" for decorative ones). Agents cannot see pixels they are not told about.',
     run: imageAltCoverage,
@@ -310,8 +312,9 @@ export const contentChecks: readonly CheckDefinition[] = [
     category: 'content',
     bucket: 'extended',
     weight: 2,
+    audiences: ['browser_agent_usability'],
     remediation:
       'Server-side render interior pages, not just the homepage. Sites that render only the front door look fine to a spot-check but strand agents one click in.',
     run: interiorPagesRender,
   },
-];
+]);

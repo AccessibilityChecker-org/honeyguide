@@ -3,16 +3,11 @@ import { AGENT_IMPACT } from '../severity.js';
 import { accessibleName, withinControl } from '../dom-utils.js';
 
 /**
- * An actionable element HAS a name, but the name does not let an agent tell
- * what it does. Conformance tooling checks only that a name EXISTS, so
- * "click here" passes everywhere.
+ * An actionable element has a name, but the name does not tell an agent what the element does.
  *
- * Two tiers, because WCAG 2.4.4 explicitly permits generic link text when the
- * surrounding context disambiguates it:
- *   - VIOLATION for names meaningless in any context (bare punctuation and
- *     arrows, "click here", "link", "button")
- *   - NEEDS-REVIEW for context-dependent generics ("read more", "view"), which
- *     are often fine and are a frequent agent tripwire
+ * WCAG 2.4.4 permits generic link text when the context makes it clear. So a name without meaning
+ * in each context ("click here", "link", an arrow) is a violation, and a generic name that depends
+ * on context ("read more", "view") is needs-review.
  */
 const MEANINGLESS_NAMES: ReadonlySet<string> = new Set([
   'click here',
@@ -26,13 +21,7 @@ const MEANINGLESS_NAMES: ReadonlySet<string> = new Set([
   '...',
 ]);
 
-/**
- * Does this label contain a letter or a digit in ANY writing system?
- *
- * The Unicode property escapes are what make this script-independent: an
- * ASCII-only test reports every short Cyrillic, CJK or Devanagari label as
- * meaningless.
- */
+/** A letter or a digit in each script: an ASCII-only test reports short Cyrillic or CJK labels. */
 function hasLetterOrDigit(name: string): boolean {
   return /[\p{L}\p{N}]/u.test(name);
 }
@@ -69,10 +58,8 @@ export const ambiguousControlName = defineRule({
   evaluate(node: Element) {
     const name = accessibleName(node).toLowerCase().replace(/\s+/g, ' ').trim();
     this.data({ name });
-    if (name === '') return true; // a missing name is conformance tooling's job, not ours
+    if (name === '') return true; // conformance tools report a missing name
     if (MEANINGLESS_NAMES.has(name)) return false;
-    // Bare punctuation or arrow glyphs. Tested for the ABSENCE of letters in
-    // any script, not the absence of ASCII: "Да", "保存" and "送信" are names.
     if (name.length <= 3 && !hasLetterOrDigit(name)) return false;
     if (CONTEXT_DEPENDENT_NAMES.has(name)) return undefined;
     return true;

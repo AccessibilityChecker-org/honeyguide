@@ -4,9 +4,8 @@ import path from 'node:path';
 const DEFAULT_RELATIVE_DIR = '../agent-accessibility/study/checkout-agent/output';
 
 /**
- * Resolve the directory of captured agent runs that the validation reads.
- * An empty argument (`npm run validate -- ''`) also selects the default
- * corpus, so it never scans the current directory by accident.
+ * Resolve the directory of captured agent runs that the validation reads. An empty argument (`npm
+ * run validate -- ''`) also selects the default corpus, so it never scans the current directory.
  */
 export const agentOutputDir = (arg: string | undefined, repoRoot: string): string => {
   if (arg === undefined || arg === '') return path.resolve(repoRoot, DEFAULT_RELATIVE_DIR);

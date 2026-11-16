@@ -1,30 +1,14 @@
 /**
- * Fix guidance for the readiness checks: what is wrong, why an agent cares, and
- * what to do about it.
- *
- * `remediation` on each check is one sentence, which is enough to score a site
- * and nowhere near enough to fix one. This catalog carries the longer form:
- *
- *   problem   one sentence naming what is wrong, for a work list heading
- *   meaning   why an agent cares, in plain language
- *   steps     the ordered fix
- *   good/bad  copyable samples, so somebody recognises their own markup
- *   docs      the spec, for whoever wants the source
- *   standards published specs the check measures against
- *   wcag      the accessibility criterion, on the few checks that restate one
- *
- * Kept separate from the check definitions so the check files stay readable as
- * logic. `honeyguide/readiness` exports it, so a consumer can build a reference
- * table without running a scan.
- *
- * A test asserts that every check id has an entry here and that no entry is
- * orphaned, so this catalog and the check registry cannot drift apart.
+ * Fix guidance for the readiness checks. `honeyguide/readiness` exports the catalog, so a consumer
+ * can build a reference table without a scan. A test checks that each check id has one entry here
+ * and that each entry has a check.
  */
 
-import type { GuidanceEntry } from './types.js';
+import type { CheckId, GuidanceEntry } from './types.js';
 
-export const GUIDANCE: Readonly<Record<string, GuidanceEntry>> = {
-  // --- discovery ---------------------------------------------------------
+/** The fix guidance of each check, by check id. */
+export const GUIDANCE: Readonly<Record<CheckId, GuidanceEntry>> = {
+  // Discovery
   'http-accessibility': {
     problem: 'Your homepage does not answer a plain HTTP request cleanly',
     standards: ['RFC 9110'],
@@ -184,7 +168,7 @@ Location: https://example.com/products/widget`,
       code: '<meta http-equiv="refresh" content="0; url=/products/widget">',
     },
   },
-  // --- content -----------------------------------------------------------
+  // Content
   'server-rendered-content': {
     problem: 'The page is empty until JavaScript runs, and many agents never run it',
     partialProblem: 'There is very little text on the page for an agent to work with',
@@ -376,7 +360,7 @@ Location: https://example.com/products/widget`,
     ],
   },
 
-  // --- security ----------------------------------------------------------
+  // Security
   'https-transport': {
     problem: 'HTTPS is served without HSTS, so the first request can still be downgraded',
     standards: ['RFC 6797', 'RFC 9110'],
@@ -417,7 +401,7 @@ Content-Security-Policy: frame-ancestors 'self'`,
     },
     docs: { label: 'OWASP secure headers', url: 'https://owasp.org/www-project-secure-headers/' },
   },
-  // --- machine-readable content ------------------------------------------
+  // Machine-readable content
   'llms-txt': {
     problem: 'No llms.txt, so nothing tells a model what you offer or where to look',
     standards: ['llms.txt'],
@@ -641,7 +625,7 @@ Vary: Accept`,
       'Put the content early in the document rather than after the furniture.',
     ],
   },
-  // --- agent protocols & API ---------------------------------------------
+  // Agent protocols and API
   'openapi-spec': {
     problem:
       'You have an API with no machine-readable description, so agents drive the website instead',
@@ -824,7 +808,7 @@ Content-Type: application/problem+json
     ],
   },
 
-  // --- commerce ----------------------------------------------------------
+  // Commerce
   'cart-reachable': {
     problem: 'The cart does not render without JavaScript, so shopping agents stop at purchase',
     standards: [],

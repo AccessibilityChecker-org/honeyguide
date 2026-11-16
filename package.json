@@ -91,7 +91,6 @@
     "prepare": "lefthook install",
     "prebuild": "node scripts/sync-version.mjs && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
   },
-  "comment": "Runtime dependencies are the reference libraries listed under `dependencies`: parse5, robots-parser, dom-accessibility-api, content-security-policy-parser, undici (none with dependencies of their own) and @apidevtools/swagger-parser (which brings ajv and json-schema-ref-parser). scripts/check-package.mjs fails if that list changes. axe-core is only needed for the optional honeyguide/axe adapter; jsdom only for the CLI's --dom flag.",
   "peerDependencies": {
     "axe-core": ">=4.8.0"
   },

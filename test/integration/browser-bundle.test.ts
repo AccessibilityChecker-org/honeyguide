@@ -128,8 +128,8 @@ describe('browser bundle', () => {
   });
 
   it('carries rule helpers with it, so no rule needs rebuilding in the page', () => {
-    // A rule rebuilt from toString() loses its imported helpers and throws
-    // ReferenceError. Running every rule against a fixture proves they did not.
+    // A rule rebuilt from toString() loses its imported helpers and throws ReferenceError. A run of
+    // each rule against a fixture proves that the bundle keeps them.
     const { window, api } = loadInPage();
     try {
       const payload = api.toAxePayload();
@@ -182,9 +182,8 @@ describe('browser bundle', () => {
 
 describe('the browser entry point as a module', () => {
   it('can be imported from the compiled package, and knows its version', async () => {
-    // `VERSION` was a bundler `define` that only esbuild substituted, so the
-    // TypeScript build emitted the bare identifier and `import "honeyguide/browser"`
-    // threw at load: a published export that could not be imported.
+    // `import "honeyguide/browser"` must load from the TypeScript build, where no bundler
+    // substitutes `VERSION`.
     const entry = await import('../../src/browser.js');
     const { version } = JSON.parse(readFileSync(join(packageRoot(), 'package.json'), 'utf8')) as {
       version: string;

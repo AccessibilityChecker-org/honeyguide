@@ -1,9 +1,7 @@
 /**
- * The MCP probe: quality grading and, more importantly, the endpoint trust
- * boundary.
- *
- * Endpoint discovery reads documents the TARGET controls. Those documents must
- * not be able to choose who the scanner talks to.
+ * The MCP probe: the quality grades and the endpoint trust boundary. Endpoint discovery reads
+ * documents that the target controls. Those documents must not choose the hosts that the scanner
+ * contacts.
  */
 
 import assert from 'node:assert/strict';
@@ -26,6 +24,7 @@ import { GOOD_ROUTES } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
 import { routedFetch, scanRoutes } from '../support/readiness.js';
 import type { RequestFacts, Route, Routes } from '../support/readiness.js';
+import { fetchWith } from '../support/net.js';
 
 interface ToolDefinition {
   name: string;
@@ -207,10 +206,10 @@ describe('MCP probe: endpoint trust boundary', () => {
     await scanRoutes('https://store.example', routes, {
       probe: true,
       probeEndpointHosts: ['partner.test'],
-      fetch: (async (url: string, init: RequestInit) => {
+      fetch: fetchWith(async (url: string, init: RequestInit) => {
         contacted.push(url);
         return routed(url, init);
-      }) as unknown as typeof fetch,
+      }),
     });
     assert.ok(
       contacted.some((url) => url.startsWith('https://partner.test')),
@@ -229,13 +228,13 @@ describe('MCP probe: endpoint trust boundary', () => {
     };
     const report = await scanRoutes('https://store.example', routes, {
       probe: true,
-      fetch: (async (url: string, init: RequestInit) => {
+      fetch: fetchWith(async (url: string, init: RequestInit) => {
         contacted.push(url);
         const { fetch: routed } = await import('../support/readiness.js').then((module) =>
           module.routedFetch(routes),
         );
         return routed(url, init);
-      }) as unknown as typeof fetch,
+      }),
     });
     assert.ok(
       !contacted.some((url) => url.startsWith('https://evil.test')),
@@ -301,9 +300,8 @@ describe('MCP probe: quality grading', () => {
   });
 
   it('counts a one-word tool name as consistent with either convention', async () => {
-    // `search` is valid snake_case AND valid camelCase. Counting it only as
-    // snake_case reported a perfectly consistent camelCase server as "mixed"
-    // the moment one of its tools had a one-word name.
+    // `search` is valid snake_case and valid camelCase, so a server with camelCase names and one
+    // such tool is consistent.
     const schema = {
       type: 'object',
       properties: { query: { type: 'string' } },
@@ -348,12 +346,11 @@ describe('MCP probe: quality grading', () => {
   });
 
   it('stays score-neutral: probing changes nothing but the mcp-quality signal', async () => {
-    // `Math.abs(difference) <= 1` also accepts a one-point DROP, and hides
-    // compensating movement underneath. The claim is specific, so the assertions
-    // are: every scored check identical, both scored buckets identical, and the
-    // only difference is the one emerging signal probing is allowed to earn.
-    // Deliberately below saturation: a fixture that already scores 100 clips the
-    // bonus away and the assertion below would pass for the wrong reason.
+    // `Math.abs(difference) <= 1` also accepts a drop of one point, and hides movements that
+    // cancel. So the assertions are specific: each scored check identical, both scored buckets
+    // identical, and the only difference is the one emerging signal that the probe can earn. The
+    // fixture scores below the maximum on purpose: at a score of 100 the bonus is clipped, and the
+    // assertion would pass for the wrong reason.
     const belowCap: Routes = { ...GOOD_ROUTES, '/api/mcp': mcpServer({ tools: GOOD_TOOLS }) };
     delete (belowCap as Record<string, unknown>)['/AGENTS.md'];
     delete (belowCap as Record<string, unknown>)['/llms-full.txt'];

@@ -30,8 +30,8 @@ const ROBOTS_GOOD = [
 
 export const OPENAPI_GOOD = JSON.stringify({
   openapi: '3.1.0',
-  // A well-built store publishes a VALID document: `info` and a description on
-  // every response are required, and the validator now says so.
+  // A well-built store publishes a valid document: the validator requires `info`, and a description
+  // on each response.
   info: { title: 'Store API', version: '1.0.0' },
   paths: {
     '/products': {

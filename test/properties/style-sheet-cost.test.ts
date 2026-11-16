@@ -47,7 +47,7 @@ async function cost(sheet: string): Promise<number> {
     });
     const dom = new JSDOM(PAGE, { url: 'https://shop.example/' });
     try {
-      const doc = dom.window.document as unknown as Document;
+      const doc = dom.window.document;
       const started = performance.now();
       const load = await loadStyleSheets(doc, async (url, origins) =>
         requestSheet(client, url, origins),

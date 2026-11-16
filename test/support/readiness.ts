@@ -1,17 +1,16 @@
 /**
- * Offline harness for the readiness audit.
- *
- * Routes are keyed by pathname and served as REAL `Response` objects with real
- * streaming bodies, so the tests exercise the same read path as production
- * including the size caps. DNS is stubbed to a public address, since the URL
+ * Offline harness for the readiness audit. The routes have the pathname as key, and each one gives
+ * a real `Response` object with a real streaming body, so the tests use the read path of
+ * production, the size caps included. DNS is a stub that gives a public address, because the URL
  * policy refuses to run without address checks.
  */
 
 import { checkReadiness } from '../../src/readiness/index.js';
 import type { ReadinessOptions } from '../../src/readiness/index.js';
-import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
+import type { HttpResponse } from '../../src/net/http-client.js';
+import type { ReadinessCheck, ReadinessReport, ScanContext } from '../../src/readiness/types.js';
 import type { StubResponseSpec } from './net.js';
-import { stubFetch, stubResolver } from './net.js';
+import { fetchWith, stubFetch, stubResolver } from './net.js';
 
 export interface RequestFacts {
   readonly method: string;
@@ -49,16 +48,10 @@ export function routedFetch(routes: Routes): {
     return typeof route === 'function' ? route(current) : route;
   });
 
-  const wrapped: typeof fetch = (async (input: string, init: RequestInit) => {
+  const wrapped = fetchWith(async (input, init) => {
     const headers: Record<string, string> = {};
-    if (
-      init.headers !== undefined &&
-      typeof init.headers === 'object' &&
-      !Array.isArray(init.headers)
-    ) {
-      for (const [name, value] of Object.entries(init.headers as Record<string, string>)) {
-        headers[name.toLowerCase()] = value;
-      }
+    for (const [name, value] of Object.entries(init.headers ?? {})) {
+      headers[name.toLowerCase()] = value;
     }
     current = {
       method: init.method ?? 'GET',
@@ -67,7 +60,7 @@ export function routedFetch(routes: Routes): {
     };
     recorded.push({ url: input, method: current.method, headers });
     return stub.fetch(input, init);
-  }) as unknown as typeof fetch;
+  });
 
   return { fetch: wrapped, requests: recorded };
 }
@@ -86,10 +79,10 @@ export function originRoutedFetch(sites: Readonly<Record<string, Routes>>): {
   const routed = new Map(
     Object.entries(sites).map(([origin, routes]) => [origin, routedFetch(routes).fetch]),
   );
-  const dispatch = (async (input: string, init: RequestInit) => {
+  const dispatch = fetchWith(async (input: string, init: RequestInit) => {
     requests.push(input);
     return (routed.get(new URL(input).origin) ?? fallback)(input, init);
-  }) as unknown as typeof fetch;
+  });
   return { fetch: dispatch, requests };
 }
 
@@ -129,4 +122,24 @@ export function requireCheck(report: ReadinessReport, id: string): ReadinessChec
   const check = report.checks.find((candidate) => candidate.id === id);
   if (check === undefined) throw new Error(`no check with id ${id} in the report`);
   return check;
+}
+
+/**
+ * A response with only the given fields, for a unit test of one function that reads those fields.
+ * A key that `HttpResponse` does not have is a type error.
+ */
+export function partialResponse(fields: {
+  readonly [Key in keyof HttpResponse]?: unknown;
+}): HttpResponse {
+  return fields as unknown as HttpResponse;
+}
+
+/**
+ * A scan context with only the given fields, for a unit test of one function that reads those
+ * fields. A key that `ScanContext` does not have is a type error.
+ */
+export function partialContext(fields: {
+  readonly [Key in keyof ScanContext]?: unknown;
+}): ScanContext {
+  return fields as unknown as ScanContext;
 }

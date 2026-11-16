@@ -1,27 +1,18 @@
-/**
- * Security and trust checks: the transport signals agents use to judge whether
- * an origin is safe to read from and transact with.
- */
+/** Security and trust checks: the signals that tell an agent whether an origin is safe. */
 
 import parsePolicy from 'content-security-policy-parser';
 
-import type { CheckDefinition, CheckResult, ScanContext } from '../types.js';
+import { defineChecks } from '../types.js';
+import type { CheckResult, ScanContext } from '../types.js';
 
 /**
- * `max-age=0` is how a site REMOVES an HSTS policy, so crediting the header's
- * presence would report the opposite of what it does.
+ * `max-age=0` removes an HSTS policy, so the header alone is not a pass.
  *
  * @see https://www.rfc-editor.org/rfc/rfc6797.html#section-6.1.1
  */
 function hstsMaxAge(headerValue: string): number | null {
-  // RFC 6797 §6.1: directives are `;`-separated, names are case-insensitive,
-  // `max-age` takes an unquoted or quoted run of digits, and a directive name
-  // that appears twice makes the whole header invalid, which a browser then
-  // ignores. A regex that found the first `max-age=` anywhere credited
-  // `max-age=abc; max-age=31536000` and `max-age=1e9` alike.
-  // Two HSTS headers arrive joined with a comma; RFC 6797 §8.1 says the UA
-  // processes the first and ignores the rest, so that is the one read here.
-  // Treating the pair as one header made a doubled `max-age` "no valid max-age".
+  // RFC 6797 §6.1: a directive name that occurs twice makes the header invalid. §8.1: of two HSTS
+  // headers, which arrive joined with a comma, the user agent uses the first.
   const first = headerValue.split(',')[0] ?? '';
   const directives = first.split(';').map((part) => part.trim());
   const maxAges = directives.filter((directive) => /^max-age\s*=/i.test(directive));
@@ -32,14 +23,12 @@ function hstsMaxAge(headerValue: string): number | null {
   return Number.isSafeInteger(seconds) ? seconds : null;
 }
 
-/** Where the homepage actually ended up, which is what the browser applies policy to. */
 function finalUrl(context: ScanContext): string {
   return context.page.url === '' ? context.origin : context.page.url;
 }
 
 function httpsTransport(context: ScanContext): CheckResult {
-  // The submitted URL says nothing about where the request landed: an HTTPS URL
-  // that redirects to HTTP is not an HTTPS site.
+  // An HTTPS URL that redirects to HTTP is not an HTTPS site.
   const landed = finalUrl(context);
   const servedOverHttps = landed.startsWith('https:');
   if (!servedOverHttps) {
@@ -72,35 +61,13 @@ function httpsTransport(context: ScanContext): CheckResult {
   return { status: 'pass', evidence: `HTTPS with HSTS (max-age=${maxAge})` };
 }
 
-/**
- * Header values that are present but meaningless.
- *
- * A header is only protection when its value is one the browser acts on, so
- * each of these is validated rather than counted.
- */
-/**
- * Duplicate headers arrive joined as `"value, value"` — a CDN adding a header
- * the application already sends is the ordinary deployment, and the CSP branch
- * below handles exactly that. Anchoring these to a single value reported a site
- * with DOUBLED protection as having none: Fetch's "determine nosniff" reads the
- * first extracted value, and browsers honour an identical duplicated
- * X-Frame-Options, so both are in effect.
- */
+/** Duplicate headers arrive joined as `"value, value"`. Browsers apply an identical duplicate. */
 const VALID_XCTO = /^\s*nosniff\s*(?:,\s*nosniff\s*)*$/i;
 const VALID_REFERRER_POLICY =
   /^\s*(?:no-referrer|no-referrer-when-downgrade|origin|origin-when-cross-origin|same-origin|strict-origin|strict-origin-when-cross-origin|unsafe-url)\s*(?:,\s*(?:no-referrer|no-referrer-when-downgrade|origin|origin-when-cross-origin|same-origin|strict-origin|strict-origin-when-cross-origin|unsafe-url)\s*)*$/i;
 const VALID_FRAME_OPTIONS = /^\s*(deny|sameorigin)\s*(?:,\s*\1\s*)*$/i;
 
-/**
- * The CSP directives that restrict what a page may load or do.
- *
- * `report-uri`, `report-to` and `upgrade-insecure-requests` are not here: they
- * restrict nothing. Testing `enforcedCsp !== ''` counted a policy made only of
- * those, and `enforcedCsp.includes('frame-ancestors')` counted
- * `frame-ancestors *` — which permits framing by every origin — as frame
- * protection. The file's own rule is that a header only counts when its VALUE
- * is one the browser acts on.
- */
+/** The CSP directives that restrict a page. `report-uri` and `upgrade-insecure-requests` do not. */
 const RESTRICTIVE_DIRECTIVES: ReadonlySet<string> = new Set([
   'default-src',
   'script-src',
@@ -124,7 +91,7 @@ const RESTRICTIVE_DIRECTIVES: ReadonlySet<string> = new Set([
   'fenced-frame-src',
 ]);
 
-/** Directives that restrict by their presence, having no source list at all. */
+/** The directives that restrict by their presence and have no source list. */
 const STANDALONE_DIRECTIVES: ReadonlySet<string> = new Set([
   'sandbox',
   'require-trusted-types-for',
@@ -133,15 +100,9 @@ const STANDALONE_DIRECTIVES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A policy as directive name → source list, first occurrence winning.
- *
- * Each policy is parsed by `content-security-policy-parser`, which implements
- * the CSP3 serialisation rules. Duplicate `Content-Security-Policy` headers
- * arrive joined as `"policy-a, policy-b"` — a CDN adding a policy on top of the
- * application's is the ordinary deployment — and a comma cannot occur inside a
- * directive, so splitting on it recovers the individual policies. Merging them
- * first-wins is an approximation: browsers enforce the INTERSECTION, which is
- * at least as strict as what this reads.
+ * A policy as a map from directive name to source list. Duplicate headers arrive joined with a
+ * comma. Browsers enforce the intersection of the policies, which is at least as strict as this
+ * merge.
  */
 function parseCsp(value: string): Map<string, string[]> {
   const directives = new Map<string, string[]>();
@@ -153,21 +114,12 @@ function parseCsp(value: string): Map<string, string[]> {
   return directives;
 }
 
-/**
- * Source expressions that permit every origin, so a list containing one is not
- * a restriction. `frame-ancestors https:` allows framing by any https origin,
- * which is `*` in all but spelling.
- */
+/** The source expressions that permit each origin: `frame-ancestors https:` restricts nothing. */
 const PERMITS_EVERYTHING: ReadonlySet<string> = new Set(['*', 'http:', 'https:', '*:*']);
 
-/**
- * `https://*` and `http://*` are the host-source spelling of `*`, and
- * `https://*:*` adds every port to it. Matching the bare `*` alone credited
- * all three as restrictions.
- */
+/** `https://*` and `http://*` are host-source forms of `*`, and `https://*:*` adds each port. */
 const WILDCARD_HOST = /^(?:https?:\/\/)?\*(?::\*)?$/i;
 
-/** A source list that narrows something, rather than `*` or nothing at all. */
 function narrows(sources: readonly string[]): boolean {
   if (sources.length === 0) return false;
   return !sources.some((source) => permitsEveryOrigin(source));
@@ -178,7 +130,6 @@ function permitsEveryOrigin(source: string): boolean {
   return PERMITS_EVERYTHING.has(lower) || WILDCARD_HOST.test(lower);
 }
 
-/** Does this policy restrict anything the browser will act on? */
 function enforcesSomething(csp: string): boolean {
   for (const [name, sources] of parseCsp(csp)) {
     if (STANDALONE_DIRECTIVES.has(name)) return true;
@@ -187,7 +138,6 @@ function enforcesSomething(csp: string): boolean {
   return false;
 }
 
-/** `frame-ancestors` with a source list that is not a wildcard. */
 function restrictsFraming(csp: string): boolean {
   const sources = parseCsp(csp).get('frame-ancestors');
   return sources !== undefined && narrows(sources);
@@ -207,7 +157,7 @@ function tallySecurityHeaders(context: ScanContext): HeaderTally {
   const present: string[] = [];
   const weak: string[] = [];
 
-  // A report-only policy enforces nothing; it is a measurement, not a control.
+  // A report-only policy enforces nothing.
   if (enforcesSomething(enforcedCsp)) present.push('CSP');
   else if (reportOnlyCsp !== '') weak.push('CSP is report-only');
   else if (enforcedCsp !== '') weak.push('CSP restricts no resource type');
@@ -247,13 +197,14 @@ function securityHeaders(context: ScanContext): CheckResult {
   };
 }
 
-export const securityChecks: readonly CheckDefinition[] = [
+export const securityChecks = defineChecks([
   {
     id: 'https-transport',
     name: 'HTTPS with HSTS',
     category: 'security',
     bucket: 'core',
     weight: 4,
+    audiences: [],
     remediation:
       'Serve over HTTPS and send Strict-Transport-Security. Agents deprioritise or refuse plaintext origins.',
     run: httpsTransport,
@@ -264,8 +215,9 @@ export const securityChecks: readonly CheckDefinition[] = [
     category: 'security',
     bucket: 'core',
     weight: 4,
+    audiences: [],
     remediation:
       'Add Content-Security-Policy, X-Content-Type-Options: nosniff, a frame-protection policy, and Referrer-Policy. Agents use these to judge whether an origin is safe to transact with.',
     run: securityHeaders,
   },
-];
+]);

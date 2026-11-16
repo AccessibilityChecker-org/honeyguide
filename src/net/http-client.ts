@@ -1,38 +1,51 @@
 /**
- * The single outbound HTTP path for the readiness scanner.
- *
- * A scanner is a network client acting on someone's behalf, so the controls
- * that keep it well behaved live here rather than being sprinkled across the
- * checks:
- *
- *   - redirects are followed MANUALLY, revalidating every hop against the URL
- *     policy, because a public origin redirecting into a private network was
- *     the whole shape of the SSRF finding
- *   - response bodies are read as a STREAM against a byte counter and the
- *     reader is cancelled at the cap, so a chunked or endlessly streaming body
- *     cannot be buffered first and measured afterwards
- *   - a declared `Content-Length` is used as a hint only; it is never trusted
- *   - every request draws on a shared scan budget (deadline, total bytes,
- *     total requests) and on the caller's abort signal
- *   - retries happen only for genuinely transient failures, with capped
- *     jittered backoff and a retry budget
- *   - an HTTP 429 is retried once, after the server's `Retry-After` time when
- *     that time is short and inside the scan deadline
- *   - a per-origin circuit breaker stops the scan from hammering a host that is
- *     already failing
- *
- * A failed request is a value, not an exception: checks need to say "the
- * homepage answered 503" without a try/catch around every call.
+ * The one outbound HTTP path of the readiness scanner. The URL policy validates each redirect hop,
+ * the client stops a body at its byte cap, and each request uses the scan budget. A failed request
+ * is a value, not an exception.
  */
 
 import { errorMessage, isHoneyguideError } from '../errors.js';
+import { DEFAULT_MAX_RESPONSE_BYTES } from '../readiness/limits.js';
 import type { ScanBudget } from './budget.js';
 import type { UrlPolicy } from './url-policy.js';
 import { UrlRefusedError } from '../errors.js';
 
-export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+/**
+ * The request of the client. Narrower than `RequestInit`, so the `fetch` of the platform and the
+ * `fetch` of undici both accept it.
+ */
+export interface FetchInit {
+  readonly method?: string;
+  readonly headers?: Record<string, string>;
+  readonly redirect?: 'manual' | 'follow' | 'error';
+  readonly signal?: AbortSignal;
+  readonly body?: string;
+}
 
-/** Case-insensitive read-only view of response headers. */
+/** One read of a response body. */
+export interface BodyChunk {
+  readonly done: boolean;
+  readonly value?: Uint8Array | undefined;
+}
+
+/** The reader of a response body. */
+export interface BodyReader {
+  read(): Promise<BodyChunk>;
+  cancel(): Promise<void>;
+  releaseLock(): void;
+}
+
+/** The part of a response that the client reads. The platform and undici both give it. */
+export interface FetchResponse {
+  readonly status: number;
+  readonly url: string;
+  readonly headers: { forEach(callback: (value: string, name: string) => void): void };
+  readonly body: { getReader(): BodyReader; cancel(): Promise<void> } | null;
+  text(): Promise<string>;
+}
+
+export type FetchLike = (input: string, init: FetchInit) => Promise<FetchResponse>;
+
 class ResponseHeaders {
   private readonly entries: ReadonlyMap<string, string>;
 
@@ -40,21 +53,19 @@ class ResponseHeaders {
     const map = new Map<string, string>();
     for (const [name, value] of source) {
       const key = name.toLowerCase();
-      // `Headers` gives each `Set-Cookie` as its own entry. One per line, so
-      // that a later cookie does not replace the cookies before it.
+      // `Headers` gives each `Set-Cookie` as its own entry, so the values go on separate lines.
       const earlier = key === 'set-cookie' ? map.get(key) : undefined;
       map.set(key, earlier === undefined ? value : `${earlier}\n${value}`);
     }
     this.entries = map;
   }
 
-  static fromResponse(response: Response): ResponseHeaders {
+  static fromResponse(response: FetchResponse): ResponseHeaders {
     const collected: [string, string][] = [];
     try {
       response.headers.forEach((value, name) => collected.push([name, value]));
     } catch {
-      // A fetch stand-in may expose headers that do not iterate. Better an empty
-      // header set than a crashed scan.
+      // A fetch stand-in can have headers that do not iterate.
     }
     return new ResponseHeaders(collected);
   }
@@ -67,7 +78,7 @@ class ResponseHeaders {
     return this.entries.has(name.toLowerCase());
   }
 
-  /** A header's value, or the empty string. For building evidence strings. */
+  /** The value of a header, or the empty string. */
   text(name: string): string {
     return this.get(name) ?? '';
   }
@@ -87,19 +98,9 @@ export type FailureKind =
   | 'rate-limited';
 
 /**
- * The failure kinds whose response says nothing about the site: nothing was
- * sent, or the site declined to answer this scan.
- *
- * A record over every kind, so a kind added to the union and not decided here
- * is a compile error. A missed `circuit-open` once graded every resource after
- * the breaker opened as a measured absence.
- *
- * `network` and `timeout` count as evidence: the request was made and the
- * target really did fail to answer, which is a fact about the target.
- *
- * `rate-limited` IS here although the request was sent. A 429 says the site
- * refused this client at this moment. It says nothing about the resource, so
- * a 429 on `/llms.txt` is not evidence that the site has no llms.txt.
+ * The failure kinds whose response says nothing about the site, as a record so a new kind needs a
+ * decision. `network` and `timeout` are evidence. `rate-limited` is not: a 429 says nothing about
+ * the resource.
  */
 const NO_EVIDENCE_FAILURE_KINDS = {
   budget: true,
@@ -111,7 +112,7 @@ const NO_EVIDENCE_FAILURE_KINDS = {
   timeout: false,
 } as const satisfies Record<FailureKind, boolean>;
 
-/** Does this response carry no evidence about the site, so a check must not grade it? */
+/** True when a check must not grade the response. */
 export function carriesNoEvidence(failure: RequestFailure | null): boolean {
   return failure !== null && NO_EVIDENCE_FAILURE_KINDS[failure.kind];
 }
@@ -119,27 +120,25 @@ export function carriesNoEvidence(failure: RequestFailure | null): boolean {
 export interface RequestFailure {
   readonly kind: FailureKind;
   readonly message: string;
-  /** Present for `refused`: the URL policy's stable reason slug. */
+  /** Present for `refused`: the stable reason slug of the URL policy. */
   readonly reason?: string;
 }
 
 export interface HttpResponse {
-  /** The URL the caller asked for. */
   readonly requestedUrl: string;
-  /** The URL that actually answered, after redirects. */
+  /** The URL that answered, after redirects. */
   readonly url: string;
-  /** HTTP status, or 0 when no HTTP response was received. A `rate-limited` failure keeps its 429. */
+  /** The HTTP status, or 0 when no HTTP response came. A `rate-limited` failure keeps its 429. */
   readonly status: number;
   readonly ok: boolean;
   readonly headers: ResponseHeaders;
-  /** Decoded body, empty for HEAD and for failures. */
+  /** The decoded body. Empty for HEAD and for failures. */
   readonly body: string;
-  /** Decoded byte count actually read. */
   readonly byteLength: number;
-  /** True when the body hit its size cap and was cut short. */
+  /** True when the body reached its size cap and was cut. */
   readonly truncated: boolean;
   readonly redirectChain: readonly string[];
-  /** Non-null when no usable HTTP response was obtained. */
+  /** Not null when the client got no usable HTTP response. */
   readonly failure: RequestFailure | null;
 }
 
@@ -147,18 +146,10 @@ export interface RequestOptions {
   readonly method?: 'GET' | 'HEAD' | 'POST';
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: string;
-  /** Per-response byte cap. Defaults to the client's `defaultMaxBytes`. */
+  /** The byte cap of this response. Defaults to the `defaultMaxBytes` of the client. */
   readonly maxBytes?: number;
-  /** Do not retry this request even if the failure looks transient. */
   readonly noRetry?: boolean;
-  /**
-   * Restrict this request, and every redirect it follows, to these origins.
-   *
-   * The URL policy decides what is safe to contact at all; this decides what
-   * this particular request was authorised to contact. Without it a target can
-   * answer an approved POST with a 307 to another public origin, and the body,
-   * the headers and the session id follow it there.
-   */
+  /** Restrict this request and its redirects to these origins: a 307 carries the body with it. */
   readonly allowedOrigins?: readonly string[];
 }
 
@@ -172,16 +163,12 @@ export interface HttpClientOptions {
   readonly maxRedirects?: number;
   readonly maxRetries?: number;
   readonly defaultMaxBytes?: number;
-  /** Consecutive transport failures to one origin before it is abandoned. */
+  /** The number of consecutive transport failures before the client abandons an origin. */
   readonly circuitBreakerThreshold?: number;
-  /** Injectable for deterministic backoff in tests. */
   readonly random?: () => number;
-  /**
-   * Injectable sleep, so retry timing can be tested without waiting. It must
-   * resolve early when `signal` aborts, so a cancelled scan stops waiting.
-   */
+  /** A sleep function for tests. It must resolve early when `signal` aborts. */
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  /** Injectable clock for `Retry-After` dates. Pass the budget's clock in tests. */
+  /** A clock for `Retry-After` dates. */
   readonly now?: () => number;
 }
 
@@ -190,10 +177,7 @@ const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 const RETRY_BASE_DELAY_MS = 200;
 const RETRY_MAX_DELAY_MS = 2_000;
 const TOO_MANY_REQUESTS = 429;
-/**
- * The longest `Retry-After` wait a scan accepts. A longer wait gets no retry:
- * one rate-limited resource must not hold a scan of some forty requests.
- */
+/** The longest `Retry-After` wait that gets a retry, so one resource cannot hold the scan. */
 const RETRY_AFTER_MAX_MS = 5_000;
 
 export class HttpClient {
@@ -211,7 +195,7 @@ export class HttpClient {
       maxConcurrent: options.maxConcurrent ?? 6,
       maxRedirects: options.maxRedirects ?? 5,
       maxRetries: options.maxRetries ?? 1,
-      defaultMaxBytes: options.defaultMaxBytes ?? 2 * 1024 * 1024,
+      defaultMaxBytes: options.defaultMaxBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
       circuitBreakerThreshold: options.circuitBreakerThreshold ?? 5,
       random: options.random ?? Math.random,
       sleep: options.sleep ?? defaultSleep,
@@ -224,7 +208,7 @@ export class HttpClient {
     return this.options.budget;
   }
 
-  /** How many requests ended as HTTP 429 after the retry policy gave up. */
+  /** The number of requests that ended as HTTP 429 after the retry policy stopped. */
   get rateLimited(): number {
     return this.rateLimitedCount;
   }
@@ -250,7 +234,6 @@ export class HttpClient {
     });
   }
 
-  /** Run a request through the budget and the retry policy; each attempt passes the gate. */
   async request(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
     if (this.options.budget.aborted) {
       this.options.budget.noteRefusal();
@@ -266,9 +249,7 @@ export class HttpClient {
 
   private async attemptWithRetries(url: string, options: RequestOptions): Promise<HttpResponse> {
     const retries = options.noRetry === true ? 0 : this.options.maxRetries;
-    // Each attempt takes a concurrency slot and gives it back before the wait.
-    // A retry that sleeps for `Retry-After` must not hold a slot the rest of
-    // the fan-out needs.
+    // Each attempt gives its concurrency slot back before the wait of a retry.
     const send = async (): Promise<HttpResponse> =>
       this.gate.run(async () => this.attemptOnce(url, options));
     let last = await send();
@@ -290,14 +271,7 @@ export class HttpClient {
     }
   }
 
-  /**
-   * Whether to send this request again, and after how long.
-   *
-   * A 429 gets one retry at most. The wait is the server's `Retry-After` when
-   * it sends one, else the normal backoff. A wait longer than
-   * `RETRY_AFTER_MAX_MS`, or longer than the scan has left, gets no retry: the
-   * scan deadline stays in control of the total time.
-   */
+  /** Whether to send this request again, and after how long. A 429 gets one retry at most. */
   private retryPlan(
     response: HttpResponse,
     progress: { attempt: number; retries: number; rateLimitRetried: boolean },
@@ -333,12 +307,7 @@ export class HttpClient {
     return { retry: true, delayMs };
   }
 
-  /**
-   * Wait before a retry. The caller's abort and the scan deadline both cut the
-   * wait short.
-   *
-   * @returns null when the retry can go ahead, else the response to give back.
-   */
+  /** Wait before a retry. Returns null when the retry can start, else the response to return. */
   private async waitBeforeRetry(
     url: string,
     last: HttpResponse,
@@ -358,11 +327,7 @@ export class HttpClient {
     return failed(url, { kind: 'aborted', message: 'the scan was cancelled' });
   }
 
-  /**
-   * Turn a final 429 into a `rate-limited` failure, so no check grades it.
-   *
-   * The status and headers stay, because they are what the site answered.
-   */
+  /** Change a final 429 into a `rate-limited` failure, so no check grades it. */
   private settleRateLimit(response: HttpResponse, reason: string): HttpResponse {
     if (response.status !== TOO_MANY_REQUESTS) return response;
     this.rateLimitedCount += 1;
@@ -373,11 +338,7 @@ export class HttpClient {
     };
   }
 
-  /**
-   * "request exceeded 3000ms" after two attempts reads as a 3-second wait to a
-   * person who waited more than 6 seconds, so a failure that used a retry
-   * says how many attempts it took.
-   */
+  /** A failure that used a retry says how many attempts it took. */
   private withAttemptCount(response: HttpResponse, attempts: number): HttpResponse {
     if (response.failure === null || attempts < 2 || !this.isRetryable(response)) return response;
     const message = `${response.failure.message}; ${attempts} attempts`;
@@ -389,7 +350,6 @@ export class HttpClient {
     return response.failure.kind === 'network' || response.failure.kind === 'timeout';
   }
 
-  /** Full jitter over an exponentially growing window, capped. */
   private backoffDelay(attempt: number): number {
     const window = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** (attempt - 1));
     return Math.round(window * (0.5 + this.options.random() * 0.5));
@@ -415,12 +375,10 @@ export class HttpClient {
     );
   }
 
-  /** One hop: breaker, policy, budget, request, then redirect handling. */
   private async sendOneHop(hop: Hop, options: RequestOptions): Promise<HopOutcome> {
     const origin = originOf(hop.url);
     if (origin !== null && this.abandonedOrigins.has(origin)) {
-      // Nothing is sent, so this counts as a refusal: a check that reads the
-      // result must report `na`, not the absence of whatever it asked for.
+      // The client sends nothing, so this is a refusal: a check that reads the result reports `na`.
       this.options.budget.noteRefusal();
       return done(
         failed(hop.url, {
@@ -443,8 +401,7 @@ export class HttpClient {
       );
     }
 
-    // The policy resolves DNS, which is awaited work outside any request
-    // timeout. Bound it, or a hanging resolver outlives the scan deadline.
+    // No request timeout covers the DNS lookup of the policy, so the signal limits it.
     let allowed: Awaited<ReturnType<UrlPolicy['check']>>;
     try {
       allowed = await this.options.budget.race(
@@ -456,8 +413,7 @@ export class HttpClient {
       return done(failed(hop.url, classifyThrow(error)));
     }
     if (allowed instanceof UrlRefusedError) {
-      // The scanner declined the destination. Nothing was sent, so a check
-      // reading this must report `na` rather than the target's absence.
+      // The scanner declined the destination and sent nothing: a refusal.
       this.options.budget.noteRefusal();
       return done(
         failed(hop.url, {
@@ -489,25 +445,16 @@ export class HttpClient {
       const response = await this.options.fetchImpl(hop.url, {
         method: hop.method,
         headers: { 'user-agent': this.options.userAgent, ...options.headers },
-        // Manual, so every hop is revalidated by the URL policy above.
+        // Manual, so the URL policy above validates each hop.
         redirect: 'manual',
         signal,
         ...(hop.body === undefined ? {} : { body: hop.body }),
       });
       const headers = ResponseHeaders.fromResponse(response);
-      // Claim the allowance BEFORE reading, so concurrent responses cannot each
-      // spend the same remaining bytes, and hand back whatever is unused.
-      // Claimed in slices and grown as the body arrives: still safe under
-      // concurrency, because bytes are claimed before they are accepted, and
-      // without six parallel requests each holding a whole `maxResponseBytes`
-      // they will not use. A claim that cannot grow to the caller's cap and a
-      // body that wanted more is reported below, never read around.
+      // Claim the allowance before the read, so concurrent responses cannot spend the same bytes.
       const succeeded = response.status >= 200 && response.status < 300;
       const asked = options.maxBytes ?? this.options.defaultMaxBytes;
-      // Nothing is graded on the content of a failed response beyond
-      // recognising a bot-challenge page, which reads the first 64 KiB. A 404
-      // is routinely a full 400 KB HTML page on a modern store, and reading
-      // twenty of them was a visible share of a scan's wall time.
+      // A failed response is read only for a bot-challenge page, which needs the first 64 KiB.
       const requested = succeeded ? asked : Math.min(asked, NON_SUCCESS_BODY_BYTES);
       const allowance = this.allowanceFor(requested);
       let read = { text: '', bytes: 0, truncated: false };
@@ -516,7 +463,7 @@ export class HttpClient {
           read = await readBodyCapped(response, allowance, headers, signal);
         }
       } finally {
-        // Whatever arrived is charged, whether or not the read finished.
+        // The budget charges the bytes that arrived, also when the read did not finish.
         this.options.budget.settleBytes(
           allowance.granted,
           Math.max(read.bytes, allowance.consumed),
@@ -524,10 +471,7 @@ export class HttpClient {
       }
       const reserved = allowance.granted;
 
-      // A body cut short because the BUDGET was short is not the site's
-      // content, and a check grading it states something false about the site.
-      // It returned `ok: true` with an empty body and no failure, so nothing
-      // downstream could tell. Report it the way a refused request is reported.
+      // A body that is cut because the budget was short is not the content of the site: a refusal.
       if (read.truncated && reserved < requested) {
         this.options.budget.noteRefusal();
         const reason =
@@ -555,12 +499,7 @@ export class HttpClient {
     }
   }
 
-  /**
-   * A byte claim for one response, grown as the body arrives.
-   *
-   * The first slice is claimed before anything is read, so a response can
-   * never spend bytes another in-flight read has already claimed.
-   */
+  /** A byte claim for one response. The first slice is claimed before the read. */
   private allowanceFor(requested: number): ByteAllowance {
     const budget = this.options.budget;
     let granted = budget.reserveBytes(Math.min(requested, RESERVATION_SLICE));
@@ -604,12 +543,7 @@ function done(response: HttpResponse): HopOutcome {
   return { kind: 'done', response };
 }
 
-/**
- * The next hop, or null when this response ends the exchange.
- *
- * 303 always becomes GET, and so do 301 and 302 for anything that was not
- * GET or HEAD, which is what every browser and HTTP client does in practice.
- */
+/** The next hop, or null. 303 becomes GET, as do 301 and 302 for methods other than GET or HEAD. */
 function redirectTarget(hop: Hop, response: HttpResponse): HopOutcome | null {
   const location = response.headers.get('location');
   if (!REDIRECT_STATUSES.has(response.status) || location === undefined || location === '') {
@@ -632,19 +566,13 @@ function redirectTarget(hop: Hop, response: HttpResponse): HopOutcome | null {
   };
 }
 
-/**
- * Is this URL within the origins the caller authorised for this request?
- *
- * Compares full ORIGINS, so a different scheme or port is a different
- * destination: `http://example.com:8080` is not `https://example.com`.
- */
+/** Compares full origins: `http://example.com:8080` is not `https://example.com`. */
 function isPermittedOrigin(url: string, allowedOrigins: readonly string[] | undefined): boolean {
   if (allowedOrigins === undefined) return true;
   const origin = originOf(url);
   return origin !== null && allowedOrigins.includes(origin);
 }
 
-/** The origin of a URL, or `null` when the text is not a URL. */
 export function originOf(url: string): string | null {
   try {
     return new URL(url).origin;
@@ -660,7 +588,7 @@ function classifyThrow(error: unknown): RequestFailure {
     if (error.code === 'BUDGET_EXCEEDED') return { kind: 'budget', message: error.message };
   }
   if (error instanceof Error && error.name === 'AbortError') {
-    // The AbortError may be wrapping our own reason; prefer that when present.
+    // The AbortError can wrap the reason of the scan.
     const reason: unknown = (error as { cause?: unknown }).cause;
     if (isHoneyguideError(reason) && reason.code === 'ABORTED') {
       return { kind: 'aborted', message: reason.message };
@@ -689,30 +617,20 @@ function failed(
   };
 }
 
-/** A claim on the scan's byte budget that can be grown while reading. */
+/** A claim on the byte budget of the scan, which can grow during the read. */
 interface ByteAllowance {
-  /** Bytes claimed so far, and therefore safe to accept. */
   readonly granted: number;
-  /** Claim another slice, up to the caller's own cap. Returns the new total. */
   extend(): number;
-  /**
-   * Bytes actually received so far, kept current as chunks arrive.
-   *
-   * The read result carries the count only when the read completes. A body
-   * that timed out or was aborted half-way threw past that, and the bytes it
-   * had already pulled off the wire were never charged, so a scan could exceed
-   * `maxTotalBytes` by one partial body per failure.
-   */
+  /** The bytes received so far. The budget charges this count when the read throws. */
   consumed: number;
 }
 
-/** How much is claimed at a time. Small enough not to starve siblings. */
+/** The size of one claim. Small, so parallel reads keep their share. */
 const RESERVATION_SLICE = 64 * 1024;
 
-/** How much of a non-2xx body is worth reading. Challenge detection needs 64 KiB. */
+/** The part of a non-2xx body that the client reads. Challenge detection needs 64 KiB. */
 const NON_SUCCESS_BODY_BYTES = 256 * 1024;
 
-/** Claim more until it covers `needed`, or until the budget will give no more. */
 function growAllowance(allowance: ByteAllowance, needed: number, granted: number): number {
   let current = granted;
   while (needed > current) {
@@ -723,16 +641,9 @@ function growAllowance(allowance: ByteAllowance, needed: number, granted: number
   return current;
 }
 
-/**
- * Read a response body as a stream, stopping when the allowance can grow no further.
- *
- * The byte counter is authoritative: `Content-Length` is a hint from the server
- * and a chunked response has none at all. When the cap is hit the reader is
- * cancelled, which closes the connection rather than politely draining a body
- * that may never end.
- */
+/** Read a response body as a stream. The byte counter decides the end, not `Content-Length`. */
 async function readBodyCapped(
-  response: Response,
+  response: FetchResponse,
   allowance: ByteAllowance,
   headers: ResponseHeaders,
   signal?: AbortSignal,
@@ -745,17 +656,11 @@ async function readBodyCapped(
 
   const decoder = decoderFor(headers);
   const stream = response.body;
-  // `Response.body` is typed as a stream, but a fetch stand-in or an older
-  // polyfill may hand back something that only implements `text()`.
+  // A fetch stand-in or an older polyfill can return a body that has only `text()`.
   if (stream === null) {
-    // A fetch stand-in without a stream. Read it, then enforce the cap on the
-    // decoded result: the best that can be done once buffering already happened.
     const whole = await response.text();
     const bytes = byteLengthOf(whole);
-    // Grow the claim to cover what arrived, exactly as the streaming path
-    // does. Without this, the first 64 KiB slice was the whole allowance here,
-    // so every page over 64 KiB came back as a budget failure (with 31.9 MiB
-    // of a 32 MiB budget unspent) for any caller passing a `text()`-only fetch.
+    // Grow the claim to cover the bytes that arrived, as the streaming path does.
     maxBytes = growAllowance(allowance, bytes, maxBytes);
     if (bytes <= maxBytes) return { text: whole, bytes, truncated: false };
     return { text: whole.slice(0, maxBytes), bytes: maxBytes, truncated: true };
@@ -766,16 +671,13 @@ async function readBodyCapped(
   let bytes = 0;
   try {
     for (;;) {
-      // A body that stalls after its headers arrive is otherwise an unbounded
-      // wait: the request timeout has already produced a Response, and not
-      // every fetch implementation propagates the signal into the body stream.
+      // A body can stall after its headers arrive, and not every fetch passes the signal to the
+      // stream.
       const { done, value } = await readChunk(reader, signal);
-      if (done) break;
+      if (done || value === undefined) break;
       bytes += value.byteLength;
-      // Grow the claim rather than truncating, while the budget allows it.
       maxBytes = growAllowance(allowance, bytes, maxBytes);
-      // Charged even if the read is later aborted. Never more than was
-      // granted: bytes past the cap are discarded below, not kept.
+      // Never more than the grant: the code below discards the bytes past the cap.
       allowance.consumed = Math.min(bytes, maxBytes);
       if (bytes > maxBytes) {
         const keep = value.byteLength - (bytes - maxBytes);
@@ -789,26 +691,19 @@ async function readBodyCapped(
     parts.push(decoder.decode());
     return { text: parts.join(''), bytes, truncated: false };
   } catch (error) {
-    // Stop the transfer rather than leaving it open behind us.
     await reader.cancel().catch(() => undefined);
-    // A body that stops before its end is not the resource: the caller gets the
-    // error, never the part that arrived.
+    // A body that stops before its end is not the resource, so the caller gets the error.
     throw error;
   } finally {
     reader.releaseLock();
   }
 }
 
-/** One chunk, or a rejection when the request's signal fires first. */
-async function readChunk(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  signal: AbortSignal | undefined,
-): Promise<ReadableStreamReadResult<Uint8Array>> {
+async function readChunk(reader: BodyReader, signal: AbortSignal | undefined): Promise<BodyChunk> {
   if (signal === undefined) return reader.read();
   if (signal.aborted) throw abortReason(signal);
 
-  // Collected rather than held in a single binding: the assignment happens
-  // inside a callback, so the compiler cannot see it and narrows to null.
+  // A list: the compiler cannot see an assignment in a callback, and narrows one binding to null.
   const listeners: (() => void)[] = [];
   try {
     return await Promise.race([
@@ -834,11 +729,11 @@ function abortReason(signal: AbortSignal): Error {
   return error;
 }
 
-async function cancelBody(response: Response): Promise<void> {
+async function cancelBody(response: FetchResponse): Promise<void> {
   try {
     await response.body?.cancel();
   } catch {
-    // Nothing useful to do if the body will not cancel.
+    // A body that does not cancel needs no action.
   }
 }
 
@@ -856,11 +751,7 @@ function byteLengthOf(text: string): number {
   return new TextEncoder().encode(text).byteLength;
 }
 
-/**
- * Backoff between retries. The timer must hold the event loop open: an unref'd
- * timer lets Node drain the loop while a retry is still waiting, and the scan
- * never finishes.
- */
+/** The timer keeps the event loop open: with an unref'd timer, Node can exit during the wait. */
 async function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) {
@@ -879,13 +770,10 @@ async function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** `Retry-After` is either whole seconds or an HTTP date (RFC 9110 section 10.2.3). */
+/** `Retry-After` is whole seconds or an HTTP date (RFC 9110 section 10.2.3). */
 const RETRY_AFTER_SECONDS = /^\d+$/;
 
-/**
- * The wait a `Retry-After` header asks for, in milliseconds, or null when the
- * header is absent or unreadable. A date in the past asks for no wait.
- */
+/** The wait of a `Retry-After` header in milliseconds, or null. A date in the past gives 0. */
 function retryAfterMs(header: string | undefined, nowMs: number): number | null {
   const value = header?.trim();
   if (value === undefined || value === '') return null;
@@ -896,24 +784,9 @@ function retryAfterMs(header: string | undefined, nowMs: number): number | null 
 }
 
 /**
- * At most `limit` operations in flight, FIFO.
- *
- * Permits, handed over. A finishing task gives its permit DIRECTLY to the next
- * waiter, or returns it to the pool when nobody is waiting; a waiter never
- * claims one for itself.
- *
- * The version this replaces tested `active >= limit` once and incremented
- * after the await, which let the count exceed the limit: a waiter's
- * continuation is a microtask queued behind whatever was already there, so a
- * `run()` from an earlier microtask saw a free slot, took it, and the parked
- * waiter then incremented on top. Measured at `maxConcurrent: 1` with a
- * request arriving from a twenty-deep microtask chain: peak 2.
- *
- * A `while` loop around the same test also removes that, but it leaves the
- * permit in the pool while a waiter is being woken, so the two can be held at
- * once and correctness rests on the waiter re-checking in time. Handing the
- * permit over directly removes the question: it is never in the pool and held
- * by a waiter simultaneously, and a woken waiter has nothing to re-check.
+ * At most `limit` operations at one time, first in, first out. A task that finishes gives its
+ * permit directly to the next waiter: a test of `active >= limit` before the await lets the count
+ * pass the limit.
  */
 class ConcurrencyGate {
   private available: number;
@@ -925,8 +798,6 @@ class ConcurrencyGate {
 
   async run<T>(task: () => Promise<T>): Promise<T> {
     if (this.available === 0) {
-      // Parked until a finishing task hands its permit over. Nothing is
-      // re-checked on waking: holding the permit is what being woken means.
       await new Promise<void>((resolve) => this.queue.push(resolve));
     } else {
       this.available -= 1;

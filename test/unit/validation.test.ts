@@ -1,9 +1,7 @@
 /**
- * Input that is present but wrong, at every boundary a check reads.
- *
- * Each case here is a value that used to be credited on presence alone:
- * a header with the right name and a meaningless value, a JSON field of the
- * wrong type, a date that does not parse, a `$ref` to nothing.
+ * Input that is present but wrong, at each boundary that a check reads: a header with the right
+ * name and a value without meaning, a JSON field of the wrong type, a date that does not parse, a
+ * `$ref` to nothing. Presence alone must not get credit.
  */
 
 import assert from 'node:assert/strict';
@@ -19,25 +17,25 @@ import {
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
 import { RICH_HOME, GOOD_ROUTES, OPENAPI_GOOD } from '../support/fixtures.js';
-import { scanRoutes } from '../support/readiness.js';
+import { scanRoutes, partialResponse, partialContext } from '../support/readiness.js';
 
 function jsonResponse(body: unknown, status = 200): HttpResponse {
-  return {
+  return partialResponse({
     ok: status >= 200 && status < 300,
     status,
     body: JSON.stringify(body),
     headers: { text: (): string => 'application/json', has: (): boolean => false },
     failure: null,
-  } as unknown as HttpResponse;
+  });
 }
 
-const absent = {
+const absent = partialResponse({
   ok: false,
   status: 404,
   body: '',
   headers: { text: (): string => '' },
   failure: null,
-} as unknown as HttpResponse;
+});
 
 function contextWith(resources: Record<string, HttpResponse>): ScanContext {
   const all: Record<string, HttpResponse> = {};
@@ -58,7 +56,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
   ]) {
     all[key] = resources[key] ?? absent;
   }
-  return {
+  return partialContext({
     origin: 'https://x.example',
     openapi: null,
     text: '',
@@ -66,7 +64,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     jsonLd: { types: new Set<string>() },
     resources: all,
     linkedApiDescriptions: [],
-  } as unknown as ScanContext;
+  });
 }
 
 describe('autocomplete detail tokens follow the grammar', () => {
@@ -86,7 +84,7 @@ describe('autocomplete detail tokens follow the grammar', () => {
   });
 
   it('rejects tokens in the wrong order or an invalid combination', () => {
-    // Every one of these was accepted when the tokens were checked as a set.
+    // A check of the tokens as a set would accept each of these.
     for (const value of [
       'email shipping',
       'home given-name',

@@ -1,25 +1,20 @@
 /**
- * Properties every check's evidence string must hold, over a battery of sites.
+ * The properties that the evidence string of each check must have, over a set of sites.
  *
- * Evidence is the part of the report a user acts on, and it kept being wrong in
- * ways nobody thought to look for: `fail | HTTP 200` describing the opposite of
- * the finding, twice, twenty lines apart; `≈ 0K tokens` for any page under two
- * thousand characters; a raw `{{expected}}` placeholder shipped to a reader;
- * `/pricing page with real content` about a page the same report flagged as a
- * soft 404. Each was found and fixed individually, in four different passes.
- *
- * These assert the properties instead, across every check and every site shape
- * at once, so the next instance fails without anyone reading the evidence.
+ * A user acts on the evidence. It must not say the opposite of the finding (`fail | HTTP 200`),
+ * round to nothing (`≈ 0K tokens`), show a raw `{{expected}}` placeholder, or cite a page that the
+ * same report calls a soft 404. These tests assert the properties for each check and each site
+ * shape.
  */
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { PROBE_USER_AGENTS, checkReadiness } from '../../src/readiness/index.js';
-import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
+import type { CheckId, ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
 import { honeyguideError } from '../support/errors.js';
 import { APP_SHELL, GOOD_ROUTES, MINIMAL_HOME, RICH_HOME } from '../support/fixtures.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import { requireCheck, routedFetch } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
 
@@ -37,11 +32,13 @@ async function scanWith(
 
 /** Every path answers 200 with the same body: the catch-all shape. */
 async function scanCatchAll(body: string): Promise<ReadinessReport> {
-  const everything = (async () =>
-    new Response(body, {
-      status: 200,
-      headers: { 'content-type': 'text/html' },
-    })) as unknown as typeof fetch;
+  const everything = fetchWith(
+    async () =>
+      new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      }),
+  );
   return checkReadiness('https://catchall.example', {
     fetch: everything,
     resolveDns: stubResolver({}),
@@ -55,21 +52,17 @@ function loneHomepage(home: string): Routes {
 }
 
 /**
- * The homepage answers; everything else fails at the transport.
+ * The homepage answers, and each other request fails at the transport.
  *
- * This shape was missing, and its absence hid two defects at once: five checks
- * rendered the "no response received" sentinel as `HTTP 0`, and an origin the
- * circuit breaker abandoned was graded as a measured absence — a 37-check
- * report built from seven requests with `unmeasured: 0`. A property test whose every
- * site answers every request cannot see either.
+ * In this shape, a check must not show the "no response" value as `HTTP 0`, and an origin that the
+ * circuit breaker abandoned must not count as a measured absence. A test in which each site answers
+ * each request cannot see these faults.
  */
 /**
- * The paths that fail at the transport. Everything else answers honestly.
+ * The paths that fail at the transport. Each other path answers.
  *
- * Deliberately a small set: a scan that mostly did not happen is refused
- * outright by `assertEnoughMeasured`, and the property under test here is
- * about the checks that DID run alongside the ones that could not, so the
- * failure has to be partial.
+ * A small set: `assertEnoughMeasured` rejects a scan that measured too little, and this property is
+ * about the checks that ran next to the checks that could not run.
  */
 const UNREACHABLE_PATHS: ReadonlySet<string> = new Set([
   '/llms.txt',
@@ -79,17 +72,17 @@ const UNREACHABLE_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 async function scanWithUnreachablePaths(home: string): Promise<ReadinessReport> {
-  const failing = (async (url: string) => {
+  const failing = fetchWith(async (url: string) => {
     const path = new URL(url).pathname;
     if (path === '/') {
       return new Response(home, { status: 200, headers: { 'content-type': 'text/html' } });
     }
     if (UNREACHABLE_PATHS.has(path)) {
-      // Nothing is sent to the target at all.
+      // The request never reaches the target.
       throw Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' });
     }
     return new Response('not found', { status: 404 });
-  }) as unknown as typeof fetch;
+  });
   return checkReadiness('https://flaky.example', {
     fetch: failing,
     resolveDns: stubResolver({}),
@@ -101,10 +94,8 @@ const SITES: readonly { readonly what: string; readonly report: () => Promise<Re
   [
     { what: 'a well-built store', report: async () => scanWith(GOOD_ROUTES) },
     {
-      // Every whole-scan property test passed `uaProbes: false`, so the heaviest core
-      // check -- weight 7, one clause of the readable floor -- was never
-      // exercised end to end, and a defect that made it report "all AI agent
-      // user-agents blocked" from probes that were never sent went unseen.
+      // With the user-agent probes on: the heaviest core check (weight 7, one clause of the
+      // readable floor) must run from start to end in a full-scan property test.
       what: 'a well-built store, with the user-agent probes on',
       report: async () => scanWith(GOOD_ROUTES, { uaProbes: true }),
     },
@@ -143,11 +134,9 @@ const SITES: readonly { readonly what: string; readonly report: () => Promise<Re
   ];
 
 /**
- * Substrings that mean something leaked into a user-facing string.
- *
- * `undefined`, `null` and `NaN` are the shape of an unvalidated value reaching
- * the reader; `{{` is an unfilled message placeholder; `≈ 0K` was a real
- * rounding bug that asserted a page contained approximately nothing.
+ * The substrings that show a leak into user-facing text. `undefined`, `null` and `NaN` are values
+ * that no code validated, `{{` is a placeholder without a value, and `≈ 0K` says that a page
+ * contains almost nothing.
  */
 const LEAKED: readonly { readonly needle: string; readonly why: string }[] = [
   { needle: '{{', why: 'an unfilled template placeholder' },
@@ -156,9 +145,8 @@ const LEAKED: readonly { readonly needle: string; readonly why: string }[] = [
   { needle: 'null', why: 'a null' },
   { needle: '≈ 0K', why: 'a size rounded down to nothing' },
   { needle: '[object Object]', why: 'an object stringified by accident' },
-  // `status` is 0 when no HTTP response was received at all. Writing it as a
-  // status produces `no llms.txt (HTTP 0)`, a sentence that reads like a
-  // server reply and names a code that does not exist.
+  // `status` is 0 when no HTTP response came. As a status it gives `no llms.txt (HTTP 0)`, which
+  // reads as a server reply with a code that does not exist.
   { needle: 'HTTP 0', why: 'the no-response sentinel rendered as a status' },
 ];
 
@@ -176,11 +164,8 @@ function assertReadable(check: ReadinessCheck, site: string): void {
 }
 
 /**
- * A status code on its own is not evidence.
- *
- * `fail | HTTP 200` was shipped twice: the check was right and the sentence
- * described the opposite of the finding. Evidence that mentions a status has to
- * say what the status MEANT.
+ * A status code alone is not evidence. `fail | HTTP 200` describes the opposite of the finding, so
+ * evidence that gives a status must say what the status means.
  */
 function assertStatusIsExplained(check: ReadinessCheck, site: string): void {
   const bare = /^HTTP \d{3}\.?$/i.test(check.evidence.trim());
@@ -196,7 +181,7 @@ function assertStatusIsExplained(check: ReadinessCheck, site: string): void {
   }
 }
 
-/** An unmeasured check has to say it was not measured, never pass judgement. */
+/** An unmeasured check must say that the scan did not measure it, and must give no verdict. */
 function assertUnmeasuredIsHonest(check: ReadinessCheck, site: string): void {
   if (check.unmeasured !== true) return;
   assert.equal(
@@ -231,15 +216,12 @@ describe('property: evidence strings are readable and honest', () => {
   }
 
   it('marks a check unmeasured when the request it needed was never sent', async () => {
-    // "Never sent" is the specific thing: a spent request budget, an origin the
-    // circuit breaker abandoned, a destination the policy refused. Two guard
-    // mechanisms each enumerated those kinds by hand and both forgot
-    // `circuit-open`, so a report built from seven requests asserted the
-    // absence of llms.txt, AGENTS.md, the sitemap and the trust pages with
-    // `unmeasured: 0` and no warning.
+    // "Never sent" means: a spent request budget, an origin that the circuit breaker abandoned, or
+    // a destination that the policy refused. A report from seven requests must not assert the
+    // absence of llms.txt, AGENTS.md, the sitemap and the trust pages with `unmeasured: 0`.
     //
-    // A transport failure is NOT in that set, on purpose: the request went out
-    // and the target really did fail to answer, which is a fact about it.
+    // A transport failure is not in that set: the request went out and the target did not answer,
+    // which is a fact about the target.
     const report = await scanWith(GOOD_ROUTES, { maxRequests: 25 });
 
     const unmeasured = report.checks.filter((check) => check.unmeasured === true);
@@ -249,11 +231,9 @@ describe('property: evidence strings are readable and honest', () => {
       assert.match(check.evidence, /not measured/i, check.id);
     }
 
-    // The checks that needed no further request are still measured, or the
-    // assertion above would be satisfied by giving up on everything. Looked up
-    // through `requireCheck`, which throws on an unknown id: the previous
-    // version named `html-lang`, which is not a check, so
-    // `undefined?.unmeasured === undefined` made the guard vacuous.
+    // The checks that need no more requests must still be measured, or a scan that measures nothing
+    // would satisfy the assertion above. `requireCheck` throws on an unknown id, so a wrong id
+    // cannot make this guard pass.
     for (const id of ['document-metadata', 'server-rendered-content', 'heading-hierarchy']) {
       assert.notEqual(requireCheck(report, id).unmeasured, true, id);
     }
@@ -261,19 +241,17 @@ describe('property: evidence strings are readable and honest', () => {
   });
 
   it('refuses to put a number on a scan that mostly did not happen', async () => {
-    // Both meanings of `na` were excluded from the denominator, so a scan that
-    // answered one request of forty-three rescaled four surviving checks to a
-    // perfect extended bucket and reported `91.8, agent-ready` — higher than
-    // the 69.8 the same homepage scores when fully measured. Coverage falling
-    // made the score go up.
+    // `na` has two meanings, and only an inapplicable check leaves the denominator. A scan that
+    // answers one request of forty-three must not scale four checks to a full extended bucket and
+    // report a higher score than the full scan.
     let served = 0;
-    const diesEarly = (async () => {
+    const diesEarly = fetchWith(async () => {
       served += 1;
       if (served === 1) {
         return new Response(RICH_HOME, { status: 200, headers: { 'content-type': 'text/html' } });
       }
       throw Object.assign(new Error('ECONNRESET'), { code: 'ECONNRESET' });
-    }) as unknown as typeof fetch;
+    });
 
     await assert.rejects(
       () =>
@@ -287,23 +265,23 @@ describe('property: evidence strings are readable and honest', () => {
   });
 
   it('never grades a user-agent probe that was not sent', async () => {
-    // The scanner refuses the user-agent probes when the request budget is
-    // spent. A probe that was never sent says nothing about the site, so the
-    // check must not report the user agents as blocked.
+    // The scanner refuses the user-agent probes when the request budget is spent. A probe that the
+    // scanner did not send says nothing about the site, so the check must not report the user
+    // agents as blocked.
     const home = `<html lang="en"><head><title>S</title>
       <meta name="description" content="d"></head><body><main><h1>S</h1>
       <p>${'Copy. '.repeat(40)}</p></main></body></html>`;
 
     for (const maxRequests of [12, 18, 20, 25, 250]) {
       let probesSent = 0;
-      const counting = (async (url: string, init: RequestInit) => {
+      const counting = fetchWith(async (url: string, init: RequestInit) => {
         const headers = (init.headers ?? {}) as Record<string, string>;
         const agent = headers['user-agent'] ?? '';
         if (PROBE_USER_AGENTS.some(([name]) => agent.includes(name))) probesSent += 1;
         return new URL(url).pathname === '/'
           ? new Response(home, { status: 200, headers: { 'content-type': 'text/html' } })
           : new Response('not found', { status: 404 });
-      }) as unknown as typeof fetch;
+      });
 
       const outcome = await checkReadiness('https://probes.example', {
         fetch: counting,
@@ -340,8 +318,8 @@ describe('property: evidence strings are readable and honest', () => {
   });
 
   it('quotes the status the server actually sent', async () => {
-    // `home.ok` is any 2xx, and two branches wrote a literal `HTTP 200`, so a
-    // 203 or 206 homepage was described with a status it never sent.
+    // `home.ok` is each 2xx, so the evidence for a 203 or 206 homepage must give the real status,
+    // not `HTTP 200`.
     const home = `<html lang="en"><head><title>S</title></head><body><main><h1>S</h1>
       <p>${'Copy. '.repeat(40)}</p></main></body></html>`;
     for (const status of [200, 203, 206]) {
@@ -367,13 +345,14 @@ describe('property: evidence strings are readable and honest', () => {
       '{"version":"1.0","error":"not found","keys":[]}',
       '{"url":"/","endpoint":"/","name":"error"}',
     ]) {
-      const errorJson = (async (url: string) =>
+      const errorJson = fetchWith(async (url: string) =>
         new URL(url).pathname === '/'
           ? new Response(home, { status: 200, headers: { 'content-type': 'text/html' } })
           : new Response(body, {
               status: 404,
               headers: { 'content-type': 'application/json' },
-            })) as unknown as typeof fetch;
+            }),
+      );
 
       const report = await checkReadiness('https://errors.example', {
         fetch: errorJson,
@@ -394,17 +373,15 @@ describe('property: evidence strings are readable and honest', () => {
   });
 
   it('cites no fallback page as a real page', async () => {
-    // A catch-all was credited with "/pricing page with real content" and
-    // "/cart renders server-side" in the same report that flagged its soft 404
-    // and refused to credit its about page. The property is not "these checks
-    // must fail" -- `pricing-discoverable` can legitimately pass on Offer
-    // schema in the homepage markup -- it is that no check may cite a page
-    // that is only the fallback as evidence that the page exists.
+    // A catch-all site must not get "/pricing page with real content" or "/cart renders
+    // server-side" in the report that flags its soft 404. The property is not that these checks
+    // fail (`pricing-discoverable` can pass on Offer schema in the homepage markup). The property
+    // is that no check cites the fallback page as evidence that a page exists.
     const report = await scanCatchAll(RICH_HOME);
     const byId = new Map(report.checks.map((check) => [check.id, check]));
     assert.equal(byId.get('agent-friendly-404')?.status, 'fail', 'the soft 404 must be detected');
 
-    const mustNotClaim: readonly [string, RegExp][] = [
+    const mustNotClaim: readonly [CheckId, RegExp][] = [
       ['pricing-discoverable', /\/pricing page with real content/i],
       ['cart-reachable', /renders server-side|chars of content/i],
       ['trust-pages', /verified|all present/i],

@@ -1,18 +1,12 @@
 /**
- * A partial scan must never read better than a complete one.
+ * A partial scan must never score better than a complete scan.
  *
- * Twice now the scoring has rescaled each bucket over "every check that is not
- * `na`", and `na` covers both "does not apply" and "could not be measured". So
- * dropping a check the honest scan FAILS raised the score: one unmeasured core
- * check out of fifteen took a site from 83.2 "Operable with friction" to 85.9
- * "Agent-ready" on 92% of the weight measured. The first fix bounded the range
- * where that could happen instead of removing it, and the pass after it found
- * the same defect above the bound.
+ * `na` means "does not apply" and also "not measured". If the score excluded both, the removal of a
+ * check that the full scan fails would raise the score.
  *
- * The property is the one thing that cannot be satisfied by bounding: over a
- * descending ladder of budgets against one route table, the score, the tier
- * and every profile must be non-increasing. An unmeasured check counts as zero
- * and stays in the denominator, which makes the reported score a lower bound.
+ * The property: over a descending series of budgets against one route table, the score, the tier
+ * and each profile must not increase. An unmeasured check counts as zero and stays in the
+ * denominator, so the reported score is a lower bound.
  */
 
 import assert from 'node:assert/strict';
@@ -30,16 +24,13 @@ const BUDGETS: readonly number[] = [250, 40, 35, 30, 25, 22, 18, 15, 13];
 
 function tierRank(tier: string): number {
   const index = TIERS.findIndex((band) => band.id === tier);
-  // TIERS runs best-first, so a lower index is a better tier.
+  // `TIERS` is in order from best to worst, so a lower index is a better tier.
   return index === -1 ? TIERS.length : index;
 }
 
 /**
- * Route tables chosen so the starved checks are a MIX of passing and failing.
- *
- * If every dropped check would have failed, excluding it inflates; if every
- * one would have passed, excluding it deflates and the bug hides. A fixture
- * where they differ is what makes the ladder discriminating.
+ * Route tables in which some starved checks pass and some fail. If each dropped check fails, an
+ * exclusion raises the score. If each one passes, an exclusion lowers it and hides the fault.
  */
 const SITES: readonly { readonly what: string; readonly routes: Routes }[] = [
   { what: 'a well-built store', routes: GOOD_ROUTES },

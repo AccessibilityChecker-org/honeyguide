@@ -8,7 +8,7 @@ import { describe, it } from 'vitest';
 
 import { checkReadiness } from '../../src/readiness/index.js';
 import type { StubResponseSpec } from '../support/net.js';
-import { stubFetch, stubResolver } from '../support/net.js';
+import { fetchWith, stubFetch, stubResolver } from '../support/net.js';
 import { OPENAPI_GOOD, RICH_HOME } from '../support/fixtures.js';
 import type { Routes } from '../support/readiness.js';
 import { checksById, routedFetch, scanRoutes } from '../support/readiness.js';
@@ -290,7 +290,7 @@ describe('OpenAPI discovery: the homepage Link header', () => {
       return homeWithLink('</openapi.json>; rel="service-desc"');
     });
     await checkReadiness('https://api.example', {
-      fetch: stub.fetch as unknown as typeof fetch,
+      fetch: fetchWith(stub.fetch),
       resolveDns: stubResolver({}),
     });
     const openapi = stub.requests.filter(

@@ -3,14 +3,8 @@ import { AGENT_IMPACT } from '../severity.js';
 import { attribute, explicitRole, tagName } from '../dom-utils.js';
 
 /**
- * A disclosure or popup trigger does not expose `aria-expanded`. An agent reads
- * open/closed state from the accessibility tree; without it the agent cannot
- * tell whether its click opened the menu, so it repeats the click or gives up.
- *
- * Deliberately narrow so it stays additive: ARIA marks aria-checked and
- * aria-selected as REQUIRED states for checkbox, radio, switch, tab and option,
- * and conformance tooling already flags those. ARIA marks `aria-expanded` as
- * OPTIONAL, so nothing flags a disclosure that omits it. That gap is this rule.
+ * A disclosure or popup trigger has no `aria-expanded`, so an agent cannot tell whether its click
+ * opened the menu. `aria-expanded` is optional in ARIA, so conformance tools do not report it.
  */
 export const disclosureMissingExpanded = defineRule({
   id: 'disclosure-missing-expanded',
@@ -30,9 +24,7 @@ export const disclosureMissingExpanded = defineRule({
       role: explicitRole(node) || tagName(node),
       missing: present ? null : 'aria-expanded',
     });
-    // Needs-review rather than a violation: aria-expanded is ARIA-optional, and
-    // corpus data showed agents routinely completing flows without it. It
-    // degrades reliability; it rarely blocks.
+    // Needs-review: aria-expanded is optional in ARIA, and agents often complete a flow without it.
     return present ? true : undefined;
   },
   messages: {

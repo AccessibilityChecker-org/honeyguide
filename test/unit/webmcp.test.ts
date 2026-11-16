@@ -1,10 +1,7 @@
 /**
- * WebMCP detection.
- *
- * Precision is the point here. Sites that write ABOUT WebMCP put the API name
- * in prose, meta keywords, code samples, script comments and string literals,
- * and reporting those as implementations was a real false positive found by
- * running this against live sites.
+ * WebMCP detection. Precision is the purpose here: a site that writes about WebMCP has the API name
+ * in text, meta keywords, code samples, script comments and string literals, and the scan must not
+ * report those as implementations.
  */
 
 import assert from 'node:assert/strict';
@@ -124,10 +121,9 @@ describe('WebMCP: writing about it is not implementing it', () => {
   });
 
   it('strips a large minified script in linear time', async () => {
-    // `opensRegex` was handed the whole output-so-far, and slicing an
-    // accumulated rope flattens it, so every `/` in a bundle re-copied
-    // everything before it. The work is synchronous inside a check, so no
-    // deadline and no abort signal can interrupt it.
+    // A slice of the full output for each `/` copies all the text before it, which is quadratic in
+    // a bundle. The work is synchronous inside a check, so no deadline and no abort signal can
+    // interrupt it.
     const unit = 'var a=b/c;var re=/[\'"]+/g;function f(x){return x/2}';
     await assertLinearCost(
       'a megabyte of minified script',
@@ -138,9 +134,9 @@ describe('WebMCP: writing about it is not implementing it', () => {
   });
 
   it('does not let a regex containing a quote eat a minified script', () => {
-    // `/['"]/` is an ordinary character class. Treating its quote as a string
-    // opener swallowed everything to the next newline, which in a minified
-    // script is the rest of the file — hiding any registration after it.
+    // `/['"]/` is an ordinary character class. If its quote opened a string, the strip would
+    // consume the text to the next newline, which in a minified script is the rest of the file, and
+    // hide a registration after it.
     const minified = 'var q=/[\'"]/g;document.modelContext.registerTool({name:"x"});';
     const stripped = stripJsCommentsAndStrings(minified);
     assert.match(stripped, /document\.modelContext\.registerTool\s*\(/);
@@ -189,11 +185,9 @@ describe('WebMCP: the runtime blind spot is stated, not hidden', () => {
   });
 
   it('treats a malformed hook result as no result, and says so', async () => {
-    // The value was stored unexamined under a field typed `PageProbeResult |
-    // null`, so anything truthy silenced the blind-spot sentence -- the one
-    // thing stopping a partial answer from reading as a complete one -- and a
-    // wrong `tools` type threw inside the detector, dropping the whole WebMCP
-    // signal including tools genuinely found in the markup.
+    // The scan validates the value of the hook. A truthy value of the wrong shape must not remove
+    // the blind-spot sentence, and a wrong `tools` type must not throw inside the detector and lose
+    // the tools in the markup.
     const malformed: [string, unknown][] = [
       ['a JSON string', JSON.stringify({ tools: [{ name: 'addToCart' }] })],
       ['tools as a string', { tools: 'addToCart' }],
@@ -213,7 +207,7 @@ describe('WebMCP: the runtime blind spot is stated, not hidden', () => {
       );
     }
 
-    // A well-formed result still silences the disclosure, because it was measured.
+    // A well-formed result still removes the disclosure, because the hook measured the page.
     const measured = await scanPage(fixture('webmcp-declarative.html'), {
       probePage: async () => ({ tools: [{ name: 'addToCart' }] }),
     });

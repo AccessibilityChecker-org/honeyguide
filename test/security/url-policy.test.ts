@@ -20,7 +20,7 @@ import {
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import { classifyAddressText, parseIpv6 } from '../../src/net/ip.js';
 import { GOOD_ROUTES } from '../support/fixtures.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import { routedFetch } from '../support/readiness.js';
 
 const publicResolver = stubResolver({ 'example.com': ['93.184.216.34'] });
@@ -51,9 +51,8 @@ describe('URL policy: address classification', () => {
     ['IPv4-mapped loopback', 'http://[::ffff:127.0.0.1]/'],
     ['IPv4-mapped metadata', 'http://[::ffff:169.254.169.254]/'],
     ['NAT64-translated loopback', 'http://[64:ff9b::127.0.0.1]/'],
-    // The WHATWG parser rewrites `[::127.0.0.1]` to `[::7f00:1]`, so only the
-    // byte pattern is left to recognise. Missing this form classified the
-    // embedded loopback as a public address and let it through.
+    // The WHATWG parser writes `[::127.0.0.1]` as `[::7f00:1]`, so only the byte pattern identifies
+    // the form. The embedded loopback must not get the class of a public address.
     ['IPv4-compatible loopback', 'http://[::127.0.0.1]/'],
     ['IPv4-compatible metadata', 'http://[::169.254.169.254]/'],
     ['6to4 loopback', 'http://[2002:7f00:1::]/'],
@@ -213,9 +212,9 @@ describe('URL policy: schemes, credentials and hostnames', () => {
 describe('URL policy: a refusal keeps its own error code', () => {
   it('reports a refused target as URL_REFUSED, not as an unreachable site', async () => {
     const { checkReadiness } = await import('../../src/readiness/index.js');
-    const neverCalled = (async () => {
+    const neverCalled = fetchWith(async () => {
       throw new Error('the scanner should not have connected');
-    }) as unknown as typeof fetch;
+    });
 
     await assert.rejects(
       () => checkReadiness('http://169.254.169.254', { fetch: neverCalled }),

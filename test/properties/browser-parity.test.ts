@@ -1,25 +1,13 @@
 /**
- * Rendered text, checked against a real browser parser.
+ * Rendered text, compared with a real browser parser.
  *
- * Three times now, malformed markup has reached `document.text` as literal
- * source: `</>` and `<//>`, then `<?xml …?>` and `<?php …?>`, then a tag the
- * input cut short. Each was found by reading, one construct at a time, and
- * each inflated `server-rendered-content` — the heaviest check in the table,
- * weight 13, and one clause of the readable floor. A 38-character XML prolog
- * was enough to move a page from `partial` to `pass`.
+ * Malformed markup (`</>`, `<?xml …?>`, a cut tag) must not reach `document.text` as literal
+ * source, because that text raises `server-rendered-content`, the heaviest check, and one clause of
+ * the readable floor.
  *
- * jsdom is already a devDependency and is built on the same parse5 this
- * module now uses, so it is available as a reference for what is READ OUT of
- * the tree — hidden text, non-rendered elements, run joining — which is the
- * part Honeyguide still owns. The
- * property is the one that matters for the checks: the text a non-rendering
- * agent would extract has to be the text a browser renders, and no `<` or `>`
- * from source markup may appear in it.
- *
- * Whitespace is compared loosely on purpose. `HtmlDocument` joins text runs
- * with a space where `textContent` concatenates them, which is a deliberate
- * difference — `<span>a</span><span>b</span>` reads better as "a b" than "ab"
- * for a rule matching link text — and collapse absorbs it on real pages.
+ * jsdom uses the same parse5 as this module, so it is the reference for the text that the model
+ * reads from the tree: hidden text, elements that do not render, and the joins of text runs. The
+ * property: the text that an agent without rendering extracts is the text that a browser renders.
  */
 
 import assert from 'node:assert/strict';
@@ -79,13 +67,9 @@ function squashed(text: string): string {
 }
 
 /**
- * The browser's rendered text, on the same terms.
- *
- * `body.textContent` includes `<script>` and `<style>` SOURCE, which
- * `HtmlDocument.text` deliberately excludes — that source is not page copy,
- * and a check measuring "content without JavaScript" must not count it. The
- * reference has to exclude the same things, or the property test measures the gap
- * between two definitions instead of a defect.
+ * The rendered text of the browser, on the same terms. `body.textContent` includes the source of
+ * `<script>` and `<style>`, which `HtmlDocument.text` excludes. The reference excludes it too, or
+ * the test measures the difference between two definitions.
  */
 function browserText(dom: JSDOM): string {
   const clone = dom.window.document.body.cloneNode(true) as Element;
@@ -122,10 +106,8 @@ describe('property: rendered text matches a browser parser on malformed markup',
   }
 
   it('matches the browser on the two constructs the old parser diverged on', () => {
-    // The hand-written parser consumed HTML-content CDATA to `]]>` and had no
-    // adoption-agency pass, so a browser's rebuilt anchor was missing. Both
-    // were recorded as deliberate divergences. parse5 implements both, so
-    // they are asserted now rather than excused.
+    // parse5 reads HTML-content CDATA and runs the adoption agency algorithm, so the model must
+    // agree with the browser on both.
     for (const html of [
       '<p>a</p><![CDATA[ <b>x</b> ]]><p>b</p>',
       '<ul><li><div><a href="/a">A</div><li>B</ul>',
@@ -148,9 +130,8 @@ describe('property: rendered text matches a browser parser on malformed markup',
   });
 
   it('agrees with the browser about how many links and headings there are', () => {
-    // An unclosed `<a>` used to NEST to 512 levels, so every anchor but the
-    // innermost reported the rest of the page as its own link text — and
-    // `link-text-quality` compares that text exactly.
+    // An unclosed `<a>` must not nest: each anchor would have the rest of the page as its link
+    // text, and `link-text-quality` compares that text exactly.
     const cases = [
       '<a href="/1">One<a href="/2">Two<a href="/3">Three',
       '<h1>One<h2>Two<h1>Three',
@@ -181,9 +162,8 @@ describe('property: rendered text matches a browser parser on malformed markup',
   });
 
   it('does not let an implicitly-closed element nest', () => {
-    // Depth is the mechanism behind the cost: 2 MB of unclosed anchors took 44
-    // seconds and 2.5 GB, because `links()` reads `element.text` per anchor
-    // and each enclosing one re-walks the whole tail.
+    // Depth causes the cost: `links()` reads `element.text` for each anchor, and each enclosing
+    // anchor walks the full tail again.
     for (const tag of ['a', 'p', 'li', 'h1', 'h2']) {
       const open = tag === 'li' ? '<ul>' : '';
       const html = `${open}${`<${tag}>x`.repeat(500)}`;

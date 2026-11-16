@@ -1,11 +1,6 @@
 /**
- * The command side of the child process of `honeyguide --dom`.
- *
- * jsdom runs in a process of its own. When V8 has no memory left, it ends the
- * process that asked for the memory, and no code can stop that. A limit on a
- * worker thread ends only the thread in most runs, and the whole command in
- * the other runs. A child process ends alone each time, and the command reads
- * how it ended.
+ * The command side of the child process of `honeyguide --dom`. When V8 has no memory left, it ends
+ * the process that asked for the memory, so jsdom runs in its own process.
  */
 
 import { fork } from 'node:child_process';
@@ -15,9 +10,8 @@ import type { DomFindings, DomPage, MessageFromChild, MessageToChild } from './d
 import type { SheetSource } from './style-sheets.js';
 
 /**
- * The old generation of the heap of the child process. The largest of 56 real
- * pages needs 448 MB. The flag is on the command line of the child process,
- * so a `NODE_OPTIONS` value of the user does not replace it.
+ * The old generation of the heap of the child process. The largest of 56 real pages needs 448 MB.
+ * The flag is on the command line, so a `NODE_OPTIONS` value of the user does not replace it.
  */
 const MAX_HEAP_MB = 1536;
 
@@ -26,7 +20,7 @@ const MAX_STDERR_CHARS = 64 * 1024;
 
 const OUT_OF_MEMORY = /^FATAL ERROR: .*out of memory/m;
 
-/** Why the scan stopped before it had findings: a value that a CI job can read. */
+/** The reason that the scan stopped before it had findings, as a value for a CI job. */
 export type DomStop = 'memory' | 'deadline' | 'cancelled';
 
 export interface DomFailure {
@@ -38,17 +32,13 @@ export interface DomFailure {
 export interface DomChildOverrides {
   /** The file of the child process. A test that runs from `src/` gives the built file. */
   readonly url?: URL;
-  /** The module that the child process imports as jsdom. */
   readonly jsdom?: string;
   readonly maxHeapMb?: number;
 }
 
 export interface DomChildScan {
   readonly overrides: DomChildOverrides;
-  /**
-   * Stops the child process. A reason of `AbortSignal.timeout` is the
-   * deadline; each other reason is a cancel by the caller.
-   */
+  /** Stops the child process. A reason of `AbortSignal.timeout` is the deadline, else a cancel. */
   readonly stop: AbortSignal;
   /** The `--deadline` value, for the text of the deadline failure. */
   readonly deadlineMs: number;

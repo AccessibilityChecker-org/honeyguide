@@ -1,58 +1,24 @@
 /**
- * The outbound URL policy: the single place that decides whether Honeyguide is
- * allowed to connect to a destination.
+ * The outbound URL policy decides whether Honeyguide can connect to a destination. Each request and
+ * each redirect hop goes through `assertAllowed`.
  *
- * Every outbound request goes through `assertAllowed`, including each hop of a
- * redirect chain, because the interesting attack is not "someone scanned a bad
- * URL" but "a public site redirected the scanner to 169.254.169.254". Automatic
- * redirect following is therefore switched off in the HTTP client and each hop
- * is revalidated here.
- *
- * WHAT THIS CLOSES
- *   - direct requests to loopback, private, link-local, CGNAT, multicast and
- *     cloud-metadata addresses, in IPv4, IPv6 and IPv4-mapped IPv6 form
- *   - the same, reached through any number of redirect hops
- *   - a hostname whose DNS answer set contains *any* disallowed address (a
- *     split-answer rebinding record is refused, not sampled)
- *   - non-HTTP schemes, and credentials smuggled into the URL
- *
- * WHAT IT DOES NOT CLOSE
- *   A hostname's DNS answer can change between our lookup and the connection
- *   the runtime's own resolver makes a moment later. Closing that requires
- *   pinning the validated address at connect time, which no portable `fetch`
- *   API exposes. Two supported ways to close it: run the scanner behind an
- *   egress firewall that denies internal ranges, or pass your own `fetch` with
- *   a dispatcher that pins the resolved address. This is stated plainly in
- *   SECURITY.md rather than left for a reader to discover.
+ * The policy alone does not close DNS rebinding: the DNS answer can change before the connection.
+ * The pinned fetch closes that gap on Node. See SECURITY.md.
  */
 
 import { UnsupportedEnvironmentError, UrlRefusedError, errorMessage } from '../errors.js';
 import type { AddressClass } from './ip.js';
 import { classifyAddressText, stripBrackets } from './ip.js';
 
-/** Resolves a hostname to its addresses. Injectable so the policy is testable. */
 export type DnsResolver = (hostname: string) => Promise<readonly string[]>;
 
 export interface UrlPolicyOptions {
-  /**
-   * Permit addresses that are not globally routable. Off by default. Turn it on
-   * only to scan a host you control on a private network, and never in a
-   * service that accepts a URL from someone else.
-   */
+  /** Permit addresses that are not globally routable. Never set it for a URL from another party. */
   readonly allowPrivateAddresses?: boolean;
-  /**
-   * When set, only these hosts may be contacted. An entry beginning with a dot
-   * (`.example.com`) also matches subdomains. This is the control to use when
-   * embedding the scanner in a multi-tenant service.
-   */
+  /** When set, the scanner can contact only these hosts. `.example.com` also matches subdomains. */
   readonly allowedHosts?: readonly string[];
-  /** Override DNS resolution. Defaults to `node:dns`. */
   readonly resolve?: DnsResolver;
-  /**
-   * Refuse to run when DNS resolution is unavailable, rather than connecting
-   * without address checks. Default true: a security control that silently
-   * turns itself off is worse than no control at all.
-   */
+  /** Refuse to run when DNS resolution is not available. Default true. */
   readonly requireDns?: boolean;
 }
 
@@ -63,25 +29,21 @@ export interface ResolvedAddress {
 
 export interface AllowedDestination {
   readonly url: URL;
-  /** Empty when the host is an IP literal that was classified directly. */
+  /** Empty when the host is an IP literal. */
   readonly addresses: readonly ResolvedAddress[];
 }
 
 const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:']);
 
 /**
- * Hostnames that must never be contacted even if DNS is bypassed. A name can
- * end with the dot of the DNS root: `localhost.` is `localhost`.
+ * The hostnames that the scanner never contacts, also without DNS. A name can end with the dot
+ * of the DNS root: `localhost.` is `localhost`.
  */
 const DENIED_HOSTNAMES = /(^|\.)(?:localhost|local|internal|home\.arpa)\.?$/i;
 
 let cachedNodeResolver: DnsResolver | null | undefined;
 
-/**
- * The default resolver, backed by `node:dns`. Resolved lazily and cached, so a
- * runtime without `node:dns` fails once with a clear message instead of on
- * every request.
- */
+/** The default resolver, from `node:dns`, loaded on first use: a runtime without it fails once. */
 async function nodeResolver(): Promise<DnsResolver | null> {
   if (cachedNodeResolver !== undefined) return cachedNodeResolver;
   try {
@@ -101,10 +63,7 @@ function article(word: string): string {
   return /^[aeiou]/i.test(word) ? 'an' : 'a';
 }
 
-/**
- * The refusal reasons that mean "the name gave no address". The policy still
- * refuses the request, so no connection starts without a checked address.
- */
+/** The refusal reasons that mean "the name gave no address". */
 export const NO_ADDRESS_REASONS: ReadonlySet<string> = new Set(['dns-failure', 'dns-empty']);
 
 export class UrlPolicy {
@@ -112,7 +71,7 @@ export class UrlPolicy {
   private readonly allowedHosts: readonly string[] | null;
   private readonly customResolver: DnsResolver | null;
   private readonly requireDns: boolean;
-  /** One lookup per hostname per policy instance, so a scan is consistent with itself. */
+  /** One lookup for each hostname in a policy instance, so a scan uses one answer. */
   private readonly resolutionCache = new Map<string, Promise<readonly ResolvedAddress[]>>();
 
   constructor(options: UrlPolicyOptions = {}) {
@@ -123,7 +82,7 @@ export class UrlPolicy {
   }
 
   /**
-   * Throw unless this destination may be contacted.
+   * Throw unless the scanner can contact this destination.
    *
    * @throws {UrlRefusedError} with a stable `reason` slug.
    */
@@ -146,7 +105,7 @@ export class UrlPolicy {
     return { url, addresses };
   }
 
-  /** Non-throwing form, for callers that fold a refusal into a report. */
+  /** The form that does not throw, for callers that report a refusal. */
   async check(target: URL | string): Promise<AllowedDestination | UrlRefusedError> {
     try {
       return await this.assertAllowed(target);

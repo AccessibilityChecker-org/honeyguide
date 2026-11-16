@@ -1,17 +1,11 @@
 /**
- * The concurrency gate, measured rather than assumed.
+ * The concurrency gate, measured.
  *
- * `maxConcurrent` is a promise to the operator of a scanned site, and the
- * byte-reservation sizing is derived from it, so it has to be an actual bound.
- * The existing test was named "counts a request as in flight until its BODY is
- * finished" and asserted only that a third request had not STARTED early; it
- * never measured how many were in flight, so it could not fail on
- * over-subscription. Two successive implementations were wrong — one exceeded
- * the limit, its replacement deadlocked — and neither was caught by a test
- * that does not watch the number it is about.
- *
- * So: peak in-flight count, and completion, over interleavings designed to
- * open the windows each wrong version needed.
+ * `maxConcurrent` is a promise to the operator of a scanned site, and the size of a byte
+ * reservation depends on it, so it must be a real limit. A test that does not count the requests in
+ * flight cannot fail on too many of them. So these tests measure the peak number in flight, and
+ * completion, over orders of events that open the window for each fault: a count above the limit,
+ * and a lost wake-up.
  */
 
 import assert from 'node:assert/strict';
@@ -20,7 +14,7 @@ import { describe, it } from 'vitest';
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 
 /** Counts what is actually in flight, from inside the fetch stand-in. */
 interface Tracker {
@@ -33,7 +27,7 @@ function tracking(settle: (index: number) => Promise<void>): Tracker {
   let peak = 0;
   let served = 0;
 
-  const fetchImpl = (async () => {
+  const fetchImpl = fetchWith(async () => {
     const index = served;
     served += 1;
     live += 1;
@@ -44,7 +38,7 @@ function tracking(settle: (index: number) => Promise<void>): Tracker {
     } finally {
       live -= 1;
     }
-  }) as unknown as typeof fetch;
+  });
 
   return { fetchImpl, peak: () => peak };
 }
@@ -68,11 +62,9 @@ function clientWith(maxConcurrent: number, fetchImpl: typeof fetch): HttpClient 
 }
 
 /**
- * Ways a response can settle, each opening a different window.
- *
- * A microtask-only settle is what let a `run()` from an earlier microtask slip
- * past the limit; a settle that yields to the macrotask queue is what exposed
- * the lost wakeup.
+ * The ways in which a response can settle. A settle on the microtask queue lets a `run()` from an
+ * earlier microtask pass the limit in a faulty gate. A settle on the macrotask queue shows a lost
+ * wake-up.
  */
 const SETTLERS: readonly {
   readonly what: string;
@@ -140,11 +132,9 @@ describe('property: maxConcurrent is never exceeded, and never deadlocks', () =>
   }
 
   it('holds when a request arrives from a microtask chain of any depth', async () => {
-    // The precise window the over-subscribing version needed: a `run()` whose
-    // microtask was queued BEFORE the releasing task's completion, so it sees
-    // a free slot that a parked waiter has already been promised. Which depth
-    // hits it depends on how many microtasks the client itself uses, so the
-    // depth is swept rather than guessed.
+    // The window for a count above the limit: a `run()` whose microtask was queued before the
+    // releasing task completed sees a free slot that a parked waiter already has. The depth that
+    // hits it depends on the number of microtasks of the client, so the test tries each depth.
     const worst: string[] = [];
 
     for (let depth = 0; depth <= 24; depth += 1) {

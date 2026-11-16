@@ -1,10 +1,6 @@
 /**
- * Emerging signals: adoption of standards too new to require. Each detected
- * signal adds one point up to a cap. Never required, never penalised, so a site
- * that ignores all of them can still score 100.
- *
- * Adding a signal is one entry below: `{ id, detect(context) }` returning an
- * evidence string when present and `null` when not.
+ * Emerging signals: adoption of standards too new to require. Each detected signal adds one point,
+ * up to a maximum. A signal is one entry below: `{ id, detect(context) }`.
  */
 
 import { CODE_CONTAINERS } from '../html/document.js';
@@ -20,6 +16,7 @@ import {
   storefrontMcp,
 } from './support.js';
 
+/** The maximum number of points from emerging signals. */
 export const EMERGING_CAP = 5;
 
 export interface EmergingDefinition {
@@ -27,6 +24,7 @@ export interface EmergingDefinition {
   detect(context: ScanContext): string | null;
 }
 
+/** The emerging signals, in report order. */
 export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
   {
     id: 'llms-full-txt',
@@ -124,37 +122,19 @@ export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
   },
 ];
 
-// ---------------------------------------------------------------------------
-// WebMCP
+// WebMCP lets a page register named tools with typed schemas, in five ways:
 //
-// WebMCP lets a page register named tools with typed schemas so an agent can
-// call them instead of reading the DOM and guessing. A site can expose it five
-// ways, and a fetch-based scan can see four:
+//   1. Runtime registration through document.modelContext. Visible only with `probePage`.
+//   2. Form annotations: toolname and tooldescription attributes.
+//   3. An in-page script that registers tools. The scan sees the call, not the tools.
+//   4. An inline declaration of a platform, which names the tools (Shopify).
+//   5. A /.well-known/webmcp.json manifest. A convention, not in the spec.
 //
-//   1. runtime registration through document.modelContext (navigator.
-//      modelContext on the origin trial). Visible only when the caller supplies
-//      `probePage`, because it happens after JavaScript runs.
-//   2. declarative form annotations: toolname / tooldescription attributes the
-//      browser turns into a tool schema. Plain markup, plainly visible.
-//   3. an in-page script that registers tools. The call is visible; the tools
-//      it registers are not.
-//   4. a platform's inline declaration -- Shopify writes `window.Shopify.MCP =
-//      { enabled, mcpEndpoint, tools }` on every storefront and loads an
-//      adapter that registers those tools. The declaration names the tools.
-//   5. a /.well-known/webmcp.json manifest. Not in the spec: a convention some
-//      edge platforms publish when they stamp WebMCP onto a site.
-//
-// Precision matters more than recall here. Sites that WRITE ABOUT WebMCP put
-// the API name in prose, meta keywords, code samples, comments and string
-// literals, and reporting those as implementations was a real false positive
-// found by running this against live sites. So: declarative attributes are read
-// from parsed markup and ignored inside code-sample containers, and the
-// imperative call must survive having comments and string literals stripped out
-// of the script body.
-// ---------------------------------------------------------------------------
+// A site that writes about WebMCP has the API name in text, code samples and string literals. So
+// the scan ignores the attributes in code-sample containers, and looks for the call in the
+// script body without comments and strings.
 
-// Only the calls that REGISTER something. `unregisterTool` and `clearContext`
-// are the opposite, and matching any method credited a page for tearing down.
+// Only the calls that register something, not `unregisterTool` and `clearContext`.
 const MODEL_CONTEXT_CALL =
   /\b(?:document|navigator)\.modelContext\s*\??\.\s*(?:registerTool|registerTools|provideContext)\s*\(/;
 
@@ -181,8 +161,6 @@ function detectWebMcp(context: ScanContext): string | null {
 
   if (routes.length === 0) return null;
 
-  // Say plainly what a fetch-based scan cannot see, so a partial answer is not
-  // read as a complete one.
   const blindSpot =
     context.pageProbe === null
       ? '; tools registered by JavaScript at runtime are not visible to a fetch-based scan'
@@ -190,7 +168,6 @@ function detectWebMcp(context: ScanContext): string | null {
   return `WebMCP: ${routes.join('; ')}${blindSpot}`;
 }
 
-/** Tools a caller's browser saw registered after the page's JavaScript ran. */
 function runtimeRegistrationRoute(context: ScanContext): string | null {
   const probedTools = context.pageProbe?.tools ?? null;
   if (probedTools === null || probedTools.length === 0) return null;
@@ -203,7 +180,6 @@ function runtimeRegistrationRoute(context: ScanContext): string | null {
   return `${probedTools.length} tool(s) registered at runtime${detail}`;
 }
 
-/** The storefront platform's inline declaration, as one WebMCP route. */
 function storefrontRoute(context: ScanContext): string | null {
   const platform = storefrontMcp(context);
   if (platform === null) return null;
@@ -214,7 +190,7 @@ function storefrontRoute(context: ScanContext): string | null {
 }
 
 function hasImperativeRegistration(context: ScanContext): boolean {
-  // An empty `<script type="application/mcp">` declares nothing either.
+  // An empty `<script type="application/mcp">` declares nothing.
   const mcpScriptType = context.document
     .elements('script')
     .some(
@@ -230,23 +206,13 @@ function hasImperativeRegistration(context: ScanContext): boolean {
 }
 
 /**
- * Remove comments, string literals and regular expressions from JavaScript.
- *
- * Not a JavaScript parser, and it does not need to be: the question is only
- * whether an API call survives once prose and quoted text are gone.
- *
- * Regular expressions are skipped because otherwise they break the scan in the
- * other direction: `/['"]/` is an ordinary character class, and treating its
- * quote as a string opener swallowed everything to the next newline — which in
- * a minified script is the rest of the file, hiding any registration after it.
- * Whether a `/` opens a regex or divides is decided by what precedes it, the
- * usual heuristic; a misread costs one detection, never a false one.
+ * Remove comments, string literals and regular expressions from JavaScript. Not a parser: the
+ * character before a `/` decides between a regular expression and a division. A wrong decision can
+ * hide an API call, but cannot invent one.
  */
 export function stripJsCommentsAndStrings(source: string): string {
   let output = '';
-  // The last few emitted characters, kept separately. `output.slice(-16)` per
-  // `/` looks cheap and is not: it flattens the accumulated rope every time,
-  // which made stripping quadratic in script length all over again.
+  // The last emitted characters, kept apart: `output.slice(-16)` for each `/` is quadratic.
   let tail = '';
   let index = 0;
   const { length } = source;
@@ -274,11 +240,8 @@ export function stripJsCommentsAndStrings(source: string): string {
 }
 
 /**
- * If a comment, string or regular expression starts here, where it ends.
- *
- * `spacer` says whether to leave a space in its place: a line comment already
- * ends at a newline the caller will copy, everything else needs one so that
- * `a"x"b` does not become `ab`.
+ * The end of the comment, string or regular expression that starts here. `spacer` says whether a
+ * space replaces it, so that `a"x"b` does not become `ab`.
  */
 function skipNonCode(
   source: string,
@@ -295,7 +258,6 @@ function skipNonCode(
 
 const QUOTES: ReadonlySet<string> = new Set(['"', "'", '`']);
 
-/** A `/` opens a line comment, a block comment, a regular expression, or divides. */
 function skipSlashForm(
   source: string,
   index: number,
@@ -314,7 +276,6 @@ function skipSlashForm(
   return null;
 }
 
-/** Characters after which a `/` begins a regular expression rather than divides. */
 const BEFORE_REGEX: ReadonlySet<string> = new Set([
   '(',
   ',',
@@ -338,17 +299,10 @@ const BEFORE_REGEX: ReadonlySet<string> = new Set([
   '^',
 ]);
 
-/**
- * How much of the emitted output to look at.
- *
- * Only the last non-space character and a possible keyword before it matter,
- * and `delete` is the longest keyword in the list. Passing the WHOLE
- * output-so-far made stripping quadratic in script length: every `/` in a
- * minified bundle trimmed and re-scanned everything before it.
- */
+/** The emitted characters that the regex decision reads: sufficient for the longest keyword. */
 const REGEX_CONTEXT_CHARS = 16;
 
-/** Keywords after which a `/` begins a regular expression. */
+/** The keywords after which a `/` opens a regular expression. */
 const KEYWORDS_BEFORE_REGEX = /\b(?:return|typeof|case|in|of|delete|void|new|do|else)$/;
 
 function opensRegex(emitted: string): boolean {
@@ -358,13 +312,7 @@ function opensRegex(emitted: string): boolean {
   return BEFORE_REGEX.has(last) || KEYWORDS_BEFORE_REGEX.test(trimmed);
 }
 
-/**
- * Consume a regular expression literal, character class included.
- *
- * A `/` inside `[...]` does not end the literal, and an unterminated literal
- * means this `/` was division after all, so it stops at the newline rather
- * than eating the rest of the file.
- */
+/** Skip a regular expression literal. One without an end was a division: stop at the newline. */
 function skipRegexLiteral(source: string, start: number): number {
   let index = start + 1;
   let inClass = false;
@@ -396,14 +344,14 @@ function skipStringLiteral(source: string, start: number, quote: string): number
       continue;
     }
     if (char === quote) return index + 1;
-    // An unterminated single- or double-quoted string cannot span a newline.
+    // A string in single or double quotes cannot continue after a newline.
     if (quote !== '`' && char === '\n') return index;
     index += 1;
   }
   return source.length;
 }
 
-/** Run every signal. A signal that throws is treated as absent, never fatal. */
+/** Run each signal. A signal that throws counts as absent. */
 export function collectEmerging(context: ScanContext): EmergingSignal[] {
   const found: EmergingSignal[] = [];
   for (const signal of EMERGING_SIGNALS) {

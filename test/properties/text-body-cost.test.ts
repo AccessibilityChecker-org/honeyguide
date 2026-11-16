@@ -1,17 +1,12 @@
 /**
- * Linear cost for everything that reads a site-controlled TEXT body.
+ * Linear cost for each function that reads a text body that the site controls.
  *
- * `regex-cost` finds regular expressions. That is the wrong key. When a ReDoS
- * in `/\]\([^)\n]{0,2048}\bapi\b/i` was fixed by replacing it with a
- * hand-rolled scan, the regex property test stopped watching the code the moment the
- * regex was deleted — and the scan that replaced it was quadratic in both time
- * and allocation, three times SLOWER on the very input that condemned the
- * regex. The remediation moved the code out of the property test's reach.
+ * `regex-cost` finds regular expressions. A scan without a regular expression can also be
+ * quadratic, in time and in allocation, and that test does not see it.
  *
- * So this property test keys on the input instead: llms.txt, robots.txt, AGENTS.md and
- * the well-known JSON documents are all fetched from the scanned site and all
- * capped at a megabyte. Whatever technique reads them, reading them has to stay
- * cheap, and a rewrite cannot escape a limit that is attached to the file.
+ * So this test uses the input as its key: llms.txt, robots.txt, AGENTS.md and the well-known JSON
+ * documents all come from the scanned site, with a cap of one megabyte. Each read of them must stay
+ * cheap, whatever technique reads them.
  */
 
 import { describe, it } from 'vitest';
@@ -22,9 +17,10 @@ import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
 import { hasApiSurface, looksLikeText, parseRobots } from '../../src/readiness/support.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
-import { stubResolver } from '../support/net.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import { assertLinearCost } from '../support/cost.js';
 import { RICH_HOME } from '../support/fixtures.js';
+import { partialResponse, partialContext } from '../support/readiness.js';
 
 /** Matches the stress size of the regex property test; the real cap is a megabyte. */
 const STRESS_CHARS = 50_000;
@@ -70,13 +66,13 @@ function repeatsOf(filler: string): number {
 }
 
 function textResponse(body: string): HttpResponse {
-  return {
+  return partialResponse({
     ok: true,
     status: 200,
     body,
     headers: { text: (): string => 'text/plain' },
     failure: null,
-  } as unknown as HttpResponse;
+  });
 }
 
 function contextFor(body: string): ScanContext {
@@ -98,7 +94,7 @@ function contextFor(body: string): ScanContext {
       'mcpCard',
     ].map((key) => [key, response]),
   );
-  return {
+  return partialContext({
     origin: 'https://sweep.example',
     finalOrigin: 'https://sweep.example',
     openapi: null,
@@ -106,7 +102,7 @@ function contextFor(body: string): ScanContext {
     document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
     resources,
     linkedApiDescriptions: [response],
-  } as unknown as ScanContext;
+  });
 }
 
 /** Every exported reader of a site-controlled text body. */
@@ -147,7 +143,7 @@ describe('property: a whole scan stays cheap when every text resource is hostile
     it(`every well-known document is ${JSON.stringify(filler)} repeated`, async () => {
       const scanOf = (repeats: number): (() => Promise<unknown>) => {
         const hostile = filler.repeat(repeats);
-        const fetchImpl = (async (url: string) => {
+        const fetchImpl = fetchWith(async (url: string) => {
           const path = new URL(url).pathname;
           if (path === '/') {
             return new Response(RICH_HOME, {
@@ -156,7 +152,7 @@ describe('property: a whole scan stays cheap when every text resource is hostile
             });
           }
           return new Response(hostile, { status: 200, headers: { 'content-type': 'text/plain' } });
-        }) as unknown as typeof fetch;
+        });
         return async () =>
           checkReadiness('https://hostile.example', {
             fetch: fetchImpl,
