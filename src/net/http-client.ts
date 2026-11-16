@@ -338,7 +338,7 @@ export class HttpClient {
     };
   }
 
-  /** A failure that used a retry says how many attempts it took. */
+  /** A failure after a retry names its attempts: the wait was longer than one request timeout. */
   private withAttemptCount(response: HttpResponse, attempts: number): HttpResponse {
     if (response.failure === null || attempts < 2 || !this.isRetryable(response)) return response;
     const message = `${response.failure.message}; ${attempts} attempts`;
@@ -454,7 +454,8 @@ export class HttpClient {
       // Claim the allowance before the read, so concurrent responses cannot spend the same bytes.
       const succeeded = response.status >= 200 && response.status < 300;
       const asked = options.maxBytes ?? this.options.defaultMaxBytes;
-      // A failed response is read only for a bot-challenge page, which needs the first 64 KiB.
+      // A failed response is read only for a bot-challenge page, which needs the first 64 KiB. A
+      // 404 is often a full HTML page of 400 KB.
       const requested = succeeded ? asked : Math.min(asked, NON_SUCCESS_BODY_BYTES);
       const allowance = this.allowanceFor(requested);
       let read = { text: '', bytes: 0, truncated: false };
@@ -641,7 +642,10 @@ function growAllowance(allowance: ByteAllowance, needed: number, granted: number
   return current;
 }
 
-/** Read a response body as a stream. The byte counter decides the end, not `Content-Length`. */
+/**
+ * Read a response body as a stream. The byte counter decides the end, not `Content-Length`. At the
+ * cap, the code cancels the reader, which closes the connection: a body can have no end.
+ */
 async function readBodyCapped(
   response: FetchResponse,
   allowance: ByteAllowance,

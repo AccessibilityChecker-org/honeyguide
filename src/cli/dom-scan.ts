@@ -1,6 +1,7 @@
 /**
  * The command side of the child process of `honeyguide --dom`. When V8 has no memory left, it ends
- * the process that asked for the memory, so jsdom runs in its own process.
+ * the process that asked for the memory, so jsdom runs in its own process. A limit on a worker
+ * thread ends only the thread in most runs, and the full command in the other runs.
  */
 
 import { fork } from 'node:child_process';

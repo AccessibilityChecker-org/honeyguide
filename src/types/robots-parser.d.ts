@@ -1,7 +1,8 @@
 /**
  * The `index.d.ts` of `robots-parser` declares `export default function`, but the CommonJS module
  * assigns the function to `module.exports`. With `module: NodeNext`, the correct declaration is
- * `export =`.
+ * `export =`. `include` in tsconfig.json loads this ambient declaration, and the compiler uses it
+ * before the copy of the package.
  */
 declare module 'robots-parser' {
   interface Robot {

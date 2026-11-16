@@ -92,7 +92,7 @@ export const CHECKS: readonly CheckDefinition[] = [
   ...commerceChecks,
 ];
 
-/** The points of the core bucket. */
+/** The points of the core bucket. A test checks that the core weights sum to this value. */
 export const CORE_POINTS = 75;
 /** The points of the extended bucket. */
 export const EXTENDED_POINTS = 25;
@@ -192,11 +192,17 @@ export interface ReadinessOptions {
   fetch?: typeof fetch;
   /** Run the active protocol probes (a live MCP session). Default false. */
   probe?: boolean;
-  /** Let the MCP probe contact endpoints on other origins that the target names. Default false. */
+  /**
+   * Let the MCP probe contact endpoints on other origins that the target names. Default false: a
+   * manifest of the site must not select the hosts that your scanner contacts.
+   */
   probeAllowCrossOrigin?: boolean;
   /** The exact hostnames whose cross-origin MCP endpoints the probe may contact. */
   probeEndpointHosts?: readonly string[];
-  /** Let the probe call a tool that does not exist, to grade the error contract. Default false. */
+  /**
+   * Let the probe call a tool that does not exist, to grade the error contract. Default false: a
+   * conforming server rejects the call with no side effect, but the server is not yours.
+   */
   probeCallUnknownTool?: boolean;
   /** Set false to skip the three AI-user-agent homepage fetches. */
   uaProbes?: boolean;
@@ -642,7 +648,8 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
-  // The origin checks alone pass the two-thirds rule, so a blocked page would get a score.
+  // The origin checks alone pass the two-thirds rule, so a blocked page would get a score. Before
+  // the checks, because some of them send requests.
   assertReadable(response, classifyAccess(response, context.document.text.length), {
     origin: originContext.origin,
     ...(isHomepage ? {} : { page: pageUrl }),
@@ -696,7 +703,10 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
   };
 }
 
-/** With each check `na`, the report would give score 0 to a site that the scan did not measure. */
+/**
+ * With each check `na`, the report would give score 0 to a site that the scan did not measure. A
+ * backstop: `assertReadable` rejects a homepage that did not answer.
+ */
 function assertSomethingMeasured(context: ScanContext, checks: readonly ReadinessCheck[]): void {
   if (checks.some((check) => check.status !== 'na')) return;
   const reason = context.budget.exhaustionReason ?? 'no check could be completed';
@@ -707,7 +717,10 @@ function assertSomethingMeasured(context: ScanContext, checks: readonly Readines
   );
 }
 
-/** The share of the weight that a scan must measure. Below it, a small sample scales to 100. */
+/**
+ * The share of the weight that a scan must measure. Below it, a small sample scales to 100 and
+ * scores higher than a full scan. Two thirds still accepts a scan that lost a few checks.
+ */
 const MIN_MEASURED_WEIGHT = 2 / 3;
 
 function assertEnoughMeasured(context: ScanContext, checks: readonly ReadinessCheck[]): void {

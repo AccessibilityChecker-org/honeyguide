@@ -395,6 +395,7 @@ function cssPath(node: Element, memo: PathMemo): string {
   return parts.join(' > ');
 }
 
+/** A duplicate id is not a locator: `#dup` on two links sends a consumer to the wrong link. */
 function hasUniqueId(element: Element, ids: IdCounts): boolean {
   if (element.id === '') return false;
   if (!ids.built) {
