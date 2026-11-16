@@ -293,6 +293,95 @@ describe('WebMCP: a storefront platform that switches it on for everyone', () =>
     assert.match(mcp?.evidence ?? '', /https:\/\/shop\.example\/api\/mcp/);
   });
 
+  /** The WebMCP evidence and the MCP discovery result for one storefront script. */
+  async function storefront(script: string): Promise<{ webmcp: string; discovery: string }> {
+    const home = `<html lang="en"><head><title>Shop</title><script>
+  window.Shopify.MCP.enabled = true;
+  ${script}
+</script></head><body><main><h1>Shop</h1><p>${'Real copy. '.repeat(60)}</p></main></body></html>`;
+    const report = await scanRoutes(
+      'https://shop.example',
+      { '/': { headers: { 'content-type': 'text/html' }, chunks: [home] } },
+      { uaProbes: false },
+    );
+    const webmcp = report.buckets.emerging.signals.find((signal) => signal.id === 'webmcp');
+    const discovery = report.checks.find((check) => check.id === 'mcp-discovery');
+    return {
+      webmcp: webmcp?.evidence ?? '',
+      discovery: `${discovery?.status ?? 'missing'}: ${discovery?.evidence ?? ''}`,
+    };
+  }
+  const tools = (list: string): string => `window.Shopify.MCP.tools = ${list};`;
+
+  it.each([
+    ['no tool list', '', 'declaring 0 tool(s)'],
+    ['a tool list that does not close', tools('[{"name":"search"}'), 'declaring 0 tool(s)'],
+    ['a tool list that is no JSON', tools('[search, cart]'), 'declaring 0 tool(s)'],
+    [
+      'entries without a name',
+      tools('[{"name":"search"}, {"name":7}, "text", {"name":""}, {"title":"x"}, {"name":"cart"}]'),
+      'declaring 2 tool(s) (search, cart)',
+    ],
+    [
+      'a quote and a bracket in a text',
+      tools(String.raw`[{"name":"a\"]b","description":"[{"}, {"name":"second"}]`),
+      'declaring 2 tool(s) (a"]b, second)',
+    ],
+    [
+      'more than three tools',
+      tools('[{"name":"a"},{"name":"b"},{"name":"c"},{"name":"d"}]'),
+      'declaring 4 tool(s) (a, b, c, …)',
+    ],
+  ])('reads the tool names from %s', async (_what, script, declared) => {
+    const { webmcp } = await storefront(script);
+    assert.ok(
+      webmcp.includes(`Shopify storefront adapter ${declared}`) &&
+        !webmcp.includes(`${declared} (`) &&
+        !webmcp.includes(`${declared},`),
+      webmcp,
+    );
+  });
+
+  it('reads a tool list up to 1 000 000 characters, and no longer list', async () => {
+    const PREFIX = '[{"name":"search","d":"';
+    // The list closes at the given offset from its first bracket.
+    const closesAt = (offset: number): string =>
+      tools(`${PREFIX}${'x'.repeat(offset - PREFIX.length - 2)}"}]`);
+    assert.match((await storefront(closesAt(999_999))).webmcp, /declaring 1 tool\(s\) \(search\)/);
+    assert.match((await storefront(closesAt(1_000_000))).webmcp, /declaring 0 tool\(s\)/);
+  });
+
+  it.each([
+    [
+      'an escaped URL',
+      String.raw`"https:\/\/shop.example\/api\/mcp"`,
+      'https://shop.example/api/mcp',
+    ],
+    ['an http URL', '"http://shop.example/mcp"', 'http://shop.example/mcp'],
+  ])('gives the endpoint from %s', async (_what, value, endpoint) => {
+    const { discovery } = await storefront(`window.Shopify.MCP.mcpEndpoint = ${value};`);
+    assert.ok(
+      discovery.startsWith(
+        `partial: a script on https://shop.example declares the MCP endpoint ${endpoint} of Shopify, and the site has no discovery document: `,
+      ),
+      discovery,
+    );
+  });
+
+  it.each([
+    ['no endpoint', ''],
+    ['an endpoint that is no http URL', 'window.Shopify.MCP.mcpEndpoint = "javascript:alert(1)";'],
+    [
+      'an endpoint with a bad escape',
+      String.raw`window.Shopify.MCP.mcpEndpoint = "https://shop.example/\x";`,
+    ],
+    ['a path only', 'window.Shopify.MCP.mcpEndpoint = "/api/mcp";'],
+  ])('gives no endpoint for %s', async (_what, script) => {
+    const { discovery } = await storefront(script);
+    assert.match(discovery, /^fail: /);
+    assert.ok(!discovery.includes('declares the MCP endpoint'), discovery);
+  });
+
   it('declares nothing when the flag is off or the block is only mentioned', async () => {
     for (const variant of [
       SHOPIFY_HOME.replace('MCP.enabled = true', 'MCP.enabled = false'),

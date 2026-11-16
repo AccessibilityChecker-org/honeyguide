@@ -133,6 +133,39 @@ describe('security headers with present but meaningless values', () => {
     assert.match(await hsts('max-age=31536000, max-age=31536000'), /^pass/);
     assert.match(await hsts('max-age=31536000; includeSubDomains, max-age=600'), /^pass/);
   });
+
+  it('gives the reason for each HSTS header that does not get the full result', async () => {
+    assert.equal(
+      await hsts('MAX-AGE = 600 ; preload'),
+      'pass: https://h.example uses HTTPS and sends Strict-Transport-Security with max-age=600',
+    );
+    assert.equal(
+      await hsts('max-age=0'),
+      'partial: https://h.example uses HTTPS, and its Strict-Transport-Security header has max-age=0, which turns the policy off',
+    );
+    // A number that JavaScript cannot hold as an exact integer.
+    assert.equal(
+      await hsts('max-age=99999999999999999999'),
+      'partial: https://h.example uses HTTPS, and its Strict-Transport-Security header has no valid max-age ("max-age=99999999999999999999")',
+    );
+    assert.equal(
+      await hsts(`includeSubDomains; ${'x'.repeat(80)}`),
+      `partial: https://h.example uses HTTPS, and its Strict-Transport-Security header has no valid max-age ("includeSubDomains; ${'x'.repeat(41)}")`,
+    );
+  });
+
+  it('gives partial for HTTPS without an HSTS header', async () => {
+    const report = await scanRoutes(
+      'https://h.example',
+      { '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] } },
+      { uaProbes: false },
+    );
+    const check = report.checks.find((entry) => entry.id === 'https-transport');
+    assert.deepEqual(
+      [check?.status, check?.evidence],
+      ['partial', 'https://h.example uses HTTPS and sends no Strict-Transport-Security header'],
+    );
+  });
 });
 
 describe('JSON documents are typed, not merely present', () => {
