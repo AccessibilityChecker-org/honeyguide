@@ -87,8 +87,8 @@ same function as `honeyguide verify <site> <check-id>`.
 
 ## Progress
 
-A scan takes some seconds. `onProgress` tells the caller which step the scan starts, so
-that a page or a terminal can show it:
+`onProgress` tells the caller which step the scan starts, so that a page or a terminal
+can show it:
 
 ```js
 const report = await checkReadiness('https://store.example', {
