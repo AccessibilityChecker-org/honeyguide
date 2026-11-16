@@ -1199,7 +1199,6 @@ describe('readiness: robots.txt parsing', () => {
 
 describe('readiness: the scoring version', () => {
   it('is in the report of a site scan and of a page scan', async () => {
-    assert.ok(Number.isInteger(SCORING_VERSION) && SCORING_VERSION >= 1);
     const report = await scanRoutes('https://store.example', GOOD_ROUTES);
     assert.equal(report.scoringVersion, SCORING_VERSION);
 

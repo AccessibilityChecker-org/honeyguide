@@ -40,7 +40,6 @@ change increases the `scoringVersion` of the report.
   `baseline`, and `baseline` is `null` without the option. The CLI refuses a file that is
   not a report, and a report with another scoring version or with none. It then sends no
   request and exits with code 2.
-
 - A site that blocks the scanner gets no score. When the homepage answers HTTP 401 or
   403, or with a bot challenge, the scanner makes no other request. It throws the new
   `TargetBlockedError` (`TARGET_BLOCKED`) with `access`, `status` and `vendor`. The CLI

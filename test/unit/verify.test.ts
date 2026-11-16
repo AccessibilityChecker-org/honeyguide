@@ -56,6 +56,13 @@ describe('readiness: verifyCheck', () => {
     assert.equal(verified.requestsMade, 1);
   });
 
+  it('sends one request also when that check fails', async () => {
+    const { options, requests } = scan({ '/': html(MINIMAL_HOME) });
+    const verified = await verifyCheck(SITE, 'json-ld', options);
+    assert.equal(verified.check.status, 'fail');
+    assert.equal(requests(), 1);
+  });
+
   it('sends the requests of a full scan for a check that needs another file, and counts them', async () => {
     const full = scan(GOOD_ROUTES);
     const report = await checkReadiness(SITE, full.options);
