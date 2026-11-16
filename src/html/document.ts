@@ -41,7 +41,10 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 /** The maximum depth of an element, where `<html>` is at depth 1. Blink stops near this depth. */
 export const MAX_TREE_DEPTH = 512;
 
-/** A fetch-based agent runs no JavaScript, so the content of `<noscript>` is markup. */
+/**
+ * A fetch-based agent runs no JavaScript, so the content of `<noscript>` is markup. jsdom parses
+ * the same way by default, and the parity property test compares with it.
+ */
 const WITHOUT_SCRIPTING = { scriptingEnabled: false } as const;
 
 /** Limit the nesting of markup, by the depth in the parse5 tree, for a reader that has no limit. */
@@ -50,7 +53,10 @@ export function capNestingDepth(source: string, cap = MAX_TREE_DEPTH): string {
   return limitDepth(document, cap) ? serialize(document, WITHOUT_SCRIPTING) : source;
 }
 
-/** Remove each element below depth `cap`, keep its text, and say whether the tree changed. */
+/**
+ * Remove each element below depth `cap`, keep its text, and say whether the tree changed. Blink
+ * keeps such elements as siblings. In jsdom, each element below a deep ancestor adds cost.
+ */
 function limitDepth(document: ParsedDocument, cap: number): boolean {
   let changed = false;
   const stack: { holder: ParsedParent; childDepth: number }[] = [

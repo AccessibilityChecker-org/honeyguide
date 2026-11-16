@@ -100,8 +100,8 @@ const STANDALONE_DIRECTIVES: ReadonlySet<string> = new Set([
 
 /**
  * A policy as a map from directive name to source list. Duplicate headers arrive joined with a
- * comma. Browsers enforce the intersection of the policies, which is at least as strict as this
- * merge.
+ * comma, which cannot occur in a directive. Browsers enforce the intersection of the policies,
+ * which is at least as strict as this merge.
  */
 function parseCsp(value: string): Map<string, string[]> {
   const directives = new Map<string, string[]>();

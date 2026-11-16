@@ -172,7 +172,10 @@ interface CachedIndex {
 
 const labelIndexes = new WeakMap<Document, CachedIndex>();
 
-/** The index of a document, built once. The label count and the witness show a re-render. */
+/**
+ * The index of a document, built once. The label count and the witness show a re-render. A partial
+ * re-render that keeps both loses label text, which can hide a hint but cannot invent one.
+ */
 function labelIndexFor(doc: Document | null): LabelIndex {
   if (doc === null) return EMPTY_INDEX;
   const labelCount = doc.getElementsByTagName('label').length;
