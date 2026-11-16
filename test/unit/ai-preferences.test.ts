@@ -48,14 +48,13 @@ describe('emerging signal: ai-preferences', () => {
     );
   });
 
-  it('reads a rule after an empty line and before a line of another kind, as a real site has it', async () => {
-    // The first lines of https://www.jwz.org/robots.txt on 2026-11-16.
+  it('reads a rule after an empty line and before a line of another kind', async () => {
     const robots = [
       'User-agent: *',
       'Sitemap: /sitemap.xml',
       '',
       'Content-Usage: train-ai=n',
-      'License: https://www.dnalounge.com/.well-known/license.xml',
+      'License: https://store.example/.well-known/license.xml',
       '',
     ].join('\n');
     const signal = await signalFor({ '/robots.txt': { chunks: [robots] } });

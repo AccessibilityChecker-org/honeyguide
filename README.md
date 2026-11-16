@@ -313,9 +313,9 @@ Some checks that a crawler does not do:
 
 - **Measured reachability.** The scanner fetches your homepage with the user agents of
   five agents that fetch for a person (ChatGPT-User, Claude-User, Perplexity-User,
-  Google-Agent and Meta-ExternalFetcher), and compares each answer with a baseline fetch. An allow rule in robots.txt has no effect if the WAF
-  answers 403 to the same user agents. The requests do not come from the IP addresses of
-  those providers.
+  Google-Agent and Meta-ExternalFetcher), and compares each answer with a baseline fetch.
+  An allow rule in robots.txt has no effect if the WAF answers 403 to the same user
+  agents. The requests do not come from the IP addresses of those providers.
 - **Sample of interior pages.** This finds a site where the server renders only the
   homepage.
 - **Quality of llms.txt, and not only its presence.** The index format, code fences in

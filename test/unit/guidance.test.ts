@@ -5,6 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, it } from 'vitest';
 
 import {
@@ -19,11 +20,53 @@ import {
 import type {
   AudienceKey,
   CheckDefinition,
+  CheckId,
   CheckResult,
   Impact,
 } from '../../src/readiness/types.js';
 import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
+
+// One line for each check: the digest of its guidance entry as JSON.
+const GUIDANCE_DIGESTS: Readonly<Record<CheckId, string>> = {
+  'a2a-agent-card': 'e99f61fd5e1c13f5',
+  'agent-friendly-404': 'da59b230497d529d',
+  'agent-ua-reachability': 'baf50e367a149557',
+  'agents-json': '1b7a82b7041eac1e',
+  'agents-md': '6ef6a49c66c7417a',
+  'ai-crawler-access': '659f0d41956c0ecb',
+  'cart-reachable': 'c57847b62719d417',
+  'commerce-protocol': '07fd16414fe46768',
+  'content-freshness': '79ae902414c53cf2',
+  'context-budget': '3a715f40d2671729',
+  'document-metadata': '36568495dd42abc9',
+  'heading-hierarchy': '596945fb95936387',
+  'high-value-schema': 'eea73878276d06c2',
+  'http-accessibility': '53b9c6b616bf2edf',
+  'https-transport': '45ee7337eec5c65e',
+  'img-alt-coverage': '3d4bf7030f57fd0f',
+  'interior-pages-render': '0bf7f8914d4f40a9',
+  'json-error-responses': 'ddde02f76d56261f',
+  'json-ld': '3a5272f79882719a',
+  'link-text-quality': 'ea6442d22e31ba4f',
+  'llms-quality': '469bb983355490ba',
+  'llms-txt': 'edf10cdf51b4cff4',
+  'markdown-negotiation': '8dc7c64c189eb984',
+  'mcp-discovery': 'ce821d01a2661c2f',
+  'meta-robots-indexable': '9aca79617c6ffc5c',
+  'oauth-discovery': '3b99191cca70e807',
+  'openapi-quality': '04d3a86744896349',
+  'openapi-spec': '594989bc8a417bdc',
+  'org-schema-completeness': 'cf534d92c005cedd',
+  'pricing-discoverable': 'd5ac9fe803aebd2a',
+  'redirect-hygiene': '6bdec9196bb79204',
+  'scoped-permissions': '0f1252da4301ef37',
+  'security-headers': 'e9e0eb8c1e8f23c6',
+  'semantic-landmarks': 'c8c813af834222c5',
+  'server-rendered-content': '1c057d632bef36d7',
+  sitemap: '5303ad59173663bc',
+  'trust-pages': '4c44311004d8c9af',
+};
 
 describe('guidance catalog', () => {
   it('covers every check and nothing else', () => {
@@ -68,6 +111,20 @@ describe('guidance catalog', () => {
     for (const id of Object.keys(GUIDANCE)) {
       assert.ok(ids.has(id), `guidance for "${id}" matches no check: a rename went unnoticed`);
     }
+  });
+
+  it('pins each guidance text with a digest', () => {
+    const digests = Object.fromEntries(
+      Object.entries(GUIDANCE).map(([id, entry]) => [
+        id,
+        createHash('sha256').update(JSON.stringify(entry)).digest('hex').slice(0, 16),
+      ]),
+    );
+    assert.deepEqual(
+      digests,
+      GUIDANCE_DIGESTS,
+      'a guidance text changed: read the new text, then put its digest here',
+    );
   });
 
   it('links WCAG only where a check restates a criterion', () => {
