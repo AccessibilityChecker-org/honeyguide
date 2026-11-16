@@ -1,0 +1,3 @@
+# Git on Windows writes CRLF line ends by default. The tests compare the text of files, and the
+# format check wants LF.
+* text=auto eol=lf

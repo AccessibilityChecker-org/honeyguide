@@ -6,7 +6,7 @@
  * import. Too much: a stray `.env`, the test build or the corpus data on the registry. Neither
  * shows without this check.
  */
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
@@ -63,7 +63,8 @@ if (JSON.stringify(declared) !== JSON.stringify(DOCUMENTED_DEPENDENCIES)) {
   process.exit(1);
 }
 
-const output = execFileSync('npm', ['pack', '--dry-run', '--json'], { encoding: 'utf8' });
+// Through the shell: on Windows, npm is `npm.cmd`, which Node starts only through a shell.
+const output = execSync('npm pack --dry-run --json', { encoding: 'utf8' });
 
 // `npm pack` runs the prepack lifecycle first, and anything those scripts print
 // lands on the same stream as the JSON. Take the JSON, not the whole stream:

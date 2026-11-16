@@ -2,7 +2,8 @@
  * `scripts/check-package.mjs` against the output of `npm pack --json`.
  *
  * A stand-in `npm` on `PATH` prints the array of npm 10 and 11 or the object
- * of npm 12, so the test needs no build and no network.
+ * of npm 12, so the test needs no build and no network. The stand-in is a
+ * shell script, and `npm.cmd` for `cmd.exe` on Windows.
  */
 
 import assert from 'node:assert/strict';
@@ -52,9 +53,13 @@ let bin = '';
 
 beforeAll(() => {
   bin = mkdtempSync(join(tmpdir(), 'honeyguide-npm-'));
+  // `cmd.exe` cannot print a variable of more than one line, so Node prints it.
+  const print = join(bin, 'print.mjs');
+  writeFileSync(print, 'process.stdout.write(process.env.PACK_OUTPUT ?? "");\n');
   const npm = join(bin, 'npm');
-  writeFileSync(npm, '#!/bin/sh\nprintf \'%s\' "$PACK_OUTPUT"\n');
+  writeFileSync(npm, `#!/bin/sh\nexec "${process.execPath}" "${print}"\n`);
   chmodSync(npm, 0o755);
+  writeFileSync(join(bin, 'npm.cmd'), `@"${process.execPath}" "${print}"\r\n`);
 });
 
 afterAll(() => {
