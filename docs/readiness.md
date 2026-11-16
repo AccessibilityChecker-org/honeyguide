@@ -61,6 +61,7 @@ page, so the report does not give a count that is too low.
 | `signal`            | none    | An `AbortSignal`. An abort rejects the scan with `AbortedError`.             |
 | `allowedHosts`      | none    | The scan sends requests to these hosts only. Use it in a service.            |
 | `probePage`         | none    | A hook for a caller that has a browser.                                      |
+| `onProgress`        | none    | A function that the scan calls when it starts a step.                        |
 
 A check that the scanner could not run has `status: 'na'` and `unmeasured: true`. Its
 evidence string gives the reason, and `report.warnings` repeats the reason. Such a check
@@ -75,6 +76,55 @@ give a higher score.
 Each bucket reports the number of `unmeasured` checks and the number of `notApplicable`
 checks. When a scan measured less than two thirds of the applicable weight, it throws an
 error and gives no score.
+
+## One check
+
+`verifyCheck` runs one check on the homepage, to confirm one fix without the cost of a
+full scan:
+
+```js
+import { verifyCheck } from 'honeyguide/readiness';
+const { check, requestsMade } = await verifyCheck('https://store.example', 'llms-txt');
+// check is the entry that checkReadiness gives in report.checks
+```
+
+The scan first sends the request for the homepage and turns each other request away. A
+check that reads only that page is then measured, and `requestsMade` is 1 plus the
+redirect hops. A check that needs another file is unmeasured after that step, so the scan
+runs once more with each request of `checkReadiness`. The function takes the options of
+`checkReadiness`, except that `probe` does not apply. It throws the errors of
+`checkReadiness`, and `InvalidArgumentError` for an id that no check has. The CLI has the
+same function as `honeyguide verify <site> <check-id>`.
+
+## Progress
+
+A scan takes some seconds. `onProgress` tells the caller which step the scan starts, so
+that a page or a terminal can show it:
+
+```js
+const report = await checkReadiness('https://store.example', {
+  onProgress: (progress) => {
+    if (progress.phase === 'check') console.log(progress.index, progress.total, progress.name);
+    else console.log(progress.phase);
+  },
+});
+```
+
+| `phase`    | The scan starts                                           | Other fields                   |
+| ---------- | --------------------------------------------------------- | ------------------------------ |
+| `homepage` | the request for the homepage                              | none                           |
+| `site`     | the requests for the other files of the site, in one wave | none                           |
+| `probe`    | the MCP session, only with `probe: true`                  | none                           |
+| `check`    | one check, in the order of `report.checks`                | `id`, `name`, `index`, `total` |
+
+`index` starts at 1. Most of the time of a scan is in the `site` phase: the checks read
+what that phase fetched, and all of them together take a moment. `scanOrigin` gives
+`homepage`, `site` and `probe`, and `scanPage` gives the checks. A scan that stops gives
+no later step: a blocked homepage gives `homepage` only. The scan does not wait for the
+function, and an error that the function throws does not change the report.
+
+The CLI shows the step on one line of stderr when stderr is a terminal, and erases the
+line before the report. A pipe or a log file gets no such line.
 
 ## Errors
 
@@ -177,6 +227,13 @@ tier is never below `operable` when a site passes `http-accessibility`,
 score does not change, and the report has a `tierNote` that says so. A site of plain HTML,
 such as Hacker News, gets a low score for the newer surfaces, and each agent can use it.
 The floor makes the tier agree with that fact.
+
+**The scoring version.** Each report has `scoringVersion`, and `honeyguide/readiness`
+exports the same number as `SCORING_VERSION`. `version` is the version of the report
+format. `scoringVersion` increases when a weight, a point total, a tier threshold or the
+pass condition of a check changes. Compare two scores only when their scoring versions
+are equal: `honeyguide --baseline=<report.json>` refuses the comparison otherwise. The
+CHANGELOG lists each increase.
 
 ## What each check tells you
 

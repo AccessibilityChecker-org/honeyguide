@@ -61,6 +61,7 @@ import type {
   CheckId,
   CheckResult,
   CheckStatus,
+  CheckVerification,
   EmergingSignal,
   GuidanceEntry,
   Impact,
@@ -73,6 +74,7 @@ import type {
   ResolvedReadinessOptions,
   ScanCoverage,
   ScanContext,
+  ScanProgress,
   Tier,
 } from './types.js';
 
@@ -91,6 +93,13 @@ export const CHECKS: readonly CheckDefinition[] = [
   ...protocolChecks,
   ...commerceChecks,
 ];
+
+/**
+ * The version of the scoring. It increases when a weight, a point total, a tier
+ * threshold or the pass condition of a check changes, because one site can then
+ * get another score with no change on the site.
+ */
+export const SCORING_VERSION = 1;
 
 /** The points of the core bucket. */
 export const CORE_POINTS = 75;
@@ -232,6 +241,13 @@ export interface ReadinessOptions {
   /** User-Agent for the scanner's own requests. */
   userAgent?: string;
   /**
+   * The scan calls this function when it starts a step: the homepage, the
+   * other files of the site, the MCP session of `probe`, and each check. The
+   * scan does not wait for the function, and an error from it does not stop
+   * the scan.
+   */
+  onProgress?: (progress: ScanProgress) => void;
+  /**
    * Hook for a caller that runs a browser: the evidence then shows the WebMCP tools that a page
    * registers at runtime. The scan aborts `signal` at the deadline, so pass it to your browser
    * calls.
@@ -263,6 +279,7 @@ const KNOWN_OPTIONS = [
   'requireDns',
   'pinResolvedAddress',
   'userAgent',
+  'onProgress',
   'probePage',
 ] as const;
 
@@ -348,6 +365,25 @@ function resolveFetch(options: JsonRecord): typeof fetch {
   return chosen;
 }
 
+/**
+ * The `onProgress` callback behind a function that never throws. The display
+ * of the caller is not a part of the scan, so its failure must not change the
+ * report. The `catch` on the result is for a callback that returns a promise.
+ */
+function progressCallback(options: JsonRecord): (progress: ScanProgress) => void {
+  const callback = options['onProgress'];
+  if (callback === undefined) return () => undefined;
+  assertFunction(callback, 'checkReadiness(options).onProgress');
+  const notify = callback as (progress: ScanProgress) => unknown;
+  return (progress) => {
+    try {
+      Promise.resolve(notify(progress)).catch(() => undefined);
+    } catch {
+      // See above.
+    }
+  };
+}
+
 function validateOptions(input: unknown): ValidatedOptions {
   const options = optionsObject(input, 'checkReadiness(options)');
   assertKnownKeys(options, KNOWN_OPTIONS, 'checkReadiness(options)');
@@ -395,6 +431,8 @@ function validateOptions(input: unknown): ValidatedOptions {
       maxConcurrent: concurrent,
       maxResponseBytes: affordableResponseCap(responseBytes, totalBytes, concurrent),
       interiorPageLimit: readNumber(options, 'interiorPageLimit', LIMITS.interiorPageLimit),
+      homepageOnly: false,
+      onProgress: progressCallback(options),
       probePage: (probePage ?? null) as ResolvedReadinessOptions['probePage'],
     },
   };
@@ -498,6 +536,63 @@ export async function scanPage(
   );
 }
 
+/**
+ * Run one check on the homepage of a site, to confirm one fix.
+ *
+ * The scan first sends the request for the homepage only. A check that reads
+ * only that page then has its result after one request. A check that needs
+ * another file of the site is unmeasured after that step, so the scan runs
+ * once more with each request of `checkReadiness`. The result is the result
+ * that `checkReadiness` gives for the check. The `probe` option does not apply.
+ *
+ * @throws {InvalidArgumentError} when no check has the id `checkId`
+ * @throws the same errors as `checkReadiness`
+ */
+export async function verifyCheck(
+  site: string,
+  checkId: string,
+  options?: ReadinessOptions,
+): Promise<CheckVerification> {
+  const validated = validateOptions(options);
+  const origin = normaliseSite(site);
+  const position = CHECKS.findIndex((check) => check.id === checkId);
+  const definition = CHECKS[position];
+  if (definition === undefined) {
+    throw new InvalidArgumentError(
+      `verifyCheck(checkId): no check has the id ${JSON.stringify(checkId)}. ` +
+        `The ids are: ${CHECKS.map((check) => check.id).join(', ')}`,
+      { details: { checkId } },
+    );
+  }
+
+  const run = async (homepageOnly: boolean): Promise<CheckVerification> => {
+    const resolved = { ...validated.resolved, probe: false, homepageOnly };
+    return withTransport(validated, async (http) => {
+      const originContext = await originPhase(http, origin, resolved);
+      const page = { url: origin, response: originContext.home };
+      const context = buildPageContext(http, originContext, page, resolved);
+      resolved.onProgress({
+        phase: 'check',
+        id: definition.id,
+        name: definition.name,
+        index: position + 1,
+        total: CHECKS.length,
+      });
+      return {
+        site: origin,
+        finalUrl: new URL(originContext.home.url).href,
+        check: await runOneCheck(context, definition),
+        requestsMade: http.budget.snapshot().requestsMade,
+      };
+    });
+  };
+
+  const quick = await run(true);
+  if (quick.check.unmeasured !== true) return quick;
+  const full = await run(false);
+  return { ...full, requestsMade: quick.requestsMade + full.requestsMade };
+}
+
 /** The result of `scanOrigin`: the reusable half of a scan. */
 export interface OriginScan {
   readonly origin: string;
@@ -575,6 +670,7 @@ async function originPhase(
   origin: string,
   resolved: ResolvedReadinessOptions,
 ): Promise<OriginContext> {
+  resolved.onProgress({ phase: 'homepage' });
   const context = await buildOriginContext(http, origin, resolved);
   if ('reached' in context) {
     if (context.gate !== undefined) throw gateError(origin, context.home, context.gate);
@@ -617,6 +713,7 @@ async function runOriginProbes(
         `stayed on ${new URL(context.origin).host}: pass probeEndpointHosts or --probe-cross-origin to probe it`,
     );
   }
+  resolved.onProgress({ phase: 'probe' });
   try {
     context.mcpReport = await probeMcpQuality(homepage);
   } catch (error) {
@@ -671,6 +768,7 @@ async function pageReport(http: HttpClient, scan: PageScan): Promise<ReadinessRe
 
   return {
     version: 1,
+    scoringVersion: SCORING_VERSION,
     site: originContext.origin,
     finalUrl: new URL(response.url).href,
     ...(isHomepage ? {} : { page: pageUrl }),
@@ -840,7 +938,14 @@ function isCheckResult(value: unknown): value is CheckResult {
 
 async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
   const results: ReadinessCheck[] = [];
-  for (const definition of CHECKS) {
+  for (const [position, definition] of CHECKS.entries()) {
+    context.options.onProgress({
+      phase: 'check',
+      id: definition.id,
+      name: definition.name,
+      index: position + 1,
+      total: CHECKS.length,
+    });
     results.push(await runOneCheck(context, definition));
   }
   return results;

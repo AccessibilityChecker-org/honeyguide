@@ -210,7 +210,13 @@ export interface ScanCoverage {
 }
 
 export interface ReadinessReport {
+  /** The version of the report format. */
   readonly version: 1;
+  /**
+   * The version of the scoring: `SCORING_VERSION` of the package that made the
+   * report. Two scores compare only when their scoring versions are equal.
+   */
+  readonly scoringVersion: number;
   readonly site: string;
   /** The URL that answered, after redirects. A site can redirect by the location of the scanner. */
   readonly finalUrl: string;
@@ -231,6 +237,32 @@ export interface ReadinessReport {
   readonly checks: readonly ReadinessCheck[];
   readonly profiles: Readonly<Record<AudienceKey, ProfileScore>>;
   readonly mcp?: McpReport;
+}
+
+/**
+ * The step that a scan starts. `homepage`: the request for the homepage.
+ * `site`: the requests for the other files of the site. `probe`: the MCP
+ * session of the `probe` option. `check`: one check.
+ */
+export type ScanProgress =
+  | { readonly phase: 'homepage' | 'site' | 'probe' }
+  | {
+      readonly phase: 'check';
+      readonly id: string;
+      readonly name: string;
+      /** The place of the check in the report. The first check has 1. */
+      readonly index: number;
+      readonly total: number;
+    };
+
+/** What `verifyCheck` returns: the result of one check, and what the scan cost. */
+export interface CheckVerification {
+  readonly site: string;
+  /** The URL that answered for the homepage, after redirects. */
+  readonly finalUrl: string;
+  readonly check: ReadinessCheck;
+  /** The requests of the scan, redirect hops and retries included. */
+  readonly requestsMade: number;
 }
 
 /** The tools that the `probePage` hook of the caller found. */
@@ -398,6 +430,13 @@ export interface ResolvedReadinessOptions {
   readonly maxConcurrent: number;
   readonly maxResponseBytes: number;
   readonly interiorPageLimit: number;
+  /**
+   * True for the first step of `verifyCheck`: the scan sends the request for
+   * the homepage and turns each other request away.
+   */
+  readonly homepageOnly: boolean;
+  /** The `onProgress` callback of the caller, or a function that does nothing. It never throws. */
+  readonly onProgress: (progress: ScanProgress) => void;
   readonly probePage:
     | ((
         url: string,

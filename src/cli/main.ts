@@ -15,7 +15,7 @@ import {
   isHoneyguideError,
 } from '../errors.js';
 import type { HoneyguideError, HoneyguideErrorCode } from '../errors.js';
-import { checkReadiness } from '../readiness/index.js';
+import { checkReadiness, verifyCheck } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
 import type {
   CheckCategory,
@@ -23,9 +23,22 @@ import type {
   Impact,
   ReadinessCheck,
   ReadinessReport,
+  ScanProgress,
 } from '../readiness/types.js';
-import { EXIT, USAGE, describeGate, gateFails, parseArgs } from './args.js';
-import type { ParsedArgs } from './args.js';
+import { BOLD, CYAN, DIM, GREEN, RED, RESET, YELLOW } from './ansi.js';
+import {
+  EXIT,
+  USAGE,
+  describeGate,
+  gateFails,
+  parseArgs,
+  parseExplainArgs,
+  parseVerifyArgs,
+} from './args.js';
+import type { Format, ParsedArgs } from './args.js';
+import { explainDocument, explainLines, verificationExit, verificationLines } from './commands.js';
+import { compareWithBaseline, readBaseline } from './baseline.js';
+import type { BaselineChange } from './baseline.js';
 import { scanInChild } from './dom-scan.js';
 import type { DomChildOverrides, DomStop } from './dom-scan.js';
 import {
@@ -34,15 +47,8 @@ import {
   MAX_STYLE_SHEET_TOTAL_BYTES,
   requestSheet,
 } from './style-sheets.js';
+import { renderMarkdown } from './markdown.js';
 import { printable, printableCopy, toJson } from './terminal.js';
-
-const BOLD = '\u001b[1m';
-const DIM = '\u001b[2m';
-const RESET = '\u001b[0m';
-const GREEN = '\u001b[32m';
-const YELLOW = '\u001b[33m';
-const RED = '\u001b[31m';
-const CYAN = '\u001b[36m';
 
 const CATEGORY_LABELS: Readonly<Record<CheckCategory, string>> = {
   discovery: 'Discovery',
@@ -76,8 +82,19 @@ export interface OutputStream {
   error(message: string): void;
 }
 
+/** Where the progress line goes. `write` adds no line end. */
+export interface ProgressWriter {
+  write(text: string): void;
+}
+
 export interface MainDependencies {
   readonly output?: OutputStream;
+  /**
+   * The terminal for the progress line, or `null` for no progress line. The
+   * default is stderr when stderr is a terminal. A log file gets no line,
+   * because each step would add a line to it.
+   */
+  readonly progress?: ProgressWriter | null;
   readonly colour?: boolean;
   /** A transport in place of the default, which pins DNS answers and ignores `globalThis.fetch`. */
   readonly fetch?: FetchLike;
@@ -99,13 +116,16 @@ export async function main(
     return argv.includes('--help') ? EXIT.ok : EXIT.usage;
   }
 
+  const command = COMMANDS.get(argv[0] ?? '');
+  if (command !== undefined) return runCommand(command, argv, { output, paint }, dependencies);
+
   let args: ParsedArgs;
   try {
     args = parseArgs(argv);
   } catch (error) {
     printArgumentError(error, output);
     // The arguments did not parse, so the token is the only sign that the caller reads JSON.
-    if (argv.includes('--json')) output.log(errorDocument(error));
+    if (argv.some((argument) => JSON_ARGUMENTS.has(argument))) output.log(errorDocument(error));
     return EXIT.usage;
   }
 
@@ -114,6 +134,63 @@ export async function main(
   } catch (error) {
     return scanFailure(error, output, args.json);
   }
+}
+
+const JSON_ARGUMENTS: ReadonlySet<string> = new Set(['--json', '--format=json']);
+
+type Command = (
+  argv: readonly string[],
+  renderer: Renderer,
+  dependencies: MainDependencies,
+) => number | Promise<number>;
+
+/** The first argument that starts a command. Each other first argument is a site to scan. */
+const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
+  ['explain', explain],
+  ['verify', verify],
+]);
+
+async function runCommand(
+  command: Command,
+  argv: readonly string[],
+  renderer: Renderer,
+  dependencies: MainDependencies,
+): Promise<number> {
+  try {
+    return await command(argv.slice(1), renderer, dependencies);
+  } catch (error) {
+    return scanFailure(error, renderer.output, argv.includes('--json'));
+  }
+}
+
+function explain(argv: readonly string[], { output, paint }: Renderer): number {
+  const args = parseExplainArgs(argv);
+  if (args.json) output.log(toJson(explainDocument(args.checkId)));
+  else for (const line of explainLines(args.checkId, paint)) output.log(line);
+  return EXIT.ok;
+}
+
+async function verify(
+  argv: readonly string[],
+  { output, paint }: Renderer,
+  dependencies: MainDependencies,
+): Promise<number> {
+  const args = parseVerifyArgs(argv);
+  if (!args.json) {
+    const cost = `1 request, or about ${ESTIMATED_REQUESTS} more when the check needs other files of the site`;
+    output.error(paint(DIM, `  running ${args.checkId} on ${printable(args.target)}: ${cost}`));
+  }
+  const line = progressLine(dependencies);
+  const result = await verifyCheck(args.target, args.checkId, {
+    ...scanOptionsFrom(args, dependencies),
+    onProgress: (progress) => {
+      line.show(progressText(progress));
+    },
+  }).finally(line.erase);
+
+  if (args.json) output.log(toJson(result));
+  else for (const text of verificationLines(printableCopy(result), paint)) output.log(text);
+  return verificationExit(result.check);
 }
 
 /** The usage text at the end of the message keeps its lines. The part before it has user text. */
@@ -193,25 +270,119 @@ async function runScan(
   dependencies: MainDependencies,
 ): Promise<number> {
   const { output, paint } = renderer;
+  // Before the first request: a file that does not compare must not cost a scan.
+  const baseline = args.baseline === undefined ? null : await readBaseline(args.baseline);
   if (!args.json) output.error(paint(DIM, banner(args)));
 
-  const report = await checkReadiness(args.target, scanOptionsFrom(args, dependencies));
-  const dom = args.dom ? await domPhase(args, report, dependencies, output) : null;
+  const { report, dom } = await scanWithProgress(args, dependencies, output);
   // The DOM phase reports each failure in its summary, so an abort needs this.
   if (dependencies.signal?.aborted === true) throw new AbortedError();
-  const failed = gateFails(report, args.gate);
+  const change = baseline === null ? null : compareWithBaseline(report, baseline);
+  const failures = gateFailures(report, args, change);
 
-  if (args.json) {
-    output.log(toJson({ ...report, dom }));
-    return exitCodeOf(failed, dom);
+  printReport(args.format, report, { dom, change }, renderer);
+  if (!args.json) {
+    for (const failure of failures) output.error(paint(RED, `  gate failed: ${failure}`));
   }
+  return exitCodeOf(failures.length > 0, dom);
+}
 
-  renderReport(printableCopy(report), printableCopy(dom), renderer);
-  if (failed) {
-    const detail = `${describeGate(args.gate)} (got ${report.score}, ${report.tier})`;
-    output.error(paint(RED, `  gate failed: ${detail}`));
+function printReport(
+  format: Format,
+  report: ReadinessReport,
+  extras: ReportExtras,
+  renderer: Renderer,
+): void {
+  const { dom, change } = extras;
+  if (format === 'json') {
+    renderer.output.log(toJson({ ...report, dom, baseline: change }));
+  } else if (format === 'markdown') {
+    renderer.output.log(renderMarkdown(report, extras));
+  } else {
+    renderReport(printableCopy(report), { dom: printableCopy(dom), change }, renderer);
   }
-  return exitCodeOf(failed, dom);
+}
+
+/** Carriage return, then the escape sequence that erases the line. */
+const ERASE_LINE = '\r\u001b[2K';
+
+const PHASE_TEXT: Readonly<Record<Exclude<ScanProgress['phase'], 'check'>, string>> = {
+  homepage: 'reading the homepage',
+  site: 'reading the files of the site',
+  probe: 'opening the MCP session',
+};
+
+function progressText(progress: ScanProgress): string {
+  if (progress.phase !== 'check') return PHASE_TEXT[progress.phase];
+  return `check ${progress.index}/${progress.total}: ${progress.name}`;
+}
+
+interface ProgressLine {
+  readonly show: (text: string) => void;
+  readonly erase: () => void;
+}
+
+/** The line of the terminal that shows the current step. Without a terminal, it does nothing. */
+function progressLine(dependencies: MainDependencies): ProgressLine {
+  const terminal =
+    dependencies.progress === undefined
+      ? process.stderr.isTTY
+        ? process.stderr
+        : null
+      : dependencies.progress;
+  return {
+    show: (text) => {
+      terminal?.write(`${ERASE_LINE}  ${text}`);
+    },
+    erase: () => {
+      terminal?.write(ERASE_LINE);
+    },
+  };
+}
+
+/** The audit and the DOM phase, with the current step on one line of the terminal. */
+async function scanWithProgress(
+  args: ParsedArgs,
+  dependencies: MainDependencies,
+  output: OutputStream,
+): Promise<{ report: ReadinessReport; dom: DomSummary | null }> {
+  const { show, erase } = progressLine(dependencies);
+  try {
+    const report = await checkReadiness(args.target, {
+      ...scanOptionsFrom(args, dependencies),
+      onProgress: (progress) => {
+        show(progressText(progress));
+      },
+    });
+    if (!args.dom) return { report, dom: null };
+    show('running the DOM rules');
+    // jsdom can print during this phase. Its text must not start on the progress line.
+    const below = {
+      error: (message: string): void => {
+        erase();
+        output.error(message);
+      },
+    };
+    return { report, dom: await domPhase(args, report, dependencies, below) };
+  } finally {
+    erase();
+  }
+}
+
+/** Each reason for exit code 1: the `--fail-on` gate, and a score below the baseline score. */
+function gateFailures(
+  report: ReadinessReport,
+  args: ParsedArgs,
+  change: BaselineChange | null,
+): string[] {
+  const failures: string[] = [];
+  if (gateFails(report, args.gate)) {
+    failures.push(`${describeGate(args.gate)} (got ${report.score}, ${report.tier})`);
+  }
+  if (change !== null && report.score < change.score) {
+    failures.push(`the score ${report.score} is lower than the baseline score ${change.score}`);
+  }
+  return failures;
 }
 
 /** A limit that stops the DOM phase leaves the run incomplete, which has priority over the gate. */
@@ -240,8 +411,14 @@ interface DomSummary {
   readonly hosts?: readonly string[];
 }
 
-function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer: Renderer): void {
+interface ReportExtras {
+  readonly dom: DomSummary | null;
+  readonly change: BaselineChange | null;
+}
+
+function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: Renderer): void {
   const { output, paint } = renderer;
+  const { dom, change } = extras;
   const statusIcon: Readonly<Record<CheckStatus, string>> = {
     pass: paint(GREEN, '✓'),
     partial: paint(YELLOW, '~'),
@@ -276,6 +453,7 @@ function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer:
   renderProfiles(report, renderer);
   renderFixes(report, renderer);
   if (dom !== null) renderDom(dom, renderer);
+  if (change !== null) renderChange(report, change, renderer);
   renderWarnings(report, renderer);
   output.log('');
 }
@@ -436,6 +614,21 @@ function renderStyleSheets(dom: DomSummary, { output, paint }: Renderer): void {
   );
 }
 
+function renderChange(
+  report: ReadinessReport,
+  change: BaselineChange,
+  { output, paint }: Renderer,
+): void {
+  const sign = change.scoreChange > 0 ? '+' : '';
+  const difference = change.scoreChange === 0 ? 'no change' : `${sign}${change.scoreChange}`;
+  output.log('');
+  output.log(`  ${paint(BOLD, 'Change from the baseline')}`);
+  output.log(`    score ${report.score}, was ${change.score} (${difference})`);
+  for (const check of change.checks) {
+    output.log(`    ${check.id}  ${paint(DIM, `${check.from} → ${check.to}`)}`);
+  }
+}
+
 function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): void {
   if (report.warnings.length === 0) return;
   output.log('');
@@ -448,7 +641,7 @@ async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
   dependencies: MainDependencies,
-  output: OutputStream,
+  output: Pick<OutputStream, 'error'>,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;

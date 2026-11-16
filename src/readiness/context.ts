@@ -263,6 +263,9 @@ export async function buildOriginContext(
   if (home.ok && home.truncated) {
     warnings.push('the homepage was larger than the response cap and was read only in part');
   }
+  // Each request below gets a refusal then, and no check grades a refusal.
+  if (options.homepageOnly) http.budget.stopRequests();
+  else options.onProgress({ phase: 'site' });
 
   // The interior pages depend only on the links of the homepage, so they go in the same set of
   // parallel requests as the well-known documents.

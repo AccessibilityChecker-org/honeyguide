@@ -411,3 +411,28 @@ describe('why a request stopped', () => {
 function heldTimers(): number {
   return process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length;
 }
+
+describe('budget: a scan that stops its requests', () => {
+  it('turns each later request away without a call of the transport', async () => {
+    let calls = 0;
+    const { client, budget } = clientWith({
+      maxTotalBytes: 64 * KILOBYTE,
+      maxResponseBytes: 8 * KILOBYTE,
+      maxConcurrent: 2,
+      fetchImpl: (async () => {
+        calls += 1;
+        return chunkedResponse(1, 16);
+      }) as unknown as typeof fetch,
+    });
+    const first = await client.get('https://site.example/');
+    assert.equal(first.ok, true);
+
+    budget.stopRequests();
+    const second = await client.get('https://site.example/llms.txt');
+    assert.equal(calls, 1);
+    assert.equal(second.failure?.kind, 'budget');
+    assert.equal(second.failure.message, 'not requested: the scan read the homepage only');
+    assert.equal(budget.refusals, 1);
+    assert.equal(budget.snapshot().requestsMade, 1);
+  });
+});
