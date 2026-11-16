@@ -115,9 +115,10 @@ contains.
 [docs/adding-a-check.md](docs/adding-a-check.md) gives each step with an example. In
 short:
 
-A readiness check needs three things: one entry in the applicable
-`src/readiness/checks/*.ts` file, a `GUIDANCE` entry in `src/readiness/guidance.ts` (a test
-fails without one), and a test. The core weights must sum to 75. A new core check thus
+A readiness check is one folder, `src/readiness/checks/<id>/`, with three files: the
+definition in `check.ts`, the guidance in `guidance.ts`, and the tests in `check.test.ts`.
+Two lines in `src/readiness/checks/registry.ts` add the check to the scanner (the type
+check fails without the guidance line). The core weights must sum to 75. A new core check thus
 needs a lower weight on another core check. If your check needs a document that the
 scanner does not fetch yet, add one line to `RESOURCE_PATHS` in `src/readiness/types.ts`.
 Then update [docs/requests.md](docs/requests.md).

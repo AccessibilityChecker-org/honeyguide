@@ -22,31 +22,39 @@ A standard that is too new to require is not a check. It is one entry in
 
 ## Where the parts of a check are
 
+A check has one folder, `src/readiness/checks/<id>/`. The name of the folder is the id of
+the check.
+
 | Part                    | File                                                                                             |
 | ----------------------- | ------------------------------------------------------------------------------------------------ |
-| The definition          | `src/readiness/checks/<category>.ts`                                                             |
-| The guidance            | `src/readiness/guidance.ts`                                                                      |
+| The definition          | `check.ts` in the folder                                                                         |
+| The guidance            | `guidance.ts` in the folder                                                                      |
+| The tests               | `check.test.ts` in the folder                                                                    |
+| The fixtures            | `fixtures.ts` in the folder, when the tests serve long documents                                 |
 | The audience            | `audiences` in the definition                                                                    |
+| The entry in the lists  | Two lines in `src/readiness/checks/registry.ts`                                                  |
 | A document to fetch     | `RESOURCE_PATHS` in `src/readiness/types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts` |
-| The tests               | `test/unit/readiness.test.ts`, or a new file in `test/unit/`                                     |
-| The fixtures            | `test/support/fixtures.ts`                                                                       |
 | The description in docs | The check table in `docs/readiness.md`, and `docs/requests.md`                                   |
 
+`src/readiness/checks/sitemap/` and `src/readiness/checks/openapi-spec/` are examples with
+each file. A helper that two or more checks use is in `src/readiness/checks/shared.ts`.
+
 The categories are `discovery`, `content`, `security`, `machine-content`, `protocols` and
-`commerce`. Each category has one file.
+`commerce`. The definition gives the category of the check.
 
 ## Steps
 
 ### 1. Write a test that fails
 
-Write the test first. `scanRoutes` in `test/support/readiness.ts` scans a site that
-exists only as a table of routes, so the test sends no real request:
+Write the test first, in `src/readiness/checks/my-check/check.test.ts`. `scanRoutes` in
+`test/support/readiness.ts` scans a site that exists only as a table of routes, so the
+test sends no real request:
 
 ```ts
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { checksById, scanRoutes } from '../support/readiness.js';
+import { checksById, scanRoutes } from '../../../../test/support/readiness.js';
 
 const HOME = `<html lang="en"><body><h1>Example</h1><p>${'Text. '.repeat(120)}</p></body></html>`;
 
@@ -95,10 +103,13 @@ Only that client applies the URL policy, the size limits and the scan budget.
 
 ### 3. Write the check
 
-Add a function and a definition to the category file. The function gets the scan context
-and returns a status and an evidence string:
+Write the function and the definition in `src/readiness/checks/my-check/check.ts`. The
+function gets the scan context and returns a status and an evidence string:
 
 ```ts
+import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import { describeStatus } from '../../analysis/responses.js';
+
 function myCheck(context: ScanContext): CheckResult {
   const { myDocument: response } = context.resources;
   if (response.ok) {
@@ -108,10 +119,10 @@ function myCheck(context: ScanContext): CheckResult {
 }
 ```
 
-Add the definition to the exported list at the end of the file:
+Export the definition at the end of the file:
 
 ```ts
-{
+export const myCheckCheck: CheckDefinition<'my-check'> = {
   id: 'my-check',
   name: 'My document',
   category: 'machine-content',
@@ -120,8 +131,11 @@ Add the definition to the exported list at the end of the file:
   audiences: ['api_tool_readiness'],
   remediation: 'Publish /.well-known/my-document.json with ...',
   run: myCheck,
-},
+};
 ```
+
+Then add the definition to `DEFINITIONS` in `src/readiness/checks/registry.ts`, at the
+position that the check must have in the report.
 
 Rules for the result:
 
@@ -136,8 +150,9 @@ Rules for the result:
 
 ### 4. Write the guidance
 
-Add an entry with the id of the check to `GUIDANCE` in `src/readiness/guidance.ts`. A
-test fails without it. The entry has:
+Export the entry from `src/readiness/checks/my-check/guidance.ts`, with the type
+`GuidanceEntry`. Then add it to `GUIDANCE` in `src/readiness/checks/registry.ts`, with the
+id of the check as the key. The type check fails without that line. The entry has:
 
 - `problem`: one sentence that names the fault.
 - `standards`: the published specifications that the check measures against.
@@ -157,6 +172,8 @@ Run `npm test`. A new check makes these tests fail, and each one needs a change:
 
 - `test/integration/cli.test.ts` and `test/properties/evidence.test.ts` assert the
   number of checks in a report.
+- `test/unit/readiness.test.ts` asserts that each folder in `src/readiness/checks/` is in
+  the registry.
 - `test/unit/guidance.test.ts` asserts that each check has guidance. It also lists the
   checks that are part of no audience.
 - `test/unit/readiness.test.ts` asserts that the core weights sum to 75. It also has a

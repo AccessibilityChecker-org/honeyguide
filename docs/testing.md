@@ -1,6 +1,7 @@
 # How Honeyguide is tested
 
 The tests under `test/unit`, `test/integration` and `test/security` test features. The
+tests of one readiness check are in its folder, `src/readiness/checks/<id>/check.test.ts`. The
 tests under `test/properties` test classes of defect. A property test lists each place
 where one kind of defect can occur, and asserts the property that excludes the defect. A
 new defect of that kind then fails a test when a person writes it.

@@ -150,7 +150,7 @@ const AUDIENCES: Readonly<Record<AudienceKey, {
 
 ### `CHECKS`
 
-The full check registry. To add a check, add it to the matching category file.
+The full check registry. To add a check, add its folder, then one line to each list here.
 
 ```ts
 const CHECKS: readonly CheckDefinition[];
@@ -909,14 +909,7 @@ type CheckCategory =
 The id of a check, from the check definitions.
 
 ```ts
-type CheckId = (
-  | typeof discoveryChecks
-  | typeof contentChecks
-  | typeof securityChecks
-  | typeof machineContentChecks
-  | typeof protocolChecks
-  | typeof commerceChecks
-)[number]['id'];
+type CheckId = (typeof DEFINITIONS)[number]['id'];
 ```
 
 ### `CheckStatus`

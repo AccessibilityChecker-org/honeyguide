@@ -14,8 +14,8 @@ import { hasPlausibleDateDeep } from '../../src/readiness/analysis/json-ld.js';
 import { parseOpenApi } from '../../src/readiness/analysis/openapi.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
-import { RICH_HOME, GOOD_ROUTES, OPENAPI_GOOD } from '../support/fixtures.js';
-import { scanRoutes, partialResponse, partialContext } from '../support/readiness.js';
+import { OPENAPI_GOOD } from '../support/fixtures.js';
+import { partialResponse, partialContext } from '../support/readiness.js';
 
 function jsonResponse(body: unknown, status = 200): HttpResponse {
   return partialResponse({
@@ -97,37 +97,6 @@ describe('autocomplete detail tokens follow the grammar', () => {
     ]) {
       assert.equal(namesFieldPurpose(value), false, value);
     }
-  });
-});
-
-describe('security headers with present but meaningless values', () => {
-  async function hsts(value: string): Promise<string> {
-    const report = await scanRoutes(
-      'https://h.example',
-      {
-        '/': {
-          headers: { 'content-type': 'text/html', 'strict-transport-security': value },
-          chunks: [RICH_HOME],
-        },
-      },
-      { uaProbes: false },
-    );
-    const check = report.checks.find((entry) => entry.id === 'https-transport');
-    return `${check?.status ?? 'missing'}: ${check?.evidence ?? ''}`;
-  }
-
-  it('does not credit a malformed HSTS header', async () => {
-    assert.match(await hsts('max-age=31536000'), /^pass/);
-    assert.match(await hsts('max-age="31536000"; includeSubDomains'), /^pass/);
-    // Duplicate directive: invalid per RFC 6797 §6.1, and ignored by browsers.
-    assert.match(await hsts('max-age=abc; max-age=31536000'), /^partial/);
-    assert.match(await hsts('max-age=1e9'), /^partial/);
-    assert.match(await hsts('max-age=; includeSubDomains'), /^partial/);
-    assert.match(await hsts('includeSubDomains'), /^partial/);
-    // Two HSTS headers arrive joined with a comma; the first is the one a UA
-    // honours. Reading the pair as one header called it "no valid max-age".
-    assert.match(await hsts('max-age=31536000, max-age=31536000'), /^pass/);
-    assert.match(await hsts('max-age=31536000; includeSubDomains, max-age=600'), /^pass/);
   });
 });
 
@@ -257,43 +226,5 @@ describe('JSON documents are typed, not merely present', () => {
         });
       });
     }
-  });
-});
-
-describe('Organization schema fields are typed', () => {
-  async function organization(node: Record<string, unknown>): Promise<string> {
-    const home = RICH_HOME.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, '') // drop the fixture's own
-      .replace(
-        '</head>',
-        `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Organization', ...node })}</script></head>`,
-      );
-    const report = await scanRoutes(
-      'https://o.example',
-      { ...GOOD_ROUTES, '/': { headers: { 'content-type': 'text/html' }, chunks: [home] } },
-      { uaProbes: false },
-    );
-    const check = report.checks.find((entry) => entry.id === 'org-schema-completeness');
-    return `${check?.status ?? 'missing'}: ${check?.evidence ?? ''}`;
-  }
-
-  it('does not credit a field of the wrong type', async () => {
-    const good = {
-      name: 'Acme',
-      url: 'https://o.example',
-      sameAs: ['https://x.com/acme'],
-      contactPoint: { telephone: '+1' },
-      address: { streetAddress: '1 Main' },
-    };
-    assert.match(await organization(good), /^pass/);
-    const wrong = {
-      name: 42,
-      url: 'https://o.example',
-      sameAs: { not: 'a list' },
-      contactPoint: 'call us',
-      address: 7,
-    };
-    const result = await organization(wrong);
-    assert.doesNotMatch(result, /^pass/);
-    assert.match(result, /Missing: name/);
   });
 });

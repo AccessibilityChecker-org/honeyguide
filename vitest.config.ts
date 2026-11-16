@@ -15,7 +15,7 @@ const NO_COLUMN_LIMIT = 0;
 
 export default defineConfig({
   test: {
-    include: ['test/**/*.test.ts'],
+    include: ['test/**/*.test.ts', 'src/**/*.test.ts'],
     globalSetup: ['test/support/global-setup.ts'],
     testTimeout: TEST_TIMEOUT_MS,
     hookTimeout: TEST_TIMEOUT_MS,
@@ -26,7 +26,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/types/**'],
+      exclude: ['src/types/**', 'src/**/*.test.ts', 'src/**/fixtures.ts'],
       reporter: ['text', ['text', { file: 'coverage.txt', maxCols: NO_COLUMN_LIMIT }], 'html'],
     },
   },

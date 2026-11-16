@@ -28,9 +28,9 @@ src/
   readiness/
     types.ts         Every shape the audit produces or consumes.
     context.ts       Fetches what a scan needs, once, and parses it.
-    checks/          The 37 site-level checks, grouped by category.
+    checks/          The 37 site-level checks, one folder each: definition, guidance, tests.
+                     registry.ts lists the checks and builds the fix catalog.
     emerging.ts      Signals for standards that are too new to require.
-    guidance.ts      The fix catalog: problem, meaning, steps, examples.
     analysis/        Helpers that read remote documents, one file for each topic. No function throws on its input.
     mcp/             The opt-in live MCP quality suite: discovery, session, RPC, SSE reader, grading.
     options.ts       Option validation.

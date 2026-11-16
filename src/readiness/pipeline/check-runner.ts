@@ -1,6 +1,5 @@
 import { errorMessage } from '../../errors.js';
-import { CHECKS } from '../checks/registry.js';
-import { GUIDANCE } from '../guidance.js';
+import { CHECKS, GUIDANCE } from '../checks/registry.js';
 import { checkImpact } from '../scoring/buckets.js';
 import { describeResponse } from '../analysis/responses.js';
 import type {

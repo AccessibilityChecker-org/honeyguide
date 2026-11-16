@@ -1,12 +1,7 @@
 import type { HtmlDocument, Heading } from '../html/document.js';
 import type { ScanBudget } from '../net/budget.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
-import type { commerceChecks } from './checks/commerce.js';
-import type { contentChecks } from './checks/content.js';
-import type { discoveryChecks } from './checks/discovery.js';
-import type { machineContentChecks } from './checks/machine-content.js';
-import type { protocolChecks } from './checks/protocols.js';
-import type { securityChecks } from './checks/security.js';
+import type { DEFINITIONS } from './checks/registry.js';
 
 /** The outcome of a check. The score does not count a `na` check, unless it is also unmeasured. */
 export type CheckStatus = 'pass' | 'partial' | 'fail' | 'na';
@@ -47,14 +42,7 @@ export interface CheckResult {
 }
 
 /** The id of a check, from the check definitions. */
-export type CheckId = (
-  | typeof discoveryChecks
-  | typeof contentChecks
-  | typeof securityChecks
-  | typeof machineContentChecks
-  | typeof protocolChecks
-  | typeof commerceChecks
-)[number]['id'];
+export type CheckId = (typeof DEFINITIONS)[number]['id'];
 
 export interface CheckDefinition<Id extends string = CheckId> {
   readonly id: Id;

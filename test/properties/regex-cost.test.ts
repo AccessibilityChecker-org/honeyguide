@@ -30,12 +30,16 @@ interface FoundPattern {
   readonly regex: RegExp;
 }
 
+/** A test file in `src/` is not part of the package, and its patterns read no remote text. */
+const NOT_SHIPPED = ['.d.ts', '.test.ts'];
+
 function sourceFiles(root: string): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const path = join(root, entry.name);
+    const isShipped = !NOT_SHIPPED.some((end) => entry.name.endsWith(end));
     if (entry.isDirectory()) found.push(...sourceFiles(path));
-    else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) found.push(path);
+    else if (entry.name.endsWith('.ts') && isShipped) found.push(path);
   }
   return found.sort();
 }

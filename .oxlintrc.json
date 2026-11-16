@@ -332,7 +332,7 @@
     {
       // Tests name fixtures freely and run long table-driven bodies. Test helpers
       // may return promises that the test runner owns.
-      "files": ["test/**/*.ts"],
+      "files": ["test/**/*.ts", "src/**/*.test.ts", "src/**/fixtures.ts"],
       "rules": {
         "typescript/no-floating-promises": "off",
         "typescript/no-non-null-assertion": "off",
