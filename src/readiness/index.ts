@@ -582,7 +582,7 @@ export async function verifyCheck(
       return {
         site: origin,
         finalUrl: new URL(originContext.home.url).href,
-        check: await runOneCheck(context, definition),
+        check: unreadPage(context, definition) ?? (await runOneCheck(context, definition)),
         requestsMade: http.budget.snapshot().requestsMade,
       };
     });

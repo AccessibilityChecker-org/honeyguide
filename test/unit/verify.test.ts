@@ -25,6 +25,9 @@ const SITES: Readonly<Record<string, Routes>> = {
   'a site with each file': GOOD_ROUTES,
   'a site with a homepage only': { '/': html(MINIMAL_HOME) },
   'a site with an empty app shell': { '/': html(APP_SHELL), '/robots.txt': { chunks: [''] } },
+  'a site with a homepage that answers HTTP 404': {
+    '/': { status: 404, headers: { 'content-type': 'text/html' }, chunks: [MINIMAL_HOME] },
+  },
 };
 
 function scan(routes: Routes): { options: ReadinessOptions; requests: () => number } {
