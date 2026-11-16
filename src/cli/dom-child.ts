@@ -3,7 +3,8 @@
  * code of jsdom use gigabytes of memory or run for minutes. V8 ends this process at its heap limit,
  * and the command ends it at the deadline.
  *
- * This process sends no request. It asks the command for each style sheet.
+ * This process sends no request. It asks the command for each style sheet, so the URL policy, the
+ * pinned connection and the budget stay in one place.
  */
 
 import { Worker } from 'node:worker_threads';

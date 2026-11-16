@@ -1,6 +1,7 @@
 /**
  * Builds the shared context of a readiness scan. The README lists each fetch under "What the
- * scanner sends to your site": update that list when you add a fetch.
+ * scanner sends to your site": update that list when you add a fetch. The homepage goes first and
+ * alone, so an origin that does not answer gets one request, not forty.
  */
 
 import { errorMessage } from '../errors.js';
@@ -695,7 +696,7 @@ interface TrustLookup {
   readonly real: boolean;
 }
 
-/** The first of these URLs that gives a real page, tried in sequence. */
+/** The first of these URLs that gives a real page. In sequence: most sites answer the first. */
 async function firstRealPage(
   getPage: PageGetter,
   urls: readonly [string, ...string[]],
