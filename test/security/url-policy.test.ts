@@ -307,3 +307,60 @@ describe('URL policy: allowlist and opt-outs', () => {
     await assert.rejects(() => policy.assertAllowed('https://example.com/'));
   });
 });
+
+describe('address text: what is an IP literal, and its class', () => {
+  it.each([
+    ['8.8.8.8', 'public'],
+    ['01.2.3.4', 'public'],
+    ['255.255.255.255', 'reserved'],
+    ['127.0.0.1', 'loopback'],
+    ['10.0.0.1', 'private'],
+    ['::', 'unspecified'],
+    ['::1', 'loopback'],
+    ['[::1]', 'loopback'],
+    ['1::', 'public'],
+    ['1:2:3:4:5:6:7:8', 'public'],
+    ['2606:4700::1111', 'public'],
+    ['2001:4860:4860::8888', 'public'],
+    ['2001:db8:0:0:0:0:0:1', 'documentation'],
+    ['fe80::1', 'link-local'],
+    ['fc00::1', 'private'],
+    ['ff02::1', 'multicast'],
+    ['::ffff:8.8.8.8', 'public'],
+    ['::ffff:10.0.0.1', 'private'],
+    ['64:ff9b::7f00:1', 'loopback'],
+  ])('classifies %s as %s', (text, expected) => {
+    assert.equal(classifyAddressText(text), expected);
+  });
+
+  it.each([
+    '256.1.1.1',
+    '1.2.3',
+    '1.2.3.4.5',
+    '1..2.3',
+    '1234.1.1.1',
+    'a.b.c.d',
+    '1.2.3.-4',
+    '1234',
+    '1::2::3',
+    '1:2:3:4:5:6:7:8:9',
+    '[::1',
+    '::1]',
+    ':1',
+    '1:',
+    'gggg::1',
+    '12345::1',
+    '::ffff:999.0.0.1',
+  ])('does not take %s for an IP literal', (text) => {
+    assert.equal(classifyAddressText(text), null);
+  });
+
+  it('gives the 16 bytes of an IPv6 address with and without the short form', () => {
+    const full = parseIpv6('2001:db8:0:0:0:0:0:1')?.bytes;
+    assert.deepEqual(full, [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert.deepEqual(parseIpv6('2001:db8::1')?.bytes, full);
+    assert.deepEqual(parseIpv6('[2001:DB8::1]')?.bytes, full);
+    assert.deepEqual(parseIpv6('::ffff:10.0.0.1')?.bytes.slice(10), [255, 255, 10, 0, 0, 1]);
+    assert.deepEqual(parseIpv6('1::')?.bytes.slice(0, 3), [0, 1, 0]);
+  });
+});

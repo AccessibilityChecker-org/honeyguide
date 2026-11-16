@@ -619,3 +619,290 @@ describe('HTTP client: HTTP 429 rate limiting', () => {
     assert.equal(sentDuringWait, true, 'the other request waited behind a sleeping retry');
   });
 });
+
+describe('HTTP client: the method of the request after a redirect', () => {
+  const TARGET = 'https://example.com/target';
+
+  async function methodsAfter(
+    status: number,
+    send: (client: HttpClient) => Promise<unknown>,
+  ): Promise<{ method: string; body: string | undefined }[]> {
+    const stub = stubFetch((url) =>
+      url === TARGET ? { chunks: ['done'] } : { status, headers: { location: '/target' } },
+    );
+    const client = new HttpClient({
+      fetchImpl: stub.fetch,
+      policy: new UrlPolicy({ resolve: stubResolver({}) }),
+      budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 10 }),
+      userAgent: 'honeyguide-test',
+    });
+    await send(client);
+    return stub.requests.map(({ method, body }) => ({ method, body }));
+  }
+
+  const post = (client: HttpClient): Promise<unknown> =>
+    client.postJson('https://example.com/start', { a: 1 });
+
+  it.each([301, 302, 303])('sends a GET with no body after a POST gets %i', async (status) => {
+    assert.deepEqual(await methodsAfter(status, post), [
+      { method: 'POST', body: '{"a":1}' },
+      { method: 'GET', body: undefined },
+    ]);
+  });
+
+  it.each([307, 308])('sends the POST and its body again after a POST gets %i', async (status) => {
+    assert.deepEqual(await methodsAfter(status, post), [
+      { method: 'POST', body: '{"a":1}' },
+      { method: 'POST', body: '{"a":1}' },
+    ]);
+  });
+
+  it('keeps a HEAD request a HEAD request after 302, and makes it a GET after 303', async () => {
+    const head = (client: HttpClient): Promise<unknown> => client.head('https://example.com/start');
+    assert.deepEqual(
+      (await methodsAfter(302, head)).map((request) => request.method),
+      ['HEAD', 'HEAD'],
+    );
+    assert.deepEqual(
+      (await methodsAfter(303, head)).map((request) => request.method),
+      ['HEAD', 'GET'],
+    );
+  });
+});
+
+describe('HTTP client: a response that is no redirect', () => {
+  it('does not follow a Location header on a 200 response', async () => {
+    const { client, requests } = harness(() => ({
+      status: 200,
+      headers: { location: 'https://example.com/other' },
+      chunks: ['page'],
+    }));
+    const response = await client.get('https://example.com/');
+    assert.equal(response.body, 'page');
+    assert.equal(requests.length, 1);
+  });
+
+  it.each([
+    ['no Location header', {}],
+    ['an empty Location header', { location: '' }],
+    ['a Location header that is no URL', { location: 'http://[bad' }],
+  ])('gives the 302 response itself when it has %s', async (_what, headers) => {
+    const { client, requests } = harness(() => ({ status: 302, headers, chunks: ['moved'] }));
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 302);
+    assert.equal(response.ok, false);
+    assert.equal(response.failure, null);
+    assert.deepEqual(response.redirectChain, []);
+    assert.equal(requests.length, 1);
+  });
+
+  it.each([
+    [200, true],
+    [204, true],
+    [299, true],
+    [300, false],
+    [304, false],
+    [404, false],
+  ])('counts status %i as ok: %s', async (status, ok) => {
+    const { client } = harness(() => ({ status }));
+    assert.equal((await client.get('https://example.com/')).ok, ok);
+  });
+
+  it('reads a full body of 300 KiB for status 200, and the first 256 KiB for status 404', async () => {
+    const body = 'x'.repeat(300 * 1024);
+    const found = harness(() => ({ status: 200, chunks: [body] }));
+    const whole = await found.client.get('https://example.com/');
+    assert.equal(whole.byteLength, 300 * 1024);
+    assert.equal(whole.truncated, false);
+
+    const missing = harness(() => ({ status: 404, chunks: [body] }));
+    const cut = await missing.client.get('https://example.com/');
+    assert.equal(cut.byteLength, 256 * 1024);
+    assert.equal(cut.truncated, true);
+    assert.equal(cut.failure, null);
+  });
+
+  it('does not mark a HEAD response as cut', async () => {
+    const { client } = harness(() => ({ status: 200, chunks: ['ignored'] }));
+    assert.equal((await client.head('https://example.com/')).truncated, false);
+  });
+});
+
+describe('HTTP client: a request that the client does not send counts as a refusal', () => {
+  it('counts a request to an origin that the client abandoned', async () => {
+    const { client, budget } = harness(() => ({ throws: new Error('ECONNREFUSED') }), {
+      circuitBreakerThreshold: 1,
+      maxRetries: 0,
+    });
+    await client.get('https://dead.example/one');
+    assert.equal(budget.refusals, 0);
+    const second = await client.get('https://dead.example/two');
+    assert.equal(second.failure?.kind, 'circuit-open');
+    assert.match(second.failure.message, /after 1 consecutive failures$/);
+    assert.equal(budget.refusals, 1);
+  });
+
+  it('counts a redirect out of the origins that the request allows, and names the origin', async () => {
+    const { client, budget } = harness(() => ({
+      status: 307,
+      headers: { location: 'https://elsewhere.example/mcp' },
+    }));
+    const response = await client.get('https://example.com/mcp', {
+      allowedOrigins: ['https://example.com'],
+    });
+    assert.equal(
+      response.failure?.message,
+      'refusing to follow this request to https://elsewhere.example: outside the origins it was authorised for',
+    );
+    assert.equal(budget.refusals, 1);
+  });
+
+  it('counts a request to a private address', async () => {
+    const { client, budget } = harness(() => ({ chunks: ['secret'] }));
+    const response = await client.get('http://127.0.0.1/admin');
+    assert.equal(response.failure?.kind, 'refused');
+    assert.equal(budget.refusals, 1);
+  });
+
+  it('counts a request after the request budget is spent, and says which budget', async () => {
+    const { client, budget } = harness(() => ({ chunks: ['ok'] }), { maxRequests: 1 });
+    await client.get('https://example.com/one');
+    const second = await client.get('https://example.com/two');
+    assert.equal(second.failure?.kind, 'budget');
+    assert.match(second.failure.message, /^not requested: .*request/);
+    assert.equal(budget.refusals, 1);
+  });
+
+  it('counts a body that the byte budget cut, and does not count a body that the cap cut', async () => {
+    const body = 'x'.repeat(200 * 1024);
+    const short = harness(() => ({ chunks: [body] }), { maxTotalBytes: 100 * 1024 });
+    const starved = await short.client.get('https://example.com/');
+    assert.equal(starved.failure?.kind, 'budget');
+    assert.match(starved.failure.message, /^read only \d+ of up to \d+ bytes: /);
+    assert.equal(short.budget.refusals, 1);
+
+    const capped = harness(() => ({ chunks: [body] }), { defaultMaxBytes: 100 * 1024 });
+    const cut = await capped.client.get('https://example.com/');
+    assert.equal(cut.failure, null);
+    assert.equal(cut.truncated, true);
+    assert.equal(capped.budget.refusals, 0);
+  });
+});
+
+describe('HTTP client: when a request gets another attempt', () => {
+  function failing(spec: StubResponseSpec): { route: () => StubResponseSpec; calls: () => number } {
+    let calls = 0;
+    return {
+      route: () => {
+        calls += 1;
+        return spec;
+      },
+      calls: () => calls,
+    };
+  }
+
+  it('retries a 503 two times when two retries are allowed', async () => {
+    const server = failing({ status: 503 });
+    const { client } = harness(server.route, { maxRetries: 2 });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.status, 503);
+    assert.equal(server.calls(), 3);
+  });
+
+  it('retries a transport failure one time by default, and reads 2 MiB of a body by default', async () => {
+    const server = failing({ throws: new Error('ECONNRESET') });
+    const stub = stubFetch(server.route);
+    const defaults = (fetchImpl: typeof stub.fetch): HttpClient =>
+      new HttpClient({
+        fetchImpl,
+        policy: new UrlPolicy({ resolve: stubResolver({}) }),
+        budget: new ScanBudget({
+          deadlineMs: 60_000,
+          maxTotalBytes: 8 * MEGABYTE,
+          maxRequests: 10,
+        }),
+        userAgent: 'honeyguide-test',
+        sleep: async () => undefined,
+      });
+    await defaults(stub.fetch).get('https://example.com/');
+    assert.equal(server.calls(), 2);
+
+    const large = stubFetch(() => ({ chunks: ['x'.repeat(2 * MEGABYTE + 1)] }));
+    const response = await defaults(large.fetch).get('https://example.com/');
+    assert.equal(response.byteLength, 2 * MEGABYTE);
+    assert.equal(response.truncated, true);
+  });
+
+  it('says why a 429 gets no more attempts', async () => {
+    const twice = harness(failing({ status: 429 }).route);
+    assert.match(
+      (await twice.client.get('https://example.com/')).failure?.message ?? '',
+      /it answered HTTP 429 again after one retry/,
+    );
+    const noRetry = harness(failing({ status: 429 }).route);
+    assert.match(
+      (await noRetry.client.get('https://example.com/', { noRetry: true })).failure?.message ?? '',
+      /retries are off for this request/,
+    );
+    const longWait = harness(failing({ status: 429, headers: { 'retry-after': '6' } }).route);
+    assert.match(
+      (await longWait.client.get('https://example.com/')).failure?.message ?? '',
+      /its Retry-After of 6000ms is longer than the 5000ms the scan waits/,
+    );
+  });
+
+  it('waits for a Retry-After of 5 seconds, and not for one of 6 seconds', async () => {
+    const waitsFor = async (seconds: number): Promise<number[]> => {
+      const waits: number[] = [];
+      const server = failing({ status: 429, headers: { 'retry-after': String(seconds) } });
+      const { client } = harness(server.route, {
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      });
+      await client.get('https://example.com/');
+      return waits;
+    };
+    assert.deepEqual(await waitsFor(5), [5_000]);
+    assert.deepEqual(await waitsFor(6), []);
+  });
+
+  it('does not wait for a Retry-After that ends at the scan deadline', async () => {
+    const waitsWith = async (deadlineMs: number): Promise<number[]> => {
+      const clock = new FakeClock();
+      const waits: number[] = [];
+      const { client } = harness(failing({ status: 429, headers: { 'retry-after': '2' } }).route, {
+        now: clock.now,
+        deadlineMs,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      });
+      await client.get('https://example.com/');
+      return waits;
+    };
+    assert.deepEqual(await waitsWith(2_000), []);
+    assert.deepEqual(await waitsWith(2_001), [2_000]);
+  });
+
+  it('forgets the failures of an origin after a request that got an answer', async () => {
+    let fail = true;
+    let calls = 0;
+    const { client } = harness(
+      () => {
+        calls += 1;
+        return fail ? { throws: new Error('ECONNREFUSED') } : { chunks: ['ok'] };
+      },
+      { circuitBreakerThreshold: 2, maxRetries: 0 },
+    );
+    await client.get('https://flaky.example/1');
+    fail = false;
+    await client.get('https://flaky.example/2');
+    fail = true;
+    await client.get('https://flaky.example/3');
+    fail = false;
+    const fourth = await client.get('https://flaky.example/4');
+    assert.equal(fourth.body, 'ok');
+    assert.equal(calls, 4);
+  });
+});
