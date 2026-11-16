@@ -64,11 +64,12 @@ carries its own format version, and any calibration change is listed here.
 - `scanDom()` and `scanSerializable()` of `honeyguide/browser` throw `InvalidArgumentError`
   when no global `document` exists, as `scanDom()` of `honeyguide` does. Before, they threw
   `ReferenceError`.
-- The new type `CheckId` is the union of the check ids. `ReadinessCheck.id` and the keys of
-  `GUIDANCE` have this type, not `string`. A TypeScript caller that indexes `GUIDANCE` with a
-  plain `string` gets a type error: use the `id` of a check, or narrow the value to `CheckId`.
-  The order of the ids in each list of `PROFILES` is now the order of `CHECKS`. The members
-  of each list did not change.
+- Breaking for TypeScript callers: the new type `CheckId` is the union of the check ids.
+  `ReadinessCheck.id` and the keys of `GUIDANCE` have this type, not `string`. To index
+  `GUIDANCE`, use the `id` of a check, or narrow a `string` to `CheckId`. `audiencesFor`
+  returns a `readonly` array.
+- The ids in each list of `PROFILES` are in the order of `CHECKS`. The members of each list
+  did not change.
 - Breaking: Honeyguide now needs Node 24 or later. Node 18 and 20 are past their end
   of life, and Node 22 gets only maintenance fixes. CI runs the tests on Node 24 and 26.
   On Node 18, 20 or 22, stay on 1.0.0.
