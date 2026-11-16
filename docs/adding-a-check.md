@@ -175,7 +175,8 @@ Run `npm test`. A new check makes these tests fail, and each one needs a change:
 - `test/unit/readiness.test.ts` asserts that each folder in `src/readiness/checks/` is in
   the registry.
 - `test/unit/guidance.test.ts` asserts that each check has guidance. It also lists the
-  checks that are part of no audience.
+  checks that are part of no audience, and has a digest of each guidance entry. The
+  failure message shows the digest of the new entry.
 - `test/unit/readiness.test.ts` asserts that the core weights sum to 75. It also has a
   test with the ids that pass for the fixture `GOOD_ROUTES`. If your check must pass for
   a site of good quality, add a route to `GOOD_ROUTES` in `test/support/fixtures.ts`, and
