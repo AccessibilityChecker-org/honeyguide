@@ -336,7 +336,7 @@ export const protocolChecks: readonly CheckDefinition[] = [
     bucket: 'extended',
     weight: 2,
     remediation:
-      'The OpenAPI document does not describe its operations well. Give each operation its own operationId and a description, and put the error responses (4xx and 5xx) in the document with a schema.',
+      'The OpenAPI document does not describe its operations well. Give each operation its own operationId and a description. Put the error responses (4xx and 5xx) in the document with a schema.',
     run: openapiQuality,
   },
   {

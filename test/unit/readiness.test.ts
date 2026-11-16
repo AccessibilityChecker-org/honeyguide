@@ -1381,7 +1381,7 @@ describe('readiness: robots.txt that cannot be fetched', () => {
     };
     // RFC 9309 §2.3.1.4: unavailable means fully disallowed until it recovers.
     assert.match(await status(503), /^fail.*disallowed/);
-    assert.match(await status(404), /^partial.*each crawler is allowed/);
+    assert.match(await status(404), /^partial.*no rule disallows a crawler/);
   });
 });
 

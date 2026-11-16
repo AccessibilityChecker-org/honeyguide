@@ -34,7 +34,7 @@ export const GUIDANCE: Readonly<Record<string, GuidanceEntry>> = {
     meaning:
       'Each agent first requests your homepage with a plain HTTP request. If that request fails, gets no answer in time, or gets an error status, most agents do not try again. The agent then reports that it cannot reach your site.',
     steps: [
-      'Make sure that the domain without a path answers a GET request with status 200, or with one redirect to your main host.',
+      'Make sure that the domain without a path answers a GET request with status 200. One redirect to your main host is also correct.',
       'Test the response from a network that is not yours, and without the cache of your CDN.',
       'Keep the time to the first byte below 2 seconds. Some agents stop a request to a slower site.',
     ],
@@ -259,7 +259,7 @@ Location: https://example.com/products/widget`,
     <h3>Accepting new patients</h3>`,
     },
     bad: {
-      label: 'A title that is no heading, and a skipped level',
+      label: 'A title that is not a heading, and a skipped level',
       lang: 'html',
       code: `<div class="page-title">Find a doctor</div>
 <h4>Primary care</h4>`,
@@ -495,11 +495,11 @@ Content-Security-Policy: frame-ancestors 'self'`,
     problem: 'The site has no AGENTS.md, so each agent uses its own default rules',
     standards: ['AGENTS.md'],
     meaning:
-      'In AGENTS.md, you tell an agent what it can do on your site, what it must not do, how many requests it can send, and how to contact you. Without the file, each agent follows its own default rules on your servers.',
+      'In AGENTS.md, you tell an agent what it can do on your site and what it must not do. You also state how many requests it can send, and how to contact you. Without the file, each agent follows its own default rules on your servers.',
     steps: [
       'Publish /AGENTS.md with the actions that you permit and the actions that you do not want.',
       'State the request rate that you accept, and a contact address.',
-      'Name your API or MCP server if you have one, so that agents use it and do not read the HTML pages.',
+      'If you have an API or an MCP server, name it. Agents then use it and do not read the HTML pages.',
     ],
     good: {
       label: '/AGENTS.md',
@@ -551,7 +551,7 @@ Vary: Accept`,
     meaning:
       'WebSite and WebPage markup gives an agent almost no information. An assistant can do more with the types that describe your entities: products with offers, articles with authors, and questions with answers.',
     steps: [
-      'Add markup for your main entity type: Product and Offer for a shop, Article and Author for a publisher, FAQPage for support pages.',
+      'Add markup for your main entity type. Use Product and Offer for a shop, Article and Author for a publisher, and FAQPage for support pages.',
       'Add BreadcrumbList, so that an agent knows where a page is in your site structure.',
       'Keep the markup equal to the content that the page shows.',
     ],
@@ -610,7 +610,7 @@ Vary: Accept`,
       'A model requests the about, contact and privacy pages when it decides if you are a real organisation. A page with almost no text, or a page that has content only after JavaScript runs, counts as a missing page.',
     steps: [
       'Make sure that /about, /contact and /privacy each give a page with content of its own.',
-      'Put a postal address and a way to contact you in the text, and not only in an image or a form.',
+      'Put a postal address and a way to contact you in the text. An image or a form alone is not sufficient.',
       'Link to these pages from the footer, so that a crawler can reach them.',
     ],
   },
@@ -724,10 +724,11 @@ Vary: Accept`,
   },
 
   'scoped-permissions': {
-    problem: 'Your OAuth scopes are not published, so an agent must ask for all access or for none',
+    problem:
+      'You do not publish your OAuth scopes, so an agent must ask for all access or for none',
     standards: ['RFC 6749', 'OpenAPI 3.1'],
     meaning:
-      'An agent that asks for access must know which scopes it can ask for. If the scopes are not published, the agent asks for all access, which your customer should refuse. Or it asks for no access, and then it cannot do its task.',
+      'An agent that asks for access must know which scopes it can ask for. If you do not publish the scopes, the agent asks for all access, which your customer should refuse. Or it asks for no access, and then it cannot do its task.',
     steps: [
       'List your scopes in the security scheme of the OpenAPI document and in your discovery document.',
       'Name each scope for the access that it gives, in the form resource:action.',
@@ -851,7 +852,7 @@ Content-Type: application/problem+json
       'The shop has no checkout for machines, so a purchase by an agent fails when your pages change',
     standards: ['UCP', 'ACP'],
     meaning:
-      'With an agent commerce protocol, a shopping agent completes a purchase through a defined interface. Without one, the agent must fill in your checkout form. Each purchase by an agent then fails when you change that form.',
+      'With an agent commerce protocol, a shopping agent completes a purchase through a defined interface. Without one, the agent must complete your checkout form. Each purchase by an agent then fails when you change that form.',
     steps: [
       'Publish a checkout interface for machines: UCP at /.well-known/ucp, or ACP at /.well-known/acp.json.',
       'Describe what a customer can buy and what a purchase needs.',
@@ -863,7 +864,7 @@ Content-Type: application/problem+json
     problem: 'A machine cannot read your prices, so an assistant omits you from a comparison',
     standards: ['schema.org'],
     meaning:
-      'The price is the fact about a product that customers ask for most. An assistant that compares products needs the price as a number. If the price is only in the layout of a marketing page, or behind a form for a quote, the assistant omits you from the comparison.',
+      'The price is the fact about a product that customers ask for most. An assistant that compares products needs the price as a number. The price can be only in the layout of a marketing page, or behind a form for a quote. The assistant then omits you from the comparison.',
     steps: [
       'Publish prices at a URL that does not change, or as schema.org Offer data on the product page.',
       'Include the currency and the availability, and not only the number.',
