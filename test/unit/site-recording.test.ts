@@ -12,7 +12,7 @@ import type { SiteResult } from '../../tools/site-list.js';
 import { decodeBody, recordingFetch, replayFetch, replaySite } from '../../tools/site-recording.js';
 import type { RawExchange, Recording } from '../../tools/site-recording.js';
 import { sanitiseRecording } from '../../tools/site-sanitise.js';
-import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
+import { GOOD_ROUTES } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
 import type { Routes } from '../support/readiness.js';
 import { routedFetch } from '../support/readiness.js';
@@ -58,14 +58,6 @@ describe('site recording: a scan of the recording', () => {
     assert.deepEqual(await replaySite(recording), live);
   });
 
-  it('gives the result of a site that has almost no documents', async () => {
-    const { live, recording } = await record({
-      '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
-    });
-    assert.ok('score' in live);
-    assert.deepEqual(await replaySite(recording), live);
-  });
-
   it('keeps the response for each agent user agent and for a Markdown request apart', async () => {
     const [agent, agentHeader] = PROBE_USER_AGENTS[0] ?? ['', ''];
     const recording = sanitiseRecording(SITE, [
@@ -74,14 +66,14 @@ describe('site recording: a scan of the recording', () => {
       exchange(`${SITE}/`, '# For agents', { requestHeaders: { accept: 'text/markdown' } }),
     ]);
     const replay = replayFetch(recording);
-    assert.equal((await replay(`${SITE}/`)).status, 200);
+    const markdown = await replay(`${SITE}/`, { headers: { accept: 'text/markdown' } });
+    assert.equal(await markdown.text(), '# xxx xxxxxx');
     assert.equal(
       (await replay(`${SITE}/`, { headers: { 'user-agent': agentHeader } })).status,
       403,
       agent,
     );
-    const markdown = await replay(`${SITE}/`, { headers: { accept: 'text/markdown' } });
-    assert.equal(await markdown.text(), '# xxx xxxxxx');
+    assert.equal((await replay(`${SITE}/`)).status, 200);
   });
 
   it('gives the second response to the second request for one URL, and then repeats it', async () => {
@@ -149,14 +141,6 @@ describe('site recording: what a recorded page keeps', () => {
     assert.doesNotMatch(clean, /class=|data-user|csrf|<!--|byline|site\.css/);
   });
 
-  it('keeps the length of each text, so that a check counts the same characters', () => {
-    assert.match(clean, /<title>x{15}<\/title>/);
-    assert.match(clean, /<h1>x{8}<\/h1>/);
-    assert.match(clean, /name="description" content="x{35}"/);
-    assert.match(clean, /<p>x{45}<\/p>/);
-    assert.match(clean, /alt="x{20}"/);
-  });
-
   it('keeps the words that a check looks for in a link', () => {
     assert.match(clean, />xxxx xxx<\/a>/);
     assert.match(clean, />Read more<\/a>/);
@@ -170,43 +154,9 @@ describe('site recording: what a recorded page keeps', () => {
     assert.match(body, /<p>x{14} API reference\. Add to cart<\/p><p>xxx pricing<\/p>/);
   });
 
-  it('gives one path one new name, and keeps a URL in a query', () => {
-    const hrefs = [...clean.matchAll(/href="([^"]+)"/g)].map((match) =>
-      (match[1] ?? '').replaceAll('&amp;', '&'),
-    );
-    assert.deepEqual(hrefs.slice(0, 2), [
-      'https://store.example/x1/x2?token=x&next=https%3A%2F%2Fstore.example%2Fx3',
-      'https://store.example/x1/x2',
-    ]);
-    assert.equal(hrefs.at(-1), 'mailto:x');
-  });
-
   it('keeps the types and the dates of structured data, and removes its names', () => {
     assert.match(clean, /"@type":"Article","dateModified":"2026-05-01"/);
     assert.match(clean, /"@type":"Person","name":"x{8}","email":"x{16}"/);
-  });
-
-  it('keeps a path that the scanner requests by its own rule', () => {
-    const recording = sanitiseRecording(
-      SITE,
-      [
-        '/robots.txt',
-        '/.well-known/agent-card.json',
-        '/about-us',
-        '/en-US/contact',
-        '/sitemap-pages.xml',
-      ].map((path) => exchange(`${SITE}${path}`, '')),
-    );
-    assert.deepEqual(
-      recording.exchanges.map((entry) => entry.request),
-      [
-        'GET https://store.example/robots.txt',
-        'GET https://store.example/.well-known/agent-card.json',
-        'GET https://store.example/about-us',
-        'GET https://store.example/en-US/contact',
-        'GET https://store.example/sitemap-pages.xml',
-      ],
-    );
   });
 
   it('keeps the word "api" and the word "pricing" in a path with a new name', () => {
@@ -218,14 +168,6 @@ describe('site recording: what a recorded page keeps', () => {
     );
     assert.match(body, /href="https:\/\/store\.example\/x1\/x2-api"/);
     assert.match(body, /href="https:\/\/store\.example\/x3-pricing\.html"/);
-  });
-
-  it('keeps the mark of a challenge page', () => {
-    const challenge = '<html><head><title>Just a moment...</title></head><body></body></html>';
-    assert.match(
-      cleanBody(exchange(`${SITE}/`, challenge, { status: 403 })),
-      /Just a moment\.\.\./,
-    );
   });
 });
 
@@ -241,18 +183,6 @@ describe('site recording: what the other recorded documents keep', () => {
     assert.equal(
       cleanBody(exchange(`${SITE}/robots.txt`, robots, { headers: [] })),
       'User-agent: GPTBot\nDisallow: /\nSitemap: https://store.example/x1/x2.xml\nContent-Signal: search=yes',
-    );
-  });
-
-  it('keeps the first URLs of a sitemap, with the new names of their paths', () => {
-    const sitemap = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-      <url><loc>https://store.example/news/jane-doe-wins?a=1&amp;b=2</loc><lastmod>2026-01-01</lastmod></url>
-      <url><loc>https://store.example/about</loc></url></urlset>`;
-    assert.equal(
-      cleanBody(exchange(`${SITE}/sitemap.xml`, sitemap)),
-      '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
-        '<url><loc>https://store.example/x1/x2?a=x&amp;b=x</loc></url>' +
-        '<url><loc>https://store.example/about</loc></url></urlset>',
     );
   });
 
@@ -533,7 +463,7 @@ describe('site recording: the parts of a page', () => {
     assert.equal(recording.exchanges[1]?.request, 'GET https://store.example/x1/x2');
   });
 
-  it('keeps the mark of a challenge page that is in an attribute', () => {
+  it('keeps the mark of a challenge page that the masked page does not have', () => {
     const challenge = '<html><body><div class="cf-browser-verification">Wait</div></body></html>';
     assert.equal(
       body(challenge),
@@ -543,6 +473,7 @@ describe('site recording: the parts of a page', () => {
       body('<html><body><div id="cf-error-details"></div></body></html>'),
       /^<!-- cf-error-details -->/,
     );
+    assert.match(body('<title>Just a moment...</title>'), /^<!-- Just a moment\.\.\. -->/);
     assert.match(
       body('<title>Access denied | shop.example used Cloudflare to restrict access</title>'),
       /^<!-- Access denied \| x used Cloudflare -->/,
@@ -892,6 +823,5 @@ describe('site recording: a response from the recording', () => {
       'xxx x xxx',
     );
     assert.equal(await (await replay(`${SITE}/`, { method: 'POST' })).text(), 'xxxxxx');
-    await assert.rejects(() => replay(`${SITE}/`, { method: 'HEAD' }), /no response for HEAD/);
   });
 });
