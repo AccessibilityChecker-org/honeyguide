@@ -29,9 +29,11 @@ const CLEAR_FAILURE = 3;
 
 /**
  * The clock cannot tell two costs below this value apart, so the comparison
- * treats them as equal.
+ * treats them as equal. Windows counts CPU time in steps of 15.625 ms, so a
+ * cost below one step reads as 0 there.
  */
-const CLOCK_NOISE_MS = 1;
+const WINDOWS_CPU_STEP_MS = 16;
+const CLOCK_NOISE_MS = process.platform === 'win32' ? WINDOWS_CPU_STEP_MS : 1;
 
 const MICROSECONDS_PER_MS = 1_000;
 
