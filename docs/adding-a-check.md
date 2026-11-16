@@ -148,8 +148,8 @@ test fails without it. The entry has:
 ### 5. Assign an audience
 
 Give one or more audience keys in `audiences` of the definition. `AUDIENCES` in
-`src/readiness/index.ts` has the keys. A check with an empty list is foundational: it
-counts in the score and applies to each audience.
+`src/readiness/scoring/profiles.ts` has the keys. A check with an empty list is
+foundational: it counts in the score and applies to each audience.
 
 ### 6. Update the tests that list each check
 
@@ -167,8 +167,8 @@ Run `npm test`. A new check makes these tests fail, and each one needs a change:
   budget, in `test/unit/options.test.ts`. Look at each new score before you change an
   expected value.
 - `test/unit/readiness.test.ts` also has a digest of the scoring. A new check changes the
-  scoring, so increase `SCORING_VERSION` in `src/readiness/index.ts`, add the new digest
-  to the test, and name the new version in the CHANGELOG line.
+  scoring, so increase `SCORING_VERSION` in `src/readiness/scoring/version.ts`, add the
+  new digest to the test, and name the new version in the CHANGELOG line.
 - `test/integration/site-list-replay.test.ts` compares a scan of the recorded sites with
   `test/fixtures/site-list/expected.json`. Run `npm run replay:sites` and look at each
   difference. When each difference is right, save the results with

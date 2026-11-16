@@ -32,7 +32,11 @@ src/
     emerging.ts      Signals for standards that are too new to require.
     guidance.ts      The fix catalog: problem, meaning, steps, examples.
     mcp-probe.ts     The opt-in live MCP quality suite.
-    index.ts         Orchestration, option validation, scoring, tiers.
+    options.ts       Option validation.
+    api.ts           checkReadiness, scanOrigin, scanPage, verifyCheck.
+    pipeline/        The scan steps: transport, origin step, page report, check runner, coverage.
+    scoring/         Tiers, buckets, audience profiles, the scoring version.
+    index.ts         The public exports of the readiness entry point.
 
   cli/
     args.ts          Argument parsing and the CI gate. No input or output.
