@@ -199,10 +199,10 @@ function applies it, and a comment in that function gives the reason.
 **A DOM rule**: one file in `src/rules/`, an entry in `src/registry.ts`, tests in
 `test/unit/rules.test.ts`. Then run `npm run docs` to generate the docs again.
 
-**A readiness check**: one entry in the applicable `src/readiness/checks/*.ts` file, a
-`GUIDANCE` entry (a test fails without one), and a test. If the check needs a document
-that the scanner does not fetch yet, add one line to `RESOURCE_PATHS` in `types.ts`, and
-update [requests.md](./requests.md).
+**A readiness check**: one folder, `src/readiness/checks/<id>/`, with the definition, the
+guidance and the tests, and two lines in `checks/registry.ts`. If the check needs a
+document that the scanner does not fetch yet, add one line to `RESOURCE_PATHS` in
+`types.ts`, and update [requests.md](./requests.md).
 
 **Code that sends a request**: use `context.http`. Do not call `fetch` directly, because
 only the network layer applies the URL policy, the size limits and the scan budget.
