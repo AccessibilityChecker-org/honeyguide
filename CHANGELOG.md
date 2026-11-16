@@ -295,15 +295,15 @@ carries its own format version, and any calibration change is listed here.
   512 KB. The scan finds the `openapi` key anywhere in the document.
 - When an OpenAPI document is larger than the cap, `openapi-spec` passes and its
   evidence says that the scanner read the first part only. `openapi-quality` is
-  unmeasured with the evidence "too large to check". The two checks were "not parseable
-  JSON" or not applicable.
+  unmeasured, and its evidence says that the document is larger than the cap. The two
+  checks were "not parseable JSON" or not applicable.
 - A cut body counts as an OpenAPI document when it starts as a JSON object, and it has
   the `openapi` key or a JSON content type. For each other cut body, the two checks are
   unmeasured.
 - An HTML page at an OpenAPI path is not a document.
 - An OpenAPI 3.2 document no longer reads as "not valid OpenAPI". The validator has no
-  schema for 3.2, so the evidence of `openapi-spec` and `openapi-quality` says
-  "OpenAPI 3.2.0 is not validated". The other measurements count.
+  schema for 3.2, so the evidence of `openapi-spec` and `openapi-quality` says that the
+  scanner did not validate the document. The other measurements count.
 - An OpenAPI 3.1 document with `components` and no `paths` is valid.
 
 - `org-schema-completeness` and `json-ld` count each schema.org subtype of
