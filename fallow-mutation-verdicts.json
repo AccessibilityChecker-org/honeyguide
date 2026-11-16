@@ -125,6 +125,21 @@
       "review_key": "5a4a41a99c968949",
       "verdict": "equivalent",
       "note": "src/readiness/support.ts matchingBracket: the tool list never opens in the first 2 characters of a script, so an end of 1 gives an empty text that is no JSON, and the result is the same empty list."
+    },
+    {
+      "review_key": "bd882c1f47064bde",
+      "verdict": "equivalent",
+      "note": "src/readiness/emerging.ts detectWebMcp: a length is never below 0, so `!= 0` and `> 0` agree."
+    },
+    {
+      "review_key": "fbd079f2483520a1",
+      "verdict": "equivalent",
+      "note": "src/readiness/emerging.ts skipRegexLiteral: the character after the end of the script is no special character, so one more step gives the same end."
+    },
+    {
+      "review_key": "55d9267b38469ccd",
+      "verdict": "equivalent",
+      "note": "src/readiness/emerging.ts skipStringLiteral: the character after the end of the script is no special character, so one more step gives the same end."
     }
   ]
 }
