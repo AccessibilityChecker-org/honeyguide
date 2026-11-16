@@ -99,7 +99,7 @@ Honeyguide is an MIT-licensed engine in TypeScript with two layers:
 ```bash
 npx honeyguide yoursite.com                       # text report
 npx honeyguide yoursite.com --json                # JSON report
-npx honeyguide yoursite.com --dom                 # also run the DOM rules on the homepage (needs jsdom 31)
+npx honeyguide yoursite.com --dom                 # also run the DOM rules on the homepage (needs jsdom 31 or later)
 npx honeyguide yoursite.com --probe               # also grade a live MCP server
 npx honeyguide yoursite.com --fail-on=struggling  # exit 1 when struggling or worse
 npx honeyguide yoursite.com --deadline=30000      # limit the time of the full scan
