@@ -483,7 +483,7 @@ export function scopesFromDiscovery(response: HttpResponse | undefined): string[
   return isRecord(parsed) ? stringsOf(parsed['scopes_supported']) : [];
 }
 
-/** Normalised page text, to tell one page from another. 2,000 characters are sufficient. */
+/** Normalised page text, to tell one page from another. */
 export function normalisedText(response: HttpResponse): string {
   return pageDocument(response).mainText.slice(0, PAGE_TEXT_SAMPLE_CHARS);
 }
