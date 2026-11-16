@@ -11,6 +11,7 @@ import { describe, it } from 'vitest';
 
 import { main } from '../../src/cli/main.js';
 import { renderSarif } from '../../src/cli/sarif.js';
+import type { SarifLog, SarifNotification, SarifResult } from '../../src/cli/sarif.js';
 import { GUIDANCE } from '../../src/readiness/index.js';
 import { metaById } from '../../src/registry.js';
 import { CLI_ROUTES, CLI_SCAN_ARGS, CLI_TARGET, runCli } from '../support/cli.js';
@@ -35,60 +36,10 @@ const validate = ajv.compile(
   ) as object,
 );
 
-interface SarifResult {
-  readonly ruleId: string;
-  readonly ruleIndex: number;
-  readonly level: string;
-  readonly message: { readonly text: string };
-  readonly locations: readonly {
-    readonly physicalLocation: {
-      readonly artifactLocation: { readonly uri: string; readonly uriBaseId: string };
-    };
-    readonly logicalLocations?: readonly {
-      readonly fullyQualifiedName: string;
-      readonly kind: string;
-    }[];
-  }[];
-  readonly partialFingerprints: Readonly<Record<string, string>>;
-}
-
-interface SarifRule {
-  readonly id: string;
-  readonly shortDescription: { readonly text: string };
-  readonly fullDescription: { readonly text: string };
-  readonly help: { readonly text: string };
-  readonly helpUri?: string;
-  readonly defaultConfiguration: { readonly level: string };
-}
-
-interface Notification {
-  readonly level: string;
-  readonly message: { readonly text: string };
-}
-
-interface SarifLog {
-  readonly $schema: string;
-  readonly version: string;
-  readonly runs: readonly {
-    readonly tool: {
-      readonly driver: {
-        readonly name: string;
-        readonly version: string;
-        readonly rules: readonly SarifRule[];
-      };
-    };
-    readonly originalUriBaseIds: Readonly<Record<string, { readonly uri: string }>>;
-    readonly invocations: readonly {
-      readonly executionSuccessful: boolean;
-      readonly toolExecutionNotifications?: readonly Notification[];
-    }[];
-    readonly results: readonly SarifResult[];
-    readonly properties: Readonly<Record<string, unknown>>;
-  }[];
-}
+type SarifRun = SarifLog['runs'][number];
 
 /** The one SARIF document on stdout, which must be valid against the schema. */
-function sarifOf(out: readonly string[]): SarifLog['runs'][number] {
+function sarifOf(out: readonly string[]): SarifRun {
   assert.equal(out.length, 1, 'stdout holds exactly one document');
   const log = JSON.parse(out[0] ?? '') as SarifLog;
   assert.ok(validate(log), JSON.stringify(validate.errors, null, 2));
@@ -122,7 +73,7 @@ async function jsonReport(routes: Routes = CLI_ROUTES): Promise<JsonReport> {
 }
 
 /** The URL that a location names: its URI, resolved against the base URI of its id. */
-function urlOf(run: SarifLog['runs'][number], result: SarifResult): string {
+function urlOf(run: SarifRun, result: SarifResult): string {
   const [location] = result.locations;
   assert.ok(location !== undefined);
   const { uri, uriBaseId } = location.physicalLocation.artifactLocation;
@@ -264,7 +215,7 @@ describe('CLI: --sarif', () => {
       prints,
       second.results.map((result) => result.partialFingerprints),
     );
-    const values = prints.map((print) => print['primaryLocationLineHash']);
+    const values = prints.map((print) => print.primaryLocationLineHash);
     assert.equal(new Set(values).size, values.length);
     assert.ok(values.every((value) => typeof value === 'string' && value !== ''));
   });
@@ -286,7 +237,7 @@ describe('CLI: --sarif', () => {
     const checks = report.checks.map((check) =>
       check === failing ? { ...check, status: 'na' as const, unmeasured: true } : check,
     );
-    const log = renderSarif({ ...report, checks }, null) as unknown as SarifLog;
+    const log = renderSarif({ ...report, checks }, null);
     assert.ok(validate(log), JSON.stringify(validate.errors));
     assert.equal(
       log.runs[0]?.results.some((result) => result.ruleId === failing.id),
@@ -299,10 +250,7 @@ describe('CLI: --sarif', () => {
     const quiet = renderSarif({ ...report, warnings: [] }, null);
     assert.ok(validate(quiet), JSON.stringify(validate.errors));
     assert.deepEqual(quiet.runs[0].invocations, [{ executionSuccessful: true }]);
-    const log = renderSarif(
-      { ...report, warnings: ['The scan used its request budget'] },
-      null,
-    ) as unknown as SarifLog;
+    const log = renderSarif({ ...report, warnings: ['The scan used its request budget'] }, null);
     assert.ok(validate(log), JSON.stringify(validate.errors));
     assert.deepEqual(log.runs[0]?.invocations, [
       {
@@ -397,7 +345,7 @@ describe('CLI: --sarif with --dom', () => {
   }
 
   /** Each notification of the run that is not a note of the readiness scan. */
-  function domNotifications(run: SarifLog['runs'][number]): readonly Notification[] {
+  function domNotifications(run: SarifRun): readonly SarifNotification[] {
     return (run.invocations[0]?.toolExecutionNotifications ?? []).filter(
       (notification) => notification.level !== 'warning',
     );
@@ -437,7 +385,7 @@ describe('CLI: --sarif with --dom', () => {
       assert.equal(urlOf(sarif, result), `${CLI_TARGET}/`);
       assert.equal(sarif.tool.driver.rules[result.ruleIndex]?.id, result.ruleId);
     }
-    const prints = results.map((result) => result.partialFingerprints['primaryLocationLineHash']);
+    const prints = results.map((result) => result.partialFingerprints.primaryLocationLineHash);
     assert.equal(new Set(prints).size, 2);
     const rule = sarif.tool.driver.rules.find(
       (candidate) => candidate.id === 'honeyguide-nonsemantic-control',

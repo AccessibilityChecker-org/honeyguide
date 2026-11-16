@@ -130,10 +130,6 @@ function checkRule(check: ReadinessCheck): SarifRule {
   };
 }
 
-function isFinding(check: ReadinessCheck): boolean {
-  return check.status === 'fail' || check.status === 'partial';
-}
-
 /** The parts of the run that each phase of the scan adds to. */
 interface Parts {
   readonly rules: SarifRule[];
@@ -144,7 +140,7 @@ interface Parts {
 function addChecks(report: ReadinessReport, page: SarifArtifactLocation, parts: Parts): void {
   report.checks.forEach((check, ruleIndex) => {
     parts.rules.push(checkRule(check));
-    if (!isFinding(check)) return;
+    if (check.status !== 'fail' && check.status !== 'partial') return;
     parts.results.push({
       ruleId: check.id,
       ruleIndex,
