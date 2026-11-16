@@ -931,7 +931,7 @@ const VALID_STATUSES: ReadonlySet<string> = new Set(['pass', 'partial', 'fail', 
  * The checks that grade only the HTML of the page. A page that does not answer
  * with HTTP 2xx gives them an error page, and an agent gets that page too.
  */
-const PAGE_HTML_CHECKS: ReadonlySet<string> = new Set([
+const PAGE_HTML_CHECKS: ReadonlySet<CheckId> = new Set<CheckId>([
   'meta-robots-indexable',
   'document-metadata',
   'heading-hierarchy',
