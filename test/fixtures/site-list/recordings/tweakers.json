@@ -1,0 +1,32 @@
+{
+  "site": "https://tweakers.net",
+  "exchanges": [
+    {
+      "request": "GET https://tweakers.net/",
+      "status": 302,
+      "headers": "h1"
+    },
+    {
+      "request": "GET https://myprivacy.dpgmedia.nl/x1?siteKey=x&callbackUrl=https%3A%2F%2Ftweakers.net%2Fx2%3FredirectUri%3Dx&isLoggedIn=x",
+      "status": 200,
+      "headers": "h2",
+      "body": "b1"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "text/html",
+      "location": "https://myprivacy.dpgmedia.nl/x1?siteKey=x&callbackUrl=https%3A%2F%2Ftweakers.net%2Fx2%3FredirectUri%3Dx&isLoggedIn=x"
+    },
+    "h2": {
+      "content-security-policy": "frame-ancestors 'none'",
+      "content-type": "text/html",
+      "strict-transport-security": "max-age=600",
+      "vary": "Accept-Encoding",
+      "x-content-type-options": "nosniff"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE4VRsU7EMAz9leDpWC47l3gB5mNgYTSt6eXkJlVjVe3foySgO8QhMrzIfnnPz4q7ezo+vr69PJuTjoKuoBGKg4cogO7E1KPL3RwmNbpN7EF5VXumhVoXUFJHGlLczzwJdbyDFe6dbfQ/YpPnzsO6P2fAK4luwqVutwYVxvXmcbaxX2PwcHGxLfx76jd0MX23w8dMI5vq7aEPeRLaHmKKXCI0Fp29CPqw/IIwDoZEPfxMUxwqb2+JKuRlKJtVvHr6J7b4tn7PJw9t3TmuAQAA"
+  }
+}

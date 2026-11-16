@@ -275,9 +275,12 @@ describe('OpenAPI discovery: the homepage Link header', () => {
     );
     const checks = checksById(report);
     assert.equal(checks['openapi-spec']?.status, 'pass', checks['openapi-spec']?.evidence);
-    assert.match(checks['openapi-spec']?.evidence ?? '', /read the first 65536 bytes only/);
+    assert.match(checks['openapi-spec']?.evidence ?? '', /read only the first 65536 bytes/);
     assert.equal(checks['openapi-quality']?.unmeasured, true);
-    assert.match(checks['openapi-quality']?.evidence ?? '', /too large to check/);
+    assert.match(
+      checks['openapi-quality']?.evidence ?? '',
+      /large\.json is larger than 65536 bytes/,
+    );
   });
 
   it('does not request a fixed OpenAPI path twice after the homepage redirects', async () => {

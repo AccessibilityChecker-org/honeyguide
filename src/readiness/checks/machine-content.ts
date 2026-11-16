@@ -3,9 +3,17 @@
 import type { HttpResponse } from '../../net/http-client.js';
 import { defineChecks } from '../types.js';
 import type { CheckResult, ScanContext, TrustPageKind } from '../types.js';
-import { describeStatus, hasMeaningfulValue, looksLikeText, pageDocument } from '../support.js';
+import {
+  describeAnswer,
+  describeMissing,
+  describeResponse,
+  hasMeaningfulValue,
+  looksLikeText,
+  pageDocument,
+} from '../support.js';
 import { carriesNoEvidence } from '../../net/http-client.js';
 import { isRecord } from '../../validate.js';
+import { isOrganizationType } from '../organization-types.js';
 
 function byteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
@@ -34,7 +42,6 @@ function normaliseDate(value: string): string {
 
 const HIGH_VALUE_TYPES =
   /^(?:Product|Offer|AggregateOffer|FAQPage|Article|NewsArticle|BlogPosting|BreadcrumbList|HowTo|Event|Recipe|SoftwareApplication|Service)$/i;
-const ORGANIZATION_OR_SITE = /^(?:Organization|OnlineStore|Corporation|LocalBusiness|WebSite)$/i;
 
 const LLMS_PLACEHOLDER_CHARS = 100;
 const LLMS_MAX_CHARS = 30_000;
@@ -54,28 +61,34 @@ function llmsTxt(context: ScanContext): CheckResult {
     if (trimmed.length < LLMS_PLACEHOLDER_CHARS) {
       return {
         status: 'partial',
-        evidence: `llms.txt present but only ${trimmed.length} chars: a placeholder earns no trust`,
+        evidence: `${llms.requestedUrl} has only ${trimmed.length} characters, which is too short for a guide`,
       };
     }
-    return { status: 'pass', evidence: `llms.txt present (${byteLength(llms.body)} bytes)` };
+    return {
+      status: 'pass',
+      evidence: `${llms.requestedUrl} answered with ${byteLength(llms.body)} bytes of text`,
+    };
   }
   if (llmsFull.ok && looksLikeText(llmsFull)) {
-    return { status: 'partial', evidence: 'llms-full.txt present but no llms.txt index' };
+    return {
+      status: 'partial',
+      evidence: `${llmsFull.requestedUrl} answered with text, and ${describeMissing(llms, 'a text file')}`,
+    };
   }
   // Not "HTTP 200": a single-page app can answer /llms.txt with its HTML shell.
   if (llms.ok) {
     return {
       status: 'fail',
-      evidence: 'llms.txt returned HTML, not text: no llms.txt is published',
+      evidence: `${llms.requestedUrl} answered with an HTML page, not with a text file`,
     };
   }
-  return { status: 'fail', evidence: `no llms.txt (${describeStatus(llms)})` };
+  return { status: 'fail', evidence: describeResponse(llms) };
 }
 
 async function llmsQuality(context: ScanContext): Promise<CheckResult> {
   const { llms } = context.resources;
   if (!(llms.ok && looksLikeText(llms))) {
-    return { status: 'na', evidence: 'no llms.txt: check not applicable' };
+    return { status: 'na', evidence: 'the site has no llms.txt, so this check does not apply' };
   }
 
   const links = markdownLinks(llms.body);
@@ -86,19 +99,25 @@ async function llmsQuality(context: ScanContext): Promise<CheckResult> {
   const unreadable = await probeLinks(context, sameOrigin);
   if (unreadable.length > 0) {
     problems.push(
-      `${unreadable.length}/${sameOrigin.length} probed links do not lead to readable content`,
+      `${unreadable.length} of the ${sameOrigin.length} links that the scanner requested gave no readable content: ${unreadable.join(', ')}`,
     );
   }
 
   if (problems.length === 0) {
-    const probed = sameOrigin.length === 0 ? '' : `, ${sameOrigin.length} probed links resolve`;
-    return { status: 'pass', evidence: `well-formatted index: ${links.length} links${probed}` };
+    const probed =
+      sameOrigin.length === 0
+        ? ''
+        : `. The ${sameOrigin.length} links that the scanner requested gave readable content`;
+    return {
+      status: 'pass',
+      evidence: `${llms.requestedUrl} starts with a heading and has ${links.length} links${probed}`,
+    };
   }
   // The generic heading is about a file that is too large, so a broken link gets its own heading.
   const heading = llmsProblem(problems, unreadable.length > 0);
   return {
     status: problems.length <= 1 ? 'partial' : 'fail',
-    evidence: problems.join('; '),
+    evidence: `${llms.requestedUrl}: ${problems.join('; ')}`,
     ...(heading === undefined ? {} : { problem: heading }),
   };
 }
@@ -107,11 +126,11 @@ function llmsProblem(problems: readonly string[], hasDeadLinks: boolean): string
   if (hasDeadLinks && problems.length === 1) {
     return 'Links in llms.txt do not lead to readable content';
   }
-  if (problems.length === 1 && problems[0]?.startsWith('does not start with')) {
-    return 'llms.txt does not open with a heading, so it does not read as an index';
+  if (problems.length === 1 && problems[0] === NO_HEADING) {
+    return 'llms.txt does not start with a heading, so a model does not read it as an index';
   }
-  if (problems.length === 1 && problems[0]?.includes('unbalanced code fences')) {
-    return 'An unclosed code fence in llms.txt hides everything after it';
+  if (problems.length === 1 && problems[0] === OPEN_FENCE) {
+    return 'A code fence in llms.txt has no end, so a parser reads the rest of the file as code';
   }
   return undefined;
 }
@@ -149,16 +168,17 @@ function countCodeFences(body: string): number {
   return fences;
 }
 
+const NO_HEADING = 'the file does not start with a Markdown heading';
+const OPEN_FENCE = 'a code fence has no end';
+
 function formatProblems(body: string, links: readonly string[]): string[] {
   const problems: string[] = [];
-  if (!/^\s*#/.test(body)) problems.push('does not start with a markdown heading');
-  if (links.length === 0) problems.push('no markdown links, not a navigation index');
+  if (!/^\s*#/.test(body)) problems.push(NO_HEADING);
+  if (links.length === 0) problems.push('the file has no Markdown link');
   if (body.length > LLMS_MAX_CHARS) {
-    problems.push(`${body.length} chars (>30K: move detail to llms-full.txt)`);
+    problems.push(`the file has ${body.length} characters, more than ${LLMS_MAX_CHARS}`);
   }
-  if (countCodeFences(body) % 2 !== 0) {
-    problems.push('unbalanced code fences: parsers lose everything after the open fence');
-  }
+  if (countCodeFences(body) % 2 !== 0) problems.push(OPEN_FENCE);
   return problems;
 }
 
@@ -196,16 +216,16 @@ function agentsMd(context: ScanContext): CheckResult {
   if (response.ok && looksLikeText(response)) {
     return {
       status: 'pass',
-      evidence: `AGENTS.md present (${byteLength(response.body)} bytes)`,
+      evidence: `${response.requestedUrl} answered with ${byteLength(response.body)} bytes of text`,
     };
   }
   if (response.ok) {
     return {
       status: 'fail',
-      evidence: 'AGENTS.md returned HTML, not text: no AGENTS.md is published',
+      evidence: `${response.requestedUrl} answered with an HTML page, not with a text file`,
     };
   }
-  return { status: 'fail', evidence: `no AGENTS.md (${describeStatus(response)})` };
+  return { status: 'fail', evidence: describeResponse(response) };
 }
 
 /**
@@ -223,59 +243,72 @@ function variesOnAccept(varyHeader: string): boolean {
 function markdownNegotiation(context: ScanContext): CheckResult {
   const response = context.markdown;
   const contentType = response.headers.text('content-type');
+  const request = `${response.requestedUrl} with Accept: text/markdown`;
 
   if (!response.ok) {
-    return {
-      status: 'fail',
-      evidence: `Accept: text/markdown returned ${describeStatus(response)}`,
-    };
+    return { status: 'fail', evidence: `${request} ${describeAnswer(response)}` };
   }
   if (!/text\/(?:markdown|plain)/.test(contentType)) {
-    const observed = contentType === '' ? `HTTP ${response.status}` : contentType;
-    return { status: 'fail', evidence: `Accept: text/markdown returned ${observed}` };
+    const observed = contentType === '' ? 'no Content-Type' : `the Content-Type ${contentType}`;
+    return {
+      status: 'fail',
+      evidence: `${request} answered HTTP ${response.status} with ${observed}, which is not Markdown`,
+    };
   }
   if (variesOnAccept(response.headers.text('vary'))) {
-    return { status: 'pass', evidence: `serves ${contentType} with Vary: Accept` };
+    return {
+      status: 'pass',
+      evidence: `${request} answered with the Content-Type ${contentType} and Vary: Accept`,
+    };
   }
   // The site serves Markdown here, so the generic heading ("agents get HTML") would be wrong.
   return {
     status: 'partial',
-    evidence: `serves ${contentType} but Vary does not list Accept. CDNs may cache the wrong variant`,
+    evidence: `${request} answered with the Content-Type ${contentType}. The Vary header does not name Accept, so a cache can give a client the wrong variant.`,
     problem:
-      'Markdown is served, but without Vary: Accept a cache can hand agents the HTML variant',
+      'The site sends Markdown, but without Vary: Accept a cache can give agents the HTML variant',
   };
 }
 
 function jsonLd(context: ScanContext): CheckResult {
   const { blocks, types, invalid } = context.jsonLd;
-  if (blocks === 0) return { status: 'fail', evidence: 'no JSON-LD on homepage HTML' };
+  const url = context.page.url;
+  if (blocks === 0) return { status: 'fail', evidence: `${url} has no JSON-LD block in its HTML` };
 
   const listed = [...types];
-  const hasIdentityType = listed.some((type) => ORGANIZATION_OR_SITE.test(type));
+  const hasIdentityType = listed.some(
+    (type) => isOrganizationType(type) || type.toLowerCase() === 'website',
+  );
   if (hasIdentityType && invalid === 0) {
     return {
       status: 'pass',
-      evidence: `${blocks} JSON-LD block(s); types: ${listed.slice(0, 6).join(', ')}`,
+      evidence: `${url} has ${blocks} JSON-LD block(s) with the types ${listed.slice(0, 6).join(', ')}`,
     };
   }
-  const unparseable = invalid === 0 ? '' : ` (${invalid} unparseable)`;
-  const missingType = hasIdentityType ? '' : 'no Organization/WebSite type; ';
+  const unparseable = invalid === 0 ? '' : `, and ${invalid} of them are not valid JSON`;
+  const missingType = hasIdentityType ? '' : ' No type is Organization or WebSite.';
   const typeList = listed.slice(0, 5).join(', ') || 'none';
   return {
     status: 'partial',
-    evidence: `${blocks} block(s)${unparseable}; ${missingType}types: ${typeList}`,
+    evidence: `${url} has ${blocks} JSON-LD block(s)${unparseable}. Types: ${typeList}.${missingType}`,
   };
 }
 
 function highValueSchema(context: ScanContext): CheckResult {
   const hits = [...context.jsonLd.types].filter((type) => HIGH_VALUE_TYPES.test(type));
   if (hits.length > 0) {
-    return { status: 'pass', evidence: `high-value types: ${hits.slice(0, 5).join(', ')}` };
+    return {
+      status: 'pass',
+      evidence: `${context.page.url} has JSON-LD of the types ${hits.slice(0, 5).join(', ')}`,
+    };
   }
   if (context.jsonLd.blocks > 0) {
-    return { status: 'fail', evidence: 'JSON-LD present but no high-value entity types' };
+    return {
+      status: 'fail',
+      evidence: `${context.page.url} has JSON-LD, and no type in it describes a product, an article or another main entity`,
+    };
   }
-  return { status: 'fail', evidence: 'no JSON-LD on homepage' };
+  return { status: 'fail', evidence: `${context.page.url} has no JSON-LD block in its HTML` };
 }
 
 /** A string, or the language-tagged form of JSON-LD: `{ "@value": "Acme", "@language": "en" }`. */
@@ -306,8 +339,12 @@ function organizationFieldIsTyped(key: string, value: unknown): boolean {
 function organizationSchema(context: ScanContext): CheckResult {
   const organization = context.jsonLd.organization;
   if (organization === null) {
-    return { status: 'fail', evidence: 'no Organization JSON-LD node found' };
+    return {
+      status: 'fail',
+      evidence: `${context.page.url} has no Organization node in its JSON-LD`,
+    };
   }
+  const node = `the Organization node of ${context.page.url}`;
   // `contactPoint: {}` is present but empty, and `name: 42` has the wrong type.
   const has = (key: string): boolean =>
     hasMeaningfulValue(organization[key]) && organizationFieldIsTyped(key, organization[key]);
@@ -315,12 +352,12 @@ function organizationSchema(context: ScanContext): CheckResult {
   const missing = ['name', 'contactPoint', 'address', 'sameAs'].filter((key) => !has(key));
 
   if (missing.length === 0) {
-    return { status: 'pass', evidence: `Organization schema complete (${present.join(', ')})` };
+    return { status: 'pass', evidence: `${node} has ${present.join(', ')}` };
   }
-  if (present.length >= 2) {
-    return { status: 'partial', evidence: `Organization present, missing: ${missing.join(', ')}` };
-  }
-  return { status: 'partial', evidence: `bare Organization node: missing ${missing.join(', ')}` };
+  return {
+    status: 'partial',
+    evidence: `${node} has ${present.length === 0 ? 'no field of the 6' : present.join(', ')}. Missing: ${missing.join(', ')}`,
+  };
 }
 
 function trustPages(context: ScanContext): CheckResult {
@@ -336,19 +373,33 @@ function trustPages(context: ScanContext): CheckResult {
   const good = pages.filter(([name]) => context.trustPagesVerified[name]).map(([name]) => name);
   const missing = pages.map(([name]) => name).filter((name) => !good.includes(name));
 
+  const urlOf = (name: TrustPageKind): string =>
+    pages.find(([kind]) => kind === name)?.[1].url ?? name;
+  const found = good.map((name) => `${name} (${urlOf(name)})`).join(', ');
+  const tried = (name: TrustPageKind): string => {
+    const response = pages.find(([kind]) => kind === name)?.[1];
+    return response === undefined
+      ? name
+      : `${name} (${describeMissing(response, 'a page of its own')})`;
+  };
   if (good.length === 3) {
-    return { status: 'pass', evidence: 'about, contact, privacy all present with real content' };
+    return {
+      status: 'pass',
+      evidence: `the about, contact and privacy pages each have content of their own: ${found}`,
+    };
   }
   if (good.length >= 1) {
     return {
       status: 'partial',
-      evidence: `${good.join(', ')} verified: missing: ${missing.join(', ')}`,
+      evidence: `the scanner found a page with content of its own for: ${found}. It found no page for: ${missing.map(tried).join(', ')}`,
     };
   }
-  const fallbackNote = notFound.ok ? ' (the site answers unknown paths with a generic page)' : '';
+  const fallbackNote = notFound.ok
+    ? `. ${notFound.requestedUrl}, a path that does not exist, answered HTTP ${notFound.status}`
+    : '';
   return {
     status: 'fail',
-    evidence: `no about/contact/privacy pages with distinct content found${fallbackNote}`,
+    evidence: `the scanner found no about, contact or privacy page with content of its own: ${missing.map(tried).join(', ')}${fallbackNote}`,
   };
 }
 
@@ -358,16 +409,22 @@ function contentFreshness(context: ScanContext): CheckResult {
     document.metaByProperty('article:modified_time') ?? document.metaByProperty('og:updated_time');
   // A header or meta tag with an empty or invalid value is not a freshness signal.
   const signals = [
-    isDateLike(context.page.headers.text('last-modified')) ? 'Last-Modified header' : null,
-    isDateLike(modifiedMeta) ? 'modified-time meta' : null,
+    isDateLike(context.page.headers.text('last-modified')) ? 'a Last-Modified header' : null,
+    isDateLike(modifiedMeta) ? 'a modified-time meta tag' : null,
     context.jsonLd.hasDateModified ? 'dateModified in JSON-LD' : null,
     document.elements('time').some((element) => isDateLike(element.attr('datetime')))
-      ? '<time datetime>'
+      ? 'a <time datetime> element'
       : null,
   ].filter((signal): signal is string => signal !== null);
 
-  if (signals.length > 0) return { status: 'pass', evidence: signals.join(', ') };
-  return { status: 'fail', evidence: 'no machine-readable freshness signal on homepage' };
+  const url = context.page.url;
+  if (signals.length > 0) {
+    return { status: 'pass', evidence: `${url} has ${signals.join(', ')}` };
+  }
+  return {
+    status: 'fail',
+    evidence: `${url} has no date of its last change that a machine can read`,
+  };
 }
 
 /** The size of a page in tokens, at four characters for each token. */
@@ -377,27 +434,33 @@ function approximateTokens(chars: number): string {
 }
 
 function contextBudget(context: ScanContext): CheckResult {
-  const lengths = [
-    context.text.length,
+  const pages = [
+    { url: context.page.url, length: context.text.length },
     ...context.interiorPages
       .filter((page) => page.response.ok)
-      .map((page) => page.document.text.length),
-  ].filter((length) => length > 0);
+      .map((page) => ({ url: page.url, length: page.document.text.length })),
+  ].filter((page) => page.length > 0);
+  const lengths = pages.map((page) => page.length);
 
   if (lengths.length === 0) {
-    return { status: 'na', evidence: 'no extractable text: see server-rendered-content' };
+    return {
+      status: 'na',
+      evidence:
+        'the scanner found no text to measure (see server-rendered-content), so this check does not apply',
+    };
   }
   const largest = Math.max(...lengths);
+  const largestUrl = pages.find((page) => page.length === largest)?.url ?? context.page.url;
   const size = approximateTokens(largest);
   if (largest <= CONTEXT_BUDGET_CHARS) {
     return {
       status: 'pass',
-      evidence: `${lengths.length} page(s) measured, all readable in one pass (largest ≈ ${size} tokens)`,
+      evidence: `the scanner measured ${lengths.length} page(s). The largest, ${largestUrl}, has approximately ${size} tokens of text, which a model can read in one pass`,
     };
   }
   return {
     status: 'partial',
-    evidence: `largest measured page ≈ ${size} tokens, past what fits in one model pass`,
+    evidence: `the scanner measured ${lengths.length} page(s). The largest, ${largestUrl}, has approximately ${size} tokens of text, which is more than a model can read in one pass`,
   };
 }
 
@@ -410,7 +473,7 @@ export const machineContentChecks = defineChecks([
     weight: 3,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Publish /llms.txt: a short Markdown map of what your site offers and where, written for LLMs.',
+      'Publish /llms.txt: a short Markdown file for language models that states what your site offers and where.',
     run: llmsTxt,
   },
   {
@@ -422,7 +485,7 @@ export const machineContentChecks = defineChecks([
     audiences: ['ai_search_visibility'],
     probesOrigin: true,
     remediation:
-      'Treat llms.txt like a table of contents: heading at the top, links out to the pages that matter, nothing bloated. Close every code fence, and test the links; a link that returns your app shell is a dead end for a machine reader.',
+      'Write llms.txt as a list of contents: a heading at the top, and links to the important pages. Keep it short. Close each code fence, and test the links. A machine gets no content from a link that answers with the empty page of your app.',
     run: llmsQuality,
   },
   {
@@ -433,7 +496,7 @@ export const machineContentChecks = defineChecks([
     weight: 2,
     audiences: [],
     remediation:
-      'Publish /AGENTS.md with instructions for agents operating your site: what they may do, when to use you, rate expectations, key entry points.',
+      'Publish /AGENTS.md with instructions for agents on your site: what they can do, when to use your site, the request rate that you accept, and the important entry points.',
     run: agentsMd,
   },
   {
@@ -444,7 +507,7 @@ export const machineContentChecks = defineChecks([
     weight: 2,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Answer `Accept: text/markdown` with a Markdown rendition (and `Vary: Accept`). Serving agents Markdown instead of HTML cuts their token cost roughly tenfold.',
+      'Answer a request with `Accept: text/markdown` with a Markdown version of the page, and send `Vary: Accept`. Markdown costs an agent approximately one tenth of the tokens of HTML.',
     run: markdownNegotiation,
   },
   {
@@ -455,7 +518,7 @@ export const machineContentChecks = defineChecks([
     weight: 3,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Add JSON-LD with Organization and WebSite schema to every page (and Product/Article/FAQ types where relevant). It is the highest-leverage machine-readable signal for AI search.',
+      'Add JSON-LD with the Organization and WebSite types to each page, and the Product, Article or FAQPage type where it applies. Of the signals that a machine can read, JSON-LD has the most effect on AI search.',
     run: jsonLd,
   },
   {
@@ -466,7 +529,7 @@ export const machineContentChecks = defineChecks([
     weight: 2,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Mark up your core entities: Product plus Offer for stores, Article and Author for content, FAQPage for support, BreadcrumbList for navigation.',
+      'Add markup for your main entities: Product and Offer for a shop, Article and Author for content, FAQPage for support, and BreadcrumbList for navigation.',
     run: highValueSchema,
   },
   {
@@ -477,7 +540,7 @@ export const machineContentChecks = defineChecks([
     weight: 2,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Fill out the Organization node: who you are, how to reach you (contactPoint), where you are (address), and where else you exist (sameAs). Sparse Organization markup gives AI nothing to anchor your identity to.',
+      'Complete the Organization node: your name, how to contact you (contactPoint), your address (address), and your other profiles (sameAs). With few fields, an AI system cannot connect the data to your organisation.',
     run: organizationSchema,
   },
   {
@@ -488,7 +551,7 @@ export const machineContentChecks = defineChecks([
     weight: 2,
     audiences: [],
     remediation:
-      'Publish about, contact and privacy pages with substance, not stubs, and link to them from the homepage. A machine follows those links, or tries /about, /contact and /privacy, when it decides whether a business is real.',
+      'Publish an about page, a contact page and a privacy page, each with content of its own, and link to them from the homepage. A machine follows those links, or requests /about, /contact and /privacy, when it decides if a business is real.',
     run: trustPages,
   },
   {
@@ -499,7 +562,7 @@ export const machineContentChecks = defineChecks([
     weight: 1,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Expose when content changed: a Last-Modified header, article:modified_time or og:updated_time meta, or dateModified in JSON-LD. Agents rank stale-looking sources down.',
+      'Give the date of the last change: a Last-Modified header, an article:modified_time or og:updated_time meta tag, or dateModified in JSON-LD. Agents rate a source with no date, or with an old date, lower.',
     run: contentFreshness,
   },
   {
@@ -510,7 +573,7 @@ export const machineContentChecks = defineChecks([
     weight: 1,
     audiences: ['browser_agent_usability'],
     remediation:
-      'This page is too long for a model to read in one pass. Break giant reference pages into smaller linked documents; anything past roughly 100K characters of text gets cut off before a model sees the end.',
+      'This page is too long for a model to read in one pass. Divide a very long reference page into smaller pages with links between them. A model does not read the text after approximately 100,000 characters.',
     run: contextBudget,
   },
 ]);

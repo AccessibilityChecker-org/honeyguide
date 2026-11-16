@@ -19,8 +19,12 @@ export type CheckCategory =
   | 'protocols'
   | 'commerce';
 
-/** `core` checks test what every site needs. `extended` checks test surfaces for agents. */
-export type CheckBucket = 'core' | 'extended';
+/**
+ * `core` checks test what every site needs. `extended` checks test surfaces for
+ * agents. `emerging` checks test a standard that almost no site has: the report
+ * has their result, and the score does not count it.
+ */
+export type CheckBucket = 'core' | 'extended' | 'emerging';
 
 export type Tier = 'agent-ready' | 'operable' | 'struggling' | 'not-ready';
 
@@ -346,6 +350,8 @@ export interface JsonLdSummary {
 }
 
 export interface OpenApiSummary {
+  /** The URL that answered with the document. */
+  readonly url: string;
   readonly operationCount: number;
   readonly operationIdPercent: number;
   /** The operation ids that occur more than once. OpenAPI requires each id to be unique. */

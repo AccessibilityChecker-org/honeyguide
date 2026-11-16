@@ -24,6 +24,7 @@ import type {
   ScanContext,
 } from './types.js';
 import { MAX_TOOLS_ARRAY_CHARS, PAGE_TEXT_SAMPLE_CHARS } from './limits.js';
+import { isOrganizationType } from './organization-types.js';
 import { REQUIRED_FIELDS } from './required-fields.js';
 
 /**
@@ -120,7 +121,26 @@ export function describeStatus(response: HttpResponse): string {
   return failure.kind === 'timeout' ? 'no response: timed out' : `no response: ${failure.kind}`;
 }
 
-const ORGANIZATION_TYPE = /^(?:Organization|OnlineStore|Corporation|LocalBusiness)$/i;
+/** What a request got, as the end of a sentence: "answered HTTP 404" or "gave no response (timeout)". */
+export function describeAnswer(response: HttpResponse): string {
+  if (response.status !== 0) return `answered HTTP ${response.status}`;
+  const kind = response.failure?.kind;
+  return kind === undefined ? 'gave no response' : `gave no response (${kind})`;
+}
+
+/** The URL that the scanner requested and what it got, for an evidence text. */
+export function describeResponse(response: HttpResponse): string {
+  return `${response.requestedUrl} ${describeAnswer(response)}`;
+}
+
+/**
+ * What a request for a document got, when the answer is not that document. A
+ * site that answers each path with HTTP 200 gives a page, not the document.
+ */
+export function describeMissing(response: HttpResponse, document: string): string {
+  if (!response.ok) return describeResponse(response);
+  return `${describeResponse(response)} with a body that is not ${document}`;
+}
 
 /** The limits of a JSON-LD walk: a deep remote document can exhaust the stack or the time. */
 const MAX_JSON_LD_DEPTH = 64;
@@ -171,11 +191,14 @@ function collectTypes(node: unknown, into: Set<string>): void {
   }
 }
 
-function findNodeOfType(node: unknown, pattern: RegExp): Readonly<Record<string, unknown>> | null {
+function findNodeOfType(
+  node: unknown,
+  matches: (type: string) => boolean,
+): Readonly<Record<string, unknown>> | null {
   for (const record of walkJson(node)) {
     const declared = record['@type'];
     const types = Array.isArray(declared) ? declared : [declared];
-    if (types.some((type) => typeof type === 'string' && pattern.test(type))) return record;
+    if (types.some((type) => typeof type === 'string' && matches(type))) return record;
   }
   return null;
 }
@@ -197,7 +220,7 @@ export function summarizeJsonLd(document: HtmlDocument): JsonLdSummary {
       continue;
     }
     collectTypes(parsed, types);
-    organization ??= findNodeOfType(parsed, ORGANIZATION_TYPE);
+    organization ??= findNodeOfType(parsed, isOrganizationType);
     if (!hasDateModified && hasPlausibleDateDeep(parsed, 'dateModified')) hasDateModified = true;
   }
   return { blocks: blocks.length, types, invalid, organization, hasDateModified };
@@ -489,6 +512,7 @@ export async function parseOpenApi(
   const withTypedErrors = operations.filter(hasTypedErrorResponse).length;
 
   return {
+    url: response.url,
     operationCount: operations.length,
     operationIdPercent: percent(operationIds.length),
     duplicateOperationIds: findDuplicates(operationIds),
@@ -671,9 +695,11 @@ function matchingBracket(text: string, start: number): number {
 const API_PROSE = /\b(?:api reference|api docs|developer docs|rest api|graphql)\b/i;
 const API_LINK_PATH = /(?:\/docs\/api|\/api\/docs)/i;
 
-/** An llms.txt line that points at an API: a heading, a link or a named artefact, not the word. */
-const LLMS_API_HEADING = /^[ \t]*#{1,6}[ \t].*\bapi\b/i;
-const LLMS_API_TERM = /\b(?:openapi|graphql|rest api|api reference|api docs|api endpoint)\b/i;
+/**
+ * An llms.txt line that points at an API: a link or a named artefact, not the word. A heading does
+ * not count: the documentation of a library has an "API Reference" heading and no web API.
+ */
+const LLMS_API_TERM = /\b(?:openapi|graphql|rest api|api endpoint)\b/i;
 const API_WORD = /\bapi\b/i;
 
 /** Does a link target on this line point at an API? Sliced: a bounded pattern backtracks. */
@@ -697,7 +723,7 @@ const MAX_LINK_TARGET = 2048;
 function mentionsApiSurface(body: string): boolean {
   if (LLMS_API_TERM.test(body)) return true;
   for (const line of body.split('\n')) {
-    if (LLMS_API_HEADING.test(line) || linkTargetMentionsApi(line)) return true;
+    if (linkTargetMentionsApi(line)) return true;
   }
   return false;
 }
@@ -725,7 +751,16 @@ export function hasApiSurface(context: ScanContext): boolean {
   // `looksLikeText`, because the HTML shell of a single-page app can link to an API host.
   const { llms } = resources;
   if (llms.ok && looksLikeText(llms) && mentionsApiSurface(llms.body)) return true;
-  return linksShowApi(context);
+  return isSwaggerUi(context.document) || linksShowApi(context);
+}
+
+const SWAGGER_UI_SCRIPT = /swagger-ui-bundle/i;
+
+/** A page that loads Swagger UI shows the operations of an API. */
+function isSwaggerUi(document: HtmlDocument): boolean {
+  return document
+    .elements('script')
+    .some((script) => SWAGGER_UI_SCRIPT.test(script.attr('src') ?? ''));
 }
 
 function linksShowApi(context: ScanContext): boolean {
@@ -805,7 +840,9 @@ function hasRootPurchaseLink(context: ScanContext): boolean {
 
 export function describeUcp(response: HttpResponse): string {
   const profile = parseJsonObject(response.body);
-  if (profile === null) return 'UCP profile present (unparseable JSON)';
+  if (profile === null) {
+    return `${response.requestedUrl} answered with a UCP profile that is not valid JSON`;
+  }
   const version =
     asString(asRecord(profile['ucp'])?.['version']) ?? asString(profile['version']) ?? '?';
   const capabilities: string[] = [];
@@ -813,8 +850,8 @@ export function describeUcp(response: HttpResponse): string {
     capabilities.push(...recordKeys(asRecord(service)?.['capabilities']));
   }
   const listed =
-    capabilities.length === 0 ? '' : ` · capabilities: ${capabilities.slice(0, 4).join(', ')}`;
-  return `UCP ${version}${listed}`;
+    capabilities.length === 0 ? '' : `, capabilities: ${capabilities.slice(0, 4).join(', ')}`;
+  return `${response.requestedUrl} answered with a UCP profile (version ${version}${listed})`;
 }
 
 /** The elements with an attribute, except those inside a code-sample container. */

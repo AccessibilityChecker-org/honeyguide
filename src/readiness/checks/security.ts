@@ -36,29 +36,35 @@ function httpsTransport(context: ScanContext): CheckResult {
     return {
       status: 'fail',
       evidence: downgraded
-        ? `requested over HTTPS but redirected to ${landed}`
-        : 'not served over HTTPS',
+        ? `the request for ${context.origin} ended at ${landed}, which does not use HTTPS`
+        : `${landed} does not use HTTPS`,
     };
   }
 
   const header = context.page.headers.text('strict-transport-security');
   if (header === '') {
-    return { status: 'partial', evidence: 'HTTPS but no Strict-Transport-Security header' };
+    return {
+      status: 'partial',
+      evidence: `${landed} uses HTTPS and sends no Strict-Transport-Security header`,
+    };
   }
   const maxAge = hstsMaxAge(header);
   if (maxAge === null) {
     return {
       status: 'partial',
-      evidence: `HTTPS, but the HSTS header has no valid max-age ("${header.slice(0, 60)}")`,
+      evidence: `${landed} uses HTTPS, and its Strict-Transport-Security header has no valid max-age ("${header.slice(0, 60)}")`,
     };
   }
   if (maxAge === 0) {
     return {
       status: 'partial',
-      evidence: 'HTTPS, but Strict-Transport-Security max-age=0 switches the policy off',
+      evidence: `${landed} uses HTTPS, and its Strict-Transport-Security header has max-age=0, which turns the policy off`,
     };
   }
-  return { status: 'pass', evidence: `HTTPS with HSTS (max-age=${maxAge})` };
+  return {
+    status: 'pass',
+    evidence: `${landed} uses HTTPS and sends Strict-Transport-Security with max-age=${maxAge}`,
+  };
 }
 
 /** Duplicate headers arrive joined as `"value, value"`. Browsers apply an identical duplicate. */
@@ -158,22 +164,22 @@ function tallySecurityHeaders(context: ScanContext): HeaderTally {
   const weak: string[] = [];
 
   // A report-only policy enforces nothing.
-  if (enforcesSomething(enforcedCsp)) present.push('CSP');
-  else if (reportOnlyCsp !== '') weak.push('CSP is report-only');
-  else if (enforcedCsp !== '') weak.push('CSP restricts no resource type');
+  if (enforcesSomething(enforcedCsp)) present.push('Content-Security-Policy');
+  else if (reportOnlyCsp !== '') weak.push('Content-Security-Policy is report-only');
+  else if (enforcedCsp !== '') weak.push('Content-Security-Policy restricts no resource type');
 
   const xcto = headers.text('x-content-type-options');
-  if (VALID_XCTO.test(xcto)) present.push('XCTO');
+  if (VALID_XCTO.test(xcto)) present.push('X-Content-Type-Options');
   else if (xcto !== '') weak.push(`X-Content-Type-Options is "${xcto.slice(0, 30)}"`);
 
   if (VALID_FRAME_OPTIONS.test(frameOptions) || restrictsFraming(enforcedCsp)) {
-    present.push('frame');
+    present.push('a frame policy');
   } else if (frameOptions !== '') {
     weak.push(`X-Frame-Options is "${frameOptions.slice(0, 30)}"`);
   }
 
   const referrerPolicy = headers.text('referrer-policy');
-  if (VALID_REFERRER_POLICY.test(referrerPolicy)) present.push('referrer');
+  if (VALID_REFERRER_POLICY.test(referrerPolicy)) present.push('Referrer-Policy');
   else if (referrerPolicy !== '') weak.push(`Referrer-Policy is "${referrerPolicy.slice(0, 30)}"`);
 
   return { present, weak };
@@ -181,19 +187,17 @@ function tallySecurityHeaders(context: ScanContext): HeaderTally {
 
 function securityHeaders(context: ScanContext): CheckResult {
   const { present, weak } = tallySecurityHeaders(context);
-  const note = weak.length === 0 ? '' : `; ignored: ${weak.join(', ')}`;
-  if (present.length >= 3) {
-    return { status: 'pass', evidence: `present: ${present.join(', ')}${note}` };
-  }
+  const note = weak.length === 0 ? '' : `. Without effect: ${weak.join(', ')}`;
+  const url = finalUrl(context);
   if (present.length >= 1) {
     return {
-      status: 'partial',
-      evidence: `present: ${present.join(', ')} (${4 - present.length} missing)${note}`,
+      status: present.length >= 3 ? 'pass' : 'partial',
+      evidence: `${url} sends ${present.length} of the 4 security headers: ${present.join(', ')}${note}`,
     };
   }
   return {
     status: 'fail',
-    evidence: `none of CSP / X-Content-Type-Options / frame protection / Referrer-Policy in effect${note}`,
+    evidence: `${url} sends none of the 4 security headers with a value that has an effect: Content-Security-Policy, X-Content-Type-Options, a frame policy, Referrer-Policy${note}`,
   };
 }
 
@@ -206,7 +210,7 @@ export const securityChecks = defineChecks([
     weight: 4,
     audiences: [],
     remediation:
-      'Serve over HTTPS and send Strict-Transport-Security. Agents deprioritise or refuse plaintext origins.',
+      'Use HTTPS and send Strict-Transport-Security. Agents rate a site without HTTPS lower, or refuse it.',
     run: httpsTransport,
   },
   {
@@ -217,7 +221,7 @@ export const securityChecks = defineChecks([
     weight: 4,
     audiences: [],
     remediation:
-      'Add Content-Security-Policy, X-Content-Type-Options: nosniff, a frame-protection policy, and Referrer-Policy. Agents use these to judge whether an origin is safe to transact with.',
+      'Add Content-Security-Policy, X-Content-Type-Options: nosniff, a frame policy, and Referrer-Policy. An agent uses these headers to decide if it is safe to make a purchase or send a form on the site.',
     run: securityHeaders,
   },
 ]);

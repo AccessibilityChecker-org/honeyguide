@@ -3,7 +3,8 @@
  * network requests, each through the URL policy and the scan budget in `src/net`.
  *
  * One score, 0-100: core (75 pts) is what every public site needs, extended (25 pts) is
- * agent-specific surfaces, and emerging (up to +5) is adoption of standards too new to require.
+ * agent-specific surfaces, and emerging (up to +5) is adoption of standards too new to require. A check in the
+ * emerging bucket has weight 0: its result is in the report only.
  */
 
 import {
@@ -51,7 +52,7 @@ import { EMERGING_CAP, collectEmerging } from './emerging.js';
 import { GUIDANCE } from './guidance.js';
 import { DEFAULT_MAX_RESPONSE_BYTES, TIER_MINIMUM_SCORE } from './limits.js';
 import { probeMcpQuality, probeOrigin } from './mcp-probe.js';
-import { nowIso } from './support.js';
+import { describeResponse, nowIso } from './support.js';
 import type {
   AudienceKey,
   BucketSummary,
@@ -926,6 +927,23 @@ function gateError(origin: string, home: HttpResponse, host: string): TargetBloc
 
 const VALID_STATUSES: ReadonlySet<string> = new Set(['pass', 'partial', 'fail', 'na']);
 
+/**
+ * The checks that grade only the HTML of the page. A page that does not answer
+ * with HTTP 2xx gives them an error page, and an agent gets that page too.
+ */
+const PAGE_HTML_CHECKS: ReadonlySet<string> = new Set([
+  'meta-robots-indexable',
+  'document-metadata',
+  'heading-hierarchy',
+  'semantic-landmarks',
+  'link-text-quality',
+  'img-alt-coverage',
+  'json-ld',
+  'high-value-schema',
+  'org-schema-completeness',
+  'content-freshness',
+]);
+
 function isCheckResult(value: unknown): value is CheckResult {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as { status?: unknown; evidence?: unknown };
@@ -946,9 +964,16 @@ async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
       index: position + 1,
       total: CHECKS.length,
     });
-    results.push(await runOneCheck(context, definition));
+    results.push(unreadPage(context, definition) ?? (await runOneCheck(context, definition)));
   }
   return results;
+}
+
+/** The result of a check that grades the HTML of a page that gave no HTML, or null. */
+function unreadPage(context: ScanContext, definition: CheckDefinition): ReadinessCheck | null {
+  if (context.page.ok || !PAGE_HTML_CHECKS.has(definition.id)) return null;
+  const evidence = `${describeResponse(context.page)}, so the scanner did not read its HTML`;
+  return buildCheck(definition, { status: 'fail', evidence }, false);
 }
 
 /**
@@ -1198,7 +1223,10 @@ function computeProfiles(
   const entries = (Object.keys(PROFILES) as AudienceKey[]).map((audience) => {
     const counted = PROFILES[audience]
       .map((id) => byId.get(id))
-      .filter((check): check is ReadinessCheck => check !== undefined && !isInapplicable(check));
+      .filter(
+        (check): check is ReadinessCheck =>
+          check !== undefined && check.bucket !== 'emerging' && !isInapplicable(check),
+      );
     if (counted.length === 0) return [audience, { score: null, applicable: 0 }] as const;
 
     const { weight, earned, unmeasured } = tally(counted);

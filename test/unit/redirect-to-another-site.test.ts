@@ -134,6 +134,8 @@ describe('redirect to another site: a consent or login page that returns to the 
 });
 
 describe('redirect to another site: the trust pages', () => {
+  const PRIVACY_ONLY =
+    /own for: privacy \(\S+\)\. It found no page for: about \([^)]+\), contact \([^)]+\)$/;
   const sites = {
     [SITE]: {
       '/': redirect(`${OTHER}/`),
@@ -199,7 +201,7 @@ describe('redirect to another site: the trust pages', () => {
     });
 
     const trust = requireCheck(report, 'trust-pages');
-    assert.equal(trust.evidence, 'privacy verified: missing: about, contact');
+    assert.match(trust.evidence, PRIVACY_ONLY);
     const probes = requests.filter((url) => url.includes('/honeyguide-probe-'));
     assert.deepEqual(
       probes.map((url) => new URL(url).origin),
@@ -221,7 +223,7 @@ describe('redirect to another site: the trust pages', () => {
       [third]: { '/contact': html(page('Contact')) },
     });
     const trust = requireCheck(report, 'trust-pages');
-    assert.equal(trust.evidence, 'privacy verified: missing: about, contact');
+    assert.match(trust.evidence, PRIVACY_ONLY);
     assert.ok(requests.some((url) => url.includes(`${SITE}/honeyguide-probe-`)));
   });
 
@@ -250,10 +252,7 @@ describe('redirect to another site: the trust pages', () => {
         '/privacy': html('<html lang="en"><body><main><p>Soon.</p></main></body></html>'),
       },
     });
-    assert.equal(
-      requireCheck(report, 'trust-pages').evidence,
-      'privacy verified: missing: about, contact',
-    );
+    assert.match(requireCheck(report, 'trust-pages').evidence, PRIVACY_ONLY);
     assert.ok(requests.includes(`${SITE}/privacy`), requests.join('\n'));
   });
 
@@ -265,7 +264,10 @@ describe('redirect to another site: the trust pages', () => {
       [SITE]: { '/': redirect(`${OTHER}/`), '/about': html(page('Old about')) },
       [OTHER]: { '/': html(home), '/company/about': html(page('About')) },
     });
-    assert.match(requireCheck(report, 'trust-pages').evidence, /^about verified/);
+    assert.match(
+      requireCheck(report, 'trust-pages').evidence,
+      /own for: about \(\S+\)\. It found no page for: contact \([^)]+\), privacy \([^)]+\)$/,
+    );
     assert.deepEqual(
       requests.filter((url) => new URL(url).pathname.endsWith('/about')),
       [`${OTHER}/company/about`],

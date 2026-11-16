@@ -27,7 +27,8 @@ function verdicts(report: ReadinessReport): unknown {
     checks: report.checks.map(({ id, status, evidence, unmeasured }) => ({
       id,
       status,
-      evidence,
+      // Two scans request two paths for a page that does not exist: the path has the time.
+      evidence: evidence.replace(/honeyguide-(probe|missing)-\w+/, 'honeyguide-$1'),
       unmeasured,
     })),
   };

@@ -1,0 +1,19 @@
+{
+  "site": "https://www.coolblue.nl",
+  "exchanges": [
+    {
+      "request": "GET https://www.coolblue.nl/",
+      "status": 403,
+      "headers": "h1",
+      "body": "b1"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "text/html"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE7PJKMnNsbPJSE1MsbMpySzJSbWrgAIbfQjfprikEkTpw2iI4qT8lEq4WtzARh+s0EYfbBEAVIfFD28AAAA="
+  }
+}

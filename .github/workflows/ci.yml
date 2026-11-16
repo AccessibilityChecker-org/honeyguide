@@ -60,6 +60,22 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  site-list:
+    name: Site list replay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # The command scans the recorded responses of the 30 real sites of the
+      # site list, and sends no request. The output shows each score and each
+      # check status that a change made different. When each difference is
+      # right, run `npm run replay:sites -- --update` and commit the result.
+      - run: npm run replay:sites
+
   package:
     name: Package contents and generated docs
     runs-on: ubuntu-latest

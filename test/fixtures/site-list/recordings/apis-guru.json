@@ -1,0 +1,275 @@
+{
+  "site": "https://api.apis.guru",
+  "exchanges": [
+    {
+      "request": "GET https://api.apis.guru/",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/openapi.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/openapi.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/llms.txt",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/openapi.yaml",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/AGENTS.md",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/llms-full.txt",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/api-docs",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/swagger.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/mcp/server-card.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/mcp.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/agents.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/api-catalog",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/ucp",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/acp.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/skills/index.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/http-message-signatures-directory",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/openid-configuration",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/x402",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/webmcp.json",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/oauth-authorization-server",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/.well-known/oauth-protected-resource",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/pricing",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/robots.txt",
+      "status": 200,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.apis.guru/cart",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/about",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/ accept=text/markdown",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/honeyguide-probe-0",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/privacy",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/ as=ChatGPT-User",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/contact",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/ as=Perplexity-User",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/ as=Claude-User",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/sitemap.xml",
+      "status": 200,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://api.apis.guru/about-us",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/privacy-policy",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/contact-us",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/x4/x5.json/",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.apis.guru/x4/x6.json",
+      "status": 200,
+      "headers": "h4",
+      "body": "b4",
+      "padTo": 2097153
+    },
+    {
+      "request": "GET https://api.apis.guru/docs/",
+      "status": 404,
+      "headers": "h1",
+      "body": "b1"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "text/html"
+    },
+    "h2": {
+      "content-type": "text/plain; charset=utf-8",
+      "last-modified": "Mon, 18 Aug 2025 10:51:27 GMT"
+    },
+    "h3": {
+      "content-type": "text/xml; charset=utf-8",
+      "last-modified": "Mon, 18 Aug 2025 10:51:27 GMT"
+    },
+    "h4": {
+      "content-type": "application/json",
+      "last-modified": "Mon, 18 Aug 2025 10:53:40 GMT"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE81SsW7CQAz9leN2sNIsCDleCl3pQIeOR85wkS65KOdG4e9Rck2DRIeO9fBsPdtPlm1c7Y+vp8/3g3JSe8IRlTfNtdDcaELHxhLWLEaVznSRpdAfp7f1VhNKJZ5pmA0hERjlNjqYfdI4B3sjrE3VEEYupQoNoa16Qpc9iriM0OULsyRyQpgaJmifSv6pIbR/GHyq+jWFRrmOL4V2Im3cAVju2YeWu7gpffiyF2863pShhiGD4QWGHPS3kJrFDT2MAT/7X4L+OvIJZxLStSCdDqYPuQP+26oSMQIAAA==",
+    "b2": "H4sIAAAAAAACEwvOLEnNTSywUsgoKSkottLXTyzI1EssyCzWSy8tKtUvhkjrVeTmcIUWpxbpJqan5pVYKWhxuWQWJ+bk5JdbAQAj7eeYQgAAAA==",
+    "b3": "H4sIAAAAAAACE5XQTQrCMBQE4KuU7H2vgv+k6c4T6AFCGtpI/shLbby9tLpyI90O8zEwvC3OVk+dyATfsC3UrNJehc74vmH323VzYq3gY7Kkc1Wc9dSwIed4QZymCchk7WQkCKlHUoN2kvAbYg1ntljBbVBiZnRBlNGAjIagH9OIXVCEHOcCx6X7B5Qdlj08KPjV7LCwVeoIQ3Z25VCI2s/hS/5Q/Bwp3rGWjwd3AQAA",
+    "b4": "H4sIAAAAAAACE6tWyi9IzUssyFSyUjLWM9AzUNJRysxLy1eyUgIAk5hVrBsAAAA="
+  }
+}

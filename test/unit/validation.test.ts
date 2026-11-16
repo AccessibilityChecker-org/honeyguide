@@ -60,7 +60,7 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     origin: 'https://x.example',
     openapi: null,
     text: '',
-    document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+    document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
     jsonLd: { types: new Set<string>() },
     resources: all,
     linkedApiDescriptions: [],
@@ -296,6 +296,6 @@ describe('Organization schema fields are typed', () => {
     };
     const result = await organization(wrong);
     assert.doesNotMatch(result, /^pass/);
-    assert.match(result, /missing name/);
+    assert.match(result, /Missing: name/);
   });
 });

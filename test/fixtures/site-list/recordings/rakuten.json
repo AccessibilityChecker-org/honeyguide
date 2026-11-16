@@ -1,0 +1,292 @@
+{
+  "site": "https://www.rakuten.co.jp",
+  "exchanges": [
+    {
+      "request": "GET https://www.rakuten.co.jp/",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/openapi.yaml",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/AGENTS.md",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/openapi.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/llms-full.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/llms.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/openapi.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/api-docs",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/mcp/server-card.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/swagger.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/mcp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/agents.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/ucp",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/api-catalog",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/acp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/http-message-signatures-directory",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/skills/index.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/webmcp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/oauth-authorization-server",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/openid-configuration",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/oauth-protected-resource",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/.well-known/x402",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/pricing",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/cart",
+      "status": 301,
+      "headers": "h4",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/robots.txt",
+      "status": 200,
+      "headers": "h5",
+      "body": "b4"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/honeyguide-probe-0",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/ accept=text/markdown",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/about",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/contact",
+      "status": 301,
+      "headers": "h6",
+      "body": "b5"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/cart/",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/ as=ChatGPT-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/privacy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/ as=Claude-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/ as=Perplexity-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/contact/",
+      "status": 200,
+      "headers": "h7",
+      "body": "b6"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/sitemap.xml",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/about-us",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://www.rakuten.co.jp/privacy-policy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "text/html; charset=utf-8",
+      "vary": "Accept-Encoding, User-Agent",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "h2": {
+      "content-security-policy": "frame-ancestors 'none'",
+      "content-type": "text/html",
+      "vary": "Accept-Encoding, User-Agent",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "h3": {
+      "content-type": "text/html",
+      "vary": "Accept-Encoding, User-Agent",
+      "x-content-type-options": "nosniff"
+    },
+    "h4": {
+      "content-type": "text/html; charset=utf-8",
+      "location": "https://www.rakuten.co.jp/cart/",
+      "vary": "User-Agent"
+    },
+    "h5": {
+      "content-type": "text/plain",
+      "last-modified": "Mon, 02 Mar 2026 05:20:17 GMT",
+      "vary": "Accept-Encoding, User-Agent",
+      "x-content-type-options": "nosniff"
+    },
+    "h6": {
+      "content-type": "text/html; charset=utf-8",
+      "location": "https://www.rakuten.co.jp/contact/",
+      "vary": "User-Agent"
+    },
+    "h7": {
+      "content-security-policy": "frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "strict-origin-when-cross-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "vary": "Accept-Encoding, User-Agent",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE9UXSW7bMPDeV6hzrSOiKwqFYgPEPfRSB02BIkdaGkt0KJKlaFtGkb8XouzEi7zUUQOYB4KYfR+Jvu4Prn/e3XwNcldIRus7kFxlMYw5MJojTxkt0PEgybkt0cUwcaOLz8CoE04iqzo5lDTSGlWKFxhDimVihXFCKwgSrRwqF0P1Xw8wKoW6DyzKGBKutBIJlxDkFkcx5M6ZMiJkNpuFlt9PHKow0eHYEFiz3OqhduWK0d8Hd/1vPw4SDfo3SxpjtUHr5jHoLBIFz7D7GLTqcnPTogoYLd1cYlCjY3BYOZKUJTBKPJzRJldBaZMYqnDcoDzs2bgVnWM+5Q0UzoyFNK001OmcUaHMZMmeizRFBRtCuTFSJLwufiLTN+NSK2B/4MonpnIQ+WKMCCmTHAseaptBD6589iK41tZo67mhBxMrIdpTNNADqTO9l6arknvYEcTj/C13OfwLh7fCIfSgbi7vyTGOP3RQh+zyiTAV04ON4mn8RVbunc/As8WQitJIPo+UVgiMGvYPs9W00lO+MdZEkoshD0f89+N0U+hI9ZFUn4CtCuRsTfgBF7p7LkK4Fspjwr3g3kqjw8JI7nA7iZv6d6rftvE4LSeMEC9+M2k4ReU2tlH1llTvSPWeVB/IF3kh0riCZqUprQ0qtIHSFkdoLVpgrwJ/qCiygMvW/bIgqjO/JxVbVb2w/PK4NnuBAur0SVqL5IXlbIf7jHfwHtxqER1en2f+saD0o6vLnqzRT+ATZLYG7VyAJ4f9mSO3E72LFm0+/Yj/0foLeitmoXgNAAA=",
+    "b2": "H4sIAAAAAAACE7WUXW6DMAzHr4Iisbfhib21TqZJEwfYDQKkDV35WHDb7PZTCHSlUFRNW6S82LH9899yUFO5F6iVzAWWimSgiZpH9XkojpwZtTGq1SzI6opURZw9MYFU0F4J+3MQvAnB50nr/EtgXhwFkkydg7yJjEDKBcpAG7XhzNVqVwCn0yky8uNAqoqyOto1wAQW5TaQe+LMF2ECQQoEF+9uemeaTV3RJazD7Ww+XdqnBMcGPScM2LP0ZzC2FJsaYe2NDDqe4xrDLbyZiUpNX3FsvkchX1XO1TnDDKLPt3OFOYrqtBke3hV+2dOtXu0fnBuaLcdMWrse+288PchoWisAk1/NalvDy3vMnTt8fg3jJIyTyUTDOHmQZbN+i7mdbpEdLVNXeCLAf3AM8vUrN3TcZqZoKGhNxpmNdq3j8rbBJ9ZLFpdDm6VFOU+s+46gF7779b4BNfABu/wEAAA=",
+    "b3": "H4sIAAAAAAACE22OsQ7CMBBDf6X0A3LqitxbgBmGLoxpe+iAQqNwKOHvkQhjPHjxk21s9sfdcD4dGrXHwvi7+JlhV1uEc02gEoIKOq7zh6EdV0jtGKFek+EbjXLpWzULry1RSslFf3+bPN20ulugyUejllWigDxnUGBQGaTf3S/5fQJdxAAAAA==",
+    "b4": "H4sIAAAAAAACE22RzWrDMBCE736KnHowKFt6DJTiUsgT5BzWsrJeImmMV+7P25c6Fwv3ON8MA7tzsTC7TkIup0PbfKhxjPg6Hcgj0VZrYglWoZ79fZkq5EVdr7liNmKyHSE2D9MseyeIuX9wmXWKAW4VO/cGYPjZ87vO7Dzy80vltRRVxtLj+9oex5Li1uQeS1mMOFFizYWabvMVTUIjUqAIARUsfrwKIDEcpyxVlM1CMRrwV+PmYFhmH4xu/Kke+agezWWzQDfYO4o7r227NdYkP5KPSI9SHfUWOctrhZ5W9AtzpHeq5wEAAA==",
+    "b5": "H4sIAAAAAAACE22OsQ7CMBBDf6X0A3LqiswtwAwDC2NIDx1Q2igcSvh7JMIYD178ZBur3WF7Oh/3ndpzYvxd/Miwm03CpSVQDUEVvSzjh6EDN0gdGLFdU+A7TXLd9GoWX2uinLNL/vE2mV1Y3D1SWGbzwahnlSQgzwUUGVQ36ff4C+pN0/THAAAA",
+    "b6": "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"
+  }
+}

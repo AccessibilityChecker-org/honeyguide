@@ -93,7 +93,7 @@ describe('root files: a homepage that redirects from the apex to www', () => {
     const { report } = await scan(APEX, { [APEX]: APEX_ROUTES, [WWW]: WWW_ROUTES });
     const check = requireCheck(report, 'ai-crawler-access');
     assert.equal(check.status, 'pass', check.evidence);
-    assert.match(check.evidence, /^www\.s\.example\/robots\.txt present; /);
+    assert.match(check.evidence, /^https:\/\/www\.s\.example\/robots\.txt blocks none /);
     const signals = report.buckets.emerging.signals.map((signal) => signal.id);
     assert.ok(signals.includes('content-signals'), signals.join(', '));
   });
@@ -108,7 +108,10 @@ describe('root files: a homepage that redirects from the apex to www', () => {
     const report = await scanWithFetch(APEX, probing, { uaProbes: false });
     const check = requireCheck(report, 'agent-friendly-404');
     assert.equal(check.status, 'partial', check.evidence);
-    assert.equal(check.evidence, 'nonexistent path on www.s.example returns HTTP 403');
+    assert.match(
+      check.evidence,
+      /^https:\/\/www\.s\.example\/honeyguide-probe-\w+, a path that does not exist, answered HTTP 403$/,
+    );
   });
 
   it('names the www host when www declares no sitemap', async () => {
@@ -138,10 +141,13 @@ describe('root files: a homepage without a redirect to another host', () => {
       requireCheck(report, 'sitemap').evidence,
       `declared in robots.txt: ${APEX}/sitemap.xml, 1 of 1 sampled URLs answer`,
     );
-    assert.match(requireCheck(report, 'ai-crawler-access').evidence, /^robots\.txt present; /);
-    assert.equal(
+    assert.match(
+      requireCheck(report, 'ai-crawler-access').evidence,
+      /^https:\/\/s\.example\/robots\.txt blocks none /,
+    );
+    assert.match(
       requireCheck(report, 'agent-friendly-404').evidence,
-      'nonexistent path returns HTTP 404',
+      /^https:\/\/s\.example\/honeyguide-probe-\w+, a path that does not exist, answered HTTP 404$/,
     );
   });
 

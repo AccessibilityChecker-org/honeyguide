@@ -2,6 +2,9 @@
  * Fix guidance for the readiness checks. `honeyguide/readiness` exports the catalog, so a consumer
  * can build a reference table without a scan. A test checks that each check id has one entry here
  * and that each entry has a check.
+ *
+ * The texts are in Simplified Technical English: short sentences, literal
+ * words and no figures of speech, so that a translation keeps the meaning.
  */
 
 import type { CheckId, GuidanceEntry } from './types.js';
@@ -10,17 +13,17 @@ import type { CheckId, GuidanceEntry } from './types.js';
 export const GUIDANCE: Readonly<Record<CheckId, GuidanceEntry>> = {
   // Discovery
   'http-accessibility': {
-    problem: 'Your homepage does not answer a plain HTTP request cleanly',
+    problem: 'Your homepage does not answer a plain HTTP request with a page',
     standards: ['RFC 9110'],
     meaning:
-      'Every agent starts by fetching your homepage over plain HTTP before it does anything clever. If that first request fails, times out, or answers with an error, there is no second attempt: the agent reports that your site is unreachable and moves on.',
+      'Each agent first requests your homepage with a plain HTTP request. If that request fails, gets no answer in time, or gets an error status, most agents do not try again. The agent then reports that it cannot reach your site.',
     steps: [
-      'Make sure the bare domain answers a GET request with a 200 or a clean redirect to your canonical host.',
-      'Check the response from outside your network and outside your CDN cache.',
-      'Keep time-to-first-byte under a couple of seconds; several agents abandon slower origins.',
+      'Make sure that the domain without a path answers a GET request with status 200, or with one redirect to your main host.',
+      'Test the response from a network that is not yours, and without the cache of your CDN.',
+      'Keep the time to the first byte below 2 seconds. Some agents stop a request to a slower site.',
     ],
     good: {
-      label: 'A healthy first response',
+      label: 'A correct first response',
       lang: 'http',
       code: `GET / HTTP/1.1
 Host: example.com
@@ -31,35 +34,35 @@ Content-Type: text/html; charset=utf-8`,
   },
 
   'agent-ua-reachability': {
-    problem: 'Requests from AI agents are being blocked or challenged',
+    problem: 'Your site blocks or challenges requests from AI agents',
     standards: ['robots.txt', 'RFC 9309'],
     meaning:
-      'Bot protection that blocks anything without a browser-shaped user agent also blocks the assistants your customers use. The page loads perfectly for you and returns a challenge page to them, so the failure is invisible from the inside.',
+      'Bot protection that blocks each client without the user agent of a browser also blocks the assistants that your customers use. You get the page, and the assistant gets a challenge page. You cannot see this problem from your own browser.',
     steps: [
-      'Allow the published assistant agents through your WAF: ChatGPT-User, Claude-User, Perplexity-User and the rest.',
-      'Rate-limit them rather than blocking them outright if traffic is a concern.',
-      'Test with curl and an agent user agent from an address outside your network.',
+      'Allow the published assistant agents in your WAF: ChatGPT-User, Claude-User, Perplexity-User and the others that you want to serve.',
+      'If their traffic is too high, set a rate limit for them. Do not block them.',
+      'Test with curl and the user agent of an agent, from an address that is not in your network.',
     ],
     good: {
-      label: 'Verify it yourself',
+      label: 'A test that you can run',
       lang: 'bash',
       code: 'curl -sI -A "Mozilla/5.0 (compatible; Claude-User/1.0)" https://example.com | head -1',
     },
   },
 
   'ai-crawler-access': {
-    problem: 'robots.txt tells AI crawlers to stay out',
-    partialProblem: 'There is no robots.txt, so your crawler policy is undeclared',
+    problem: 'robots.txt disallows AI crawlers',
+    partialProblem: 'The site has no robots.txt, so it declares no crawler policy',
     standards: ['robots.txt', 'RFC 9309'],
     meaning:
-      'robots.txt is the first file an agent reads. A blanket disallow, or a rule naming the AI crawlers specifically, removes you from the answers assistants give, including answers about your own products.',
+      'An agent reads robots.txt before it reads a page. A rule that disallows all crawlers, or a rule that names the AI crawlers, removes your site from the answers of assistants. This includes answers about your own products.',
     steps: [
-      'Decide deliberately which crawlers you want. Blocking them is a valid choice; blocking them by accident is not.',
-      'Remove agent-specific Disallow rules you did not intend.',
-      'Keep the sitemap line: it is how a crawler finds the rest of the site.',
+      'Decide which crawlers you want to allow. A block is a valid decision when you make it on purpose.',
+      'Remove each Disallow rule for an agent that you did not intend to block.',
+      'Keep the Sitemap line. A crawler finds the other pages of the site through it.',
     ],
     good: {
-      label: 'robots.txt that lets assistants in',
+      label: 'A robots.txt that allows assistants',
       lang: 'text',
       code: `User-agent: *
 Allow: /
@@ -67,7 +70,7 @@ Allow: /
 Sitemap: https://example.com/sitemap.xml`,
     },
     bad: {
-      label: 'Blocked without meaning to',
+      label: 'A block that the owner did not intend',
       lang: 'text',
       code: `User-agent: ChatGPT-User
 Disallow: /
@@ -79,17 +82,17 @@ Disallow: /`,
   },
 
   sitemap: {
-    problem: 'No XML sitemap, so agents can only find what they stumble across',
+    problem: 'The site has no XML sitemap, so an agent finds only the pages that have links',
     standards: ['sitemaps.org', 'robots.txt'],
     meaning:
-      'A sitemap is how an agent learns what pages exist without guessing from links. Without one it sees only what it can reach by crawling, which on a JavaScript-heavy site can be the homepage and nothing else.',
+      'A sitemap tells an agent which pages the site has. Without a sitemap, the agent finds only the pages that it can reach through links. On a site that builds its links with JavaScript, that can be the homepage only.',
     steps: [
-      'Publish an XML sitemap and reference it from robots.txt.',
-      'Include lastmod dates. They are what tells an agent whether to re-read a page.',
-      'Split into a sitemap index once you pass 50,000 URLs.',
+      'Publish an XML sitemap, and declare it in robots.txt.',
+      'Include a lastmod date for each URL. An agent uses the date to decide if it must read the page again.',
+      'Use a sitemap index when the sitemap has more than 50,000 URLs.',
     ],
     good: {
-      label: 'A sitemap entry with a freshness signal',
+      label: 'A sitemap entry with the date of the last change',
       lang: 'xml',
       code: `<url>
   <loc>https://example.com/products/widget</loc>
@@ -100,23 +103,23 @@ Disallow: /`,
   },
 
   'agent-friendly-404': {
-    problem: 'Missing pages answer 200, so agents read an error page as your content',
+    problem: 'A missing page answers with status 200, so an agent reads the error page as content',
     standards: ['RFC 9110'],
     meaning:
-      'A missing page that answers 200 with "not found" text is worse than a 404. The agent believes it succeeded, reads the empty page as your real content, and reports whatever it found there as fact.',
+      'When a missing page answers with status 200 and the text "not found", the agent gets no error. It reads the error page as your content, and it can report the text of that page as a fact about your site.',
     steps: [
-      'Return a real 404 status for pages that do not exist, not a 200 with an error page.',
-      'Return 410 for pages you have deliberately removed.',
-      'Keep the body useful. A search box and some links beat a bare error.',
+      'Answer with status 404 for a page that does not exist. Do not answer with status 200 and an error page.',
+      'Answer with status 410 for a page that you removed on purpose.',
+      'Put a search field and some links on the error page, so that a visitor can continue.',
     ],
     good: {
-      label: 'An honest miss',
+      label: 'A correct response for a missing page',
       lang: 'http',
       code: `HTTP/1.1 404 Not Found
 Content-Type: text/html; charset=utf-8`,
     },
     bad: {
-      label: 'A soft 404, which lies to the agent',
+      label: 'A missing page that answers with status 200',
       lang: 'http',
       code: `HTTP/1.1 200 OK
 
@@ -125,63 +128,63 @@ Content-Type: text/html; charset=utf-8`,
   },
 
   'meta-robots-indexable': {
-    problem: 'A noindex rule is keeping your homepage out of every index',
+    problem: 'A noindex rule keeps your homepage out of each index',
     standards: ['robots meta', 'RFC 9309'],
     meaning:
-      'A noindex on your homepage tells every crawler, including the ones that build the indexes AI assistants answer from, to leave you out. It is usually left over from a staging environment and nobody notices for months.',
+      'A noindex rule on your homepage tells each crawler not to index the page. This includes the crawlers that build the indexes from which AI assistants answer. The rule often stays after a move from a test environment, and it can stay for months before a person sees it.',
     steps: [
-      'Remove any robots meta tag that contains noindex or nofollow from pages you want found.',
-      'Check the X-Robots-Tag response header too. It does the same thing invisibly.',
-      'Keep noindex for genuinely private pages, and nowhere else.',
+      'Remove each robots meta tag with noindex or nofollow from the pages that you want in an index.',
+      'Examine the X-Robots-Tag response header too. It has the same effect, and it is not in the HTML.',
+      'Use noindex only for pages that must stay private.',
     ],
     good: {
-      label: 'Indexable',
+      label: 'A page that a crawler can index',
       lang: 'html',
       code: '<meta name="robots" content="index, follow">',
     },
     bad: {
-      label: 'Invisible to every assistant',
+      label: 'A page that no assistant can find',
       lang: 'html',
       code: '<meta name="robots" content="noindex, nofollow">',
     },
   },
 
   'redirect-hygiene': {
-    problem: 'Redirect chains and stub pages waste an agent’s step budget',
+    problem: 'A page that only redirects uses the steps that an agent has for a task',
     standards: ['RFC 9110'],
     meaning:
-      'Long redirect chains and stub pages that bounce agents around cost steps, and agents work to a step budget. Every hop is a request that could have been spent reading your content.',
+      'An agent has a limited number of steps for a task. Each redirect is one request, and so is each page that only sends the visitor to another page. The agent then has fewer requests left to read your content.',
     steps: [
-      'Redirect straight to the final URL rather than through intermediates.',
-      'Use 301 for permanent moves so the new address is remembered.',
-      'Remove pages whose only content is a meta refresh or a JavaScript redirect.',
+      'Redirect directly to the final URL, with no URL between them.',
+      'Use status 301 for a permanent move, so that a client keeps the new address.',
+      'Remove each page that has only a meta refresh or a JavaScript redirect.',
     ],
     good: {
-      label: 'One hop, permanent',
+      label: 'One permanent redirect',
       lang: 'http',
       code: `HTTP/1.1 301 Moved Permanently
 Location: https://example.com/products/widget`,
     },
     bad: {
-      label: 'A client-side bounce an agent may not follow',
+      label: 'A redirect in the page, which an agent can fail to follow',
       lang: 'html',
       code: '<meta http-equiv="refresh" content="0; url=/products/widget">',
     },
   },
   // Content
   'server-rendered-content': {
-    problem: 'The page is empty until JavaScript runs, and many agents never run it',
-    partialProblem: 'There is very little text on the page for an agent to work with',
+    problem: 'The page has no content until JavaScript runs, and many agents do not run it',
+    partialProblem: 'The page has very little text for an agent to use',
     standards: [],
     meaning:
-      'Many agents read the HTML your server sends and never run your JavaScript. If the page is an empty shell until the bundle executes, those agents see an empty page and conclude you have nothing to offer. A page that is served whole but nearly empty reads the same way to them: there is simply nothing to work with.',
+      'Many agents read the HTML that your server sends and do not run your JavaScript. If the page has no content before the script runs, those agents get an empty page. They then conclude that the page has no information. A page that the server sends complete, but with almost no text, gives them the same result.',
     steps: [
-      'Put the content that matters in the HTML the server sends: headings, prices, product names, body copy.',
-      'If it currently arrives after the bundle runs, server-render or pre-render it, and hydrate on top of real HTML rather than replacing it.',
-      'Check with JavaScript disabled, or with curl, and read what is actually there.',
+      'Put the important content in the HTML that the server sends: headings, prices, product names and body text.',
+      'If the content now comes from a script, render it on the server or at build time. Let the script add to that HTML, and not replace it.',
+      'Test with JavaScript off, or with curl, and read the HTML that comes back.',
     ],
     good: {
-      label: 'Content in the HTML the server sends',
+      label: 'Content in the HTML that the server sends',
       lang: 'html',
       code: `<main>
   <h1>Blue Widget</h1>
@@ -189,7 +192,7 @@ Location: https://example.com/products/widget`,
 </main>`,
     },
     bad: {
-      label: 'Nothing until the bundle runs',
+      label: 'No content until the script runs',
       lang: 'html',
       code: `<div id="root"></div>
 <script src="/app.js"></script>`,
@@ -197,17 +200,17 @@ Location: https://example.com/products/widget`,
   },
 
   'document-metadata': {
-    problem: 'Title, description or canonical URL are missing or duplicated',
+    problem: 'The page does not have a complete title, description and canonical URL',
     standards: ['HTML', 'WCAG 2.4.2'],
     meaning:
-      'Title, description and canonical URL are how an agent decides what a page is and whether it is the authoritative copy. Missing or duplicated ones make your pages interchangeable, and an agent choosing between them may not choose yours.',
+      'An agent uses the title, the description and the canonical URL to decide what a page is, and which copy of it is the original. When these are missing, or equal on many pages, an agent cannot tell your pages apart. It can then select the page of another site.',
     steps: [
-      'Give every page a unique, specific title element.',
-      'Write a meta description that describes that page, not the company.',
-      'Set a canonical link so duplicates collapse onto the page you want cited.',
+      'Give each page its own title element that names the subject of the page.',
+      'Write a meta description that describes that page, and not the company.',
+      'Set a canonical link, so that copies point to the page that you want an agent to cite.',
     ],
     good: {
-      label: 'Enough to identify the page',
+      label: 'Sufficient data to identify the page',
       lang: 'html',
       code: `<title>Blue Widget, Example Store</title>
 <meta name="description" content="A blue widget, 40mm, in stock.">
@@ -218,29 +221,29 @@ Location: https://example.com/products/widget`,
       name: 'Page Titled',
       level: 'A',
       axeRules: ['document-title'],
-      why: 'The title is the first thing that tells either what page this is.',
+      why: 'The title is the first item that tells a screen reader user and an agent which page this is.',
     },
   },
 
   'heading-hierarchy': {
-    problem: 'The heading outline is broken, so agents cannot tell what the page contains',
+    problem: 'The headings do not make an outline, so an agent cannot find the parts of the page',
     standards: ['HTML', 'WCAG 1.3.1'],
     meaning:
-      'Headings are the outline an agent uses to work out what a page contains and which part answers the question it was sent with. A page with no H1, or one that jumps from H1 to H4, gives it no structure to navigate.',
+      'An agent uses the headings as the outline of a page. From the outline, it finds which part answers the question that it has. A page with no H1, or with an H4 directly after an H1, gives the agent no outline.',
     steps: [
-      'One H1 per page, naming what the page is about.',
-      'Nest levels without skipping: H2 under H1, H3 under H2.',
-      'Use headings for structure and CSS for size, never the other way round.',
+      'Use one H1 on each page, and let it name the subject of the page.',
+      'Do not skip a level: put an H2 below an H1, and an H3 below an H2.',
+      'Use headings for the structure, and CSS for the size of the text.',
     ],
     good: {
-      label: 'A readable outline',
+      label: 'A correct outline',
       lang: 'html',
       code: `<h1>Find a doctor</h1>
   <h2>Primary care</h2>
     <h3>Accepting new patients</h3>`,
     },
     bad: {
-      label: 'Styling masquerading as structure',
+      label: 'A title that is no heading, and a skipped level',
       lang: 'html',
       code: `<div class="page-title">Find a doctor</div>
 <h4>Primary care</h4>`,
@@ -250,22 +253,22 @@ Location: https://example.com/products/widget`,
       name: 'Info and Relationships',
       level: 'A',
       axeRules: ['heading-order', 'page-has-heading-one', 'empty-heading'],
-      why: 'Headings are how both a screen reader and an agent work out what a page contains.',
+      why: 'A screen reader and an agent use the headings to find the parts of a page.',
     },
   },
 
   'semantic-landmarks': {
-    problem: 'No landmarks, so agents cannot tell your content from your navigation',
+    problem: 'The page has no landmarks, so an agent cannot tell the content from the navigation',
     standards: ['HTML', 'ARIA', 'WCAG 1.3.1'],
     meaning:
-      'Landmarks tell an agent which part of the page is the content and which is navigation, header and footer boilerplate. Without them it has to guess, and it often reads your menu instead of your page.',
+      'Landmarks tell an agent which part of the page is the content, and which parts are the navigation, the header and the footer. Without landmarks, the agent must guess. It then frequently reads the menu as the content of the page.',
     steps: [
-      'Wrap the page content in a main element, once per page.',
-      'Use header, nav and footer for the furniture around it.',
-      'Give repeated landmarks distinct accessible names.',
+      'Put the content of the page in one main element.',
+      'Use header, nav and footer for the parts of the page that are not its content.',
+      'Give each landmark that occurs more than once its own accessible name.',
     ],
     good: {
-      label: 'The page says which part is the point',
+      label: 'A page that marks its content',
       lang: 'html',
       code: `<header>…</header>
 <nav aria-label="Primary">…</nav>
@@ -275,7 +278,7 @@ Location: https://example.com/products/widget`,
 <footer>…</footer>`,
     },
     bad: {
-      label: 'Divs all the way down',
+      label: 'A page with div elements only',
       lang: 'html',
       code: `<div class="header">…</div>
 <div class="content">…</div>`,
@@ -285,27 +288,27 @@ Location: https://example.com/products/widget`,
       name: 'Info and Relationships',
       level: 'A',
       axeRules: ['region', 'landmark-one-main', 'landmark-unique'],
-      why: 'Landmarks are the map of the page. Without them both have to guess where things are.',
+      why: 'Landmarks name the regions of a page. Without them, a screen reader user and an agent must guess where each part is.',
     },
   },
 
   'link-text-quality': {
-    problem: 'Links do not say where they go, so agents cannot choose between them',
+    problem: 'The link texts do not name their targets, so an agent cannot select a link',
     standards: ['WCAG 2.4.4'],
     meaning:
-      'An agent decides where to click from the link text alone; it has no surrounding page to glance at. "Click here" and "Read more" tell it nothing, so it either guesses or gives up on that path.',
+      'An agent decides which link to follow from the text of the link only. It does not see the page around the link. "Click here" and "Read more" do not name a target, so the agent guesses, or it does not follow the link.',
     steps: [
-      'Write link text that describes the destination on its own.',
-      'Avoid bare URLs and "here" as the whole of a link.',
-      'Where design demands a short label, add an aria-label carrying the full meaning.',
+      'Write a link text that names the target without the text around it.',
+      'Do not use a URL or the word "here" as the full text of a link.',
+      'If the design needs a short text, add an aria-label with the full meaning.',
     ],
     good: {
-      label: 'Says where it goes',
+      label: 'A link text that names its target',
       lang: 'html',
       code: '<a href="/doctors/primary-care">Browse primary care doctors</a>',
     },
     bad: {
-      label: 'Meaningless out of context',
+      label: 'A link text with no meaning of its own',
       lang: 'html',
       code: '<a href="/doctors/primary-care">Click here</a>',
     },
@@ -314,28 +317,28 @@ Location: https://example.com/products/widget`,
       name: 'Link Purpose (In Context)',
       level: 'A',
       axeRules: ['link-name', 'link-in-text-block'],
-      why: '"Click here" tells a screen reader user and an agent equally little about where it goes.',
+      why: '"Click here" does not tell a screen reader user or an agent where the link goes.',
     },
   },
 
   'img-alt-coverage': {
-    problem: 'Images carry no alternative text, so their information is lost',
+    problem: 'Images have no alternative text, so an agent does not get their information',
     standards: ['HTML', 'WCAG 1.1.1'],
     meaning:
-      'An image with no alternative text carries nothing to anything that cannot see. When the image is a product photo, a chart or a button, whatever it was communicating is simply missing from what the agent reads.',
+      'An image with no alternative text gives no information to a reader that cannot see it. When the image is a product photo, a chart or a button, the agent does not get the information that the image shows.',
     steps: [
-      'Describe what the image conveys, not what it depicts.',
-      'Use alt="" for purely decorative images so they are skipped deliberately.',
-      'Never leave alt off entirely. That is the case that gets guessed at.',
+      'Describe the information that the image gives, and not only the objects in it.',
+      'Use alt="" for an image that is only decoration, so that a reader skips it on purpose.',
+      'Do not omit the alt attribute. Without it, a reader must guess what the image is.',
     ],
     good: {
-      label: 'Informative and decorative, each handled',
+      label: 'An image with information, and an image for decoration',
       lang: 'html',
       code: `<img src="/widget.jpg" alt="Blue widget, 40mm, shown from the front">
 <img src="/divider.svg" alt="">`,
     },
     bad: {
-      label: 'A filename is not a description',
+      label: 'An image with a file name and no description',
       lang: 'html',
       code: '<img src="/IMG_2841.jpg">',
     },
@@ -344,35 +347,36 @@ Location: https://example.com/products/widget`,
       name: 'Non-text Content',
       level: 'A',
       axeRules: ['image-alt', 'input-image-alt', 'area-alt'],
-      why: 'An image with no alternative text carries no information to anything that cannot see it.',
+      why: 'An image with no alternative text gives no information to a reader that cannot see it.',
     },
   },
 
   'interior-pages-render': {
-    problem: 'Interior pages are empty without JavaScript, even though the homepage is not',
+    problem: 'The other pages have no content without JavaScript, but the homepage has',
     standards: [],
     meaning:
-      'A homepage that server-renders while the pages behind it do not is the commonest version of this problem. The agent gets in, then hits a wall exactly where your products or articles live.',
+      'Frequently, the server renders the homepage and not the pages that the homepage links to. The agent can read the homepage. It then gets an empty page where your products or articles are.',
     steps: [
-      'Apply the same rendering strategy to templates as to the homepage.',
-      'Watch for search and listing pages in particular. They are usually client-side.',
+      'Render each page template on the server, as you do for the homepage.',
+      'Examine the search pages and the list pages first. A script usually builds them in the browser.',
       'Test a category page and a detail page with JavaScript off.',
     ],
   },
 
   // Security
   'https-transport': {
-    problem: 'HTTPS is served without HSTS, so the first request can still be downgraded',
+    problem:
+      'The site uses HTTPS without HSTS, so an attacker can change the first request to HTTP',
     standards: ['RFC 6797', 'RFC 9110'],
     meaning:
-      'Agents treat plaintext origins as untrustworthy and several refuse to transact with them at all. HSTS is what stops the first request being downgraded before the redirect happens.',
+      'Agents do not trust a site without HTTPS, and some agents refuse to make a purchase or send a form there. Without HSTS, an attacker can change the first request to HTTP before the redirect to HTTPS occurs.',
     steps: [
-      'Serve everything over HTTPS and redirect HTTP permanently.',
-      'Send Strict-Transport-Security with a long max-age.',
-      'Add includeSubDomains once you are confident every subdomain has a certificate.',
+      'Use HTTPS for each page, and redirect HTTP permanently.',
+      'Send Strict-Transport-Security with a max-age of one year or more.',
+      'Add includeSubDomains when each subdomain has a certificate.',
     ],
     good: {
-      label: 'The header that closes the gap',
+      label: 'The header that prevents a first request with HTTP',
       lang: 'http',
       code: 'Strict-Transport-Security: max-age=31536000; includeSubDomains',
     },
@@ -383,17 +387,17 @@ Location: https://example.com/products/widget`,
   },
 
   'security-headers': {
-    problem: 'Baseline security headers are missing, so agents cannot judge the origin as safe',
+    problem: 'The basic security headers are missing, so an agent cannot rate the site as safe',
     standards: ['OWASP', 'CSP Level 3'],
     meaning:
-      "Agents that act on a customer's behalf, spending money or submitting forms, increasingly weigh whether an origin looks safe to transact with. Missing baseline headers is a cheap signal that counts against you.",
+      'Some agents spend money or send forms for a customer. More and more of them examine if a site is safe before they do this. When the basic security headers are missing, the agent rates your site lower.',
     steps: [
       'Send X-Content-Type-Options: nosniff.',
-      'Set a frame policy, via CSP frame-ancestors or X-Frame-Options.',
-      'Add a Referrer-Policy, and a Content-Security-Policy once you know what your pages load.',
+      'Set a frame policy with CSP frame-ancestors or with X-Frame-Options.',
+      'Add a Referrer-Policy. Add a Content-Security-Policy when you know which resources your pages load.',
     ],
     good: {
-      label: 'A baseline set',
+      label: 'A basic set of headers',
       lang: 'http',
       code: `X-Content-Type-Options: nosniff
 Referrer-Policy: strict-origin-when-cross-origin
@@ -403,14 +407,14 @@ Content-Security-Policy: frame-ancestors 'self'`,
   },
   // Machine-readable content
   'llms-txt': {
-    problem: 'No llms.txt, so nothing tells a model what you offer or where to look',
+    problem: 'The site has no llms.txt, so no file tells a model what you offer and where',
     standards: ['llms.txt'],
     meaning:
-      'llms.txt is a short Markdown map of your site written for language models: what you offer and where the good pages are. It is the cheapest way to control how an assistant describes you, because it is the one file you write for that audience directly.',
+      'llms.txt is a short Markdown file for language models. It states what your site offers and where the important pages are. It is the one file that you write directly for a model, so it is the simplest way to control how an assistant describes you.',
     steps: [
-      'Create /llms.txt with an H1 naming your organisation and a one-line summary.',
-      'List the pages that matter under headings, each as a Markdown link with a short gloss.',
-      'Keep it under a few hundred lines and update it when the site changes.',
+      'Create /llms.txt with an H1 that names your organisation, and a summary of one line.',
+      'List the important pages below headings. Write each page as a Markdown link with a short description.',
+      'Keep the file below some hundreds of lines, and update it when the site changes.',
     ],
     good: {
       label: '/llms.txt',
@@ -430,17 +434,17 @@ Content-Security-Policy: frame-ancestors 'self'`,
   },
 
   'json-ld': {
-    problem: 'No structured data, so agents have to infer your facts from the layout',
+    problem: 'The page has no structured data, so an agent must derive your facts from the layout',
     standards: ['schema.org', 'JSON-LD 1.1'],
     meaning:
-      'Structured data is the one part of your page a machine does not have to interpret. It is the difference between an agent inferring a price from the layout and reading it as a number with a currency attached.',
+      'Structured data is the part of your page that a machine can read without interpretation. Without it, an agent derives a price from the layout. With it, the agent reads the price as a number with a currency.',
     steps: [
-      'Add JSON-LD in a script tag rather than microdata scattered through the markup.',
-      'Describe the entity the page is actually about.',
-      'Validate it. A malformed block is ignored entirely rather than partly used.',
+      'Add JSON-LD in a script element. Do not spread microdata through the markup.',
+      'Describe the entity that is the subject of the page.',
+      'Validate the block. A parser ignores a block with a syntax error completely.',
     ],
     good: {
-      label: 'A product an agent can read without guessing',
+      label: 'A product that an agent can read directly',
       lang: 'html',
       code: `<script type="application/ld+json">
 {
@@ -460,26 +464,26 @@ Content-Security-Policy: frame-ancestors 'self'`,
   },
 
   'llms-quality': {
-    problem: 'llms.txt has grown into a second homepage instead of a table of contents',
+    problem: 'llms.txt is not a short list of links to the important pages',
     standards: ['llms.txt'],
     meaning:
-      'An llms.txt that has become a second homepage stops being useful. Its value is that it is short: a model can read the whole thing and know where to go next.',
+      'llms.txt is useful because it is short. A model can read the full file and then knows which page to read next. A file that copies the content of the site does not help the model to find a page.',
     steps: [
-      'Treat it as a table of contents, not a brochure.',
-      'Link out to full pages instead of pasting their content in.',
-      'Cut anything that is marketing rather than navigation.',
+      'Write the file as a list of contents, and not as a description of the company.',
+      'Link to the full pages. Do not copy their content into the file.',
+      'Remove each line that is marketing text and not a link to a page.',
     ],
   },
 
   'agents-md': {
-    problem: 'No AGENTS.md, so every agent applies its own defaults to your site',
+    problem: 'The site has no AGENTS.md, so each agent uses its own default rules',
     standards: ['AGENTS.md'],
     meaning:
-      'AGENTS.md is where you tell an agent how to behave on your site: what it may do, what it should not, how fast it may go, and who to contact. Without one, every agent applies its own defaults to your infrastructure.',
+      'In AGENTS.md, you tell an agent what it can do on your site, what it must not do, how many requests it can send, and how to contact you. Without the file, each agent follows its own default rules on your servers.',
     steps: [
-      'Publish /AGENTS.md describing permitted actions and any you want avoided.',
-      'State rate expectations and a contact address.',
-      'Point at your API or MCP server if you have one, so agents use it instead of scraping.',
+      'Publish /AGENTS.md with the actions that you permit and the actions that you do not want.',
+      'State the request rate that you accept, and a contact address.',
+      'Name your API or MCP server if you have one, so that agents use it and do not read the HTML pages.',
     ],
     good: {
       label: '/AGENTS.md',
@@ -499,17 +503,17 @@ Up to 1 request per second.
   },
 
   'markdown-negotiation': {
-    problem: 'Agents asking for Markdown get HTML wrapped in layout and script',
+    problem: 'An agent that asks for Markdown gets HTML with layout and scripts',
     standards: ['RFC 9110', 'CommonMark'],
     meaning:
-      'Given the choice, an agent reads Markdown far more reliably than HTML wrapped in layout and script. Answering Accept: text/markdown with a clean rendition removes most of the noise between your content and the model reading it.',
+      'An agent reads Markdown more reliably than HTML with layout and scripts. If you answer a request with Accept: text/markdown with a Markdown version of the page, the model gets your content with almost no other text.',
     steps: [
-      'Serve a Markdown rendition when the request asks for text/markdown.',
-      'Send Vary: Accept so caches keep the two apart.',
-      'Fall back to HTML unchanged for everyone else.',
+      'Send a Markdown version of the page when the request asks for text/markdown.',
+      'Send Vary: Accept, so that a cache keeps the two versions apart.',
+      'Send the same HTML as before to each other client.',
     ],
     good: {
-      label: 'Content negotiation done properly',
+      label: 'A correct answer to a request for Markdown',
       lang: 'http',
       code: `GET /products/widget
 Accept: text/markdown
@@ -525,17 +529,18 @@ Vary: Accept`,
   },
 
   'high-value-schema': {
-    problem: 'Your core entities are unmarked, so agents cannot read products, articles or answers',
+    problem:
+      'Your main entities have no markup, so an agent cannot read your products, articles or answers',
     standards: ['schema.org'],
     meaning:
-      'Generic WebSite and WebPage markup says almost nothing. The types that change what an assistant can do are the ones describing your actual entities: products with offers, articles with authors, questions with answers.',
+      'WebSite and WebPage markup gives an agent almost no information. An assistant can do more with the types that describe your entities: products with offers, articles with authors, and questions with answers.',
     steps: [
-      'Mark up your core entity type: Product and Offer for a shop, Article and Author for publishing, FAQPage for support.',
-      'Add BreadcrumbList so an agent can place a page in your hierarchy.',
-      'Keep the markup in step with what the page shows.',
+      'Add markup for your main entity type: Product and Offer for a shop, Article and Author for a publisher, FAQPage for support pages.',
+      'Add BreadcrumbList, so that an agent knows where a page is in your site structure.',
+      'Keep the markup equal to the content that the page shows.',
     ],
     good: {
-      label: 'A question and its answer, machine-readable',
+      label: 'A question and its answer in a form that a machine can read',
       lang: 'html',
       code: `<script type="application/ld+json">
 {
@@ -552,17 +557,17 @@ Vary: Accept`,
   },
 
   'org-schema-completeness': {
-    problem: 'The Organization data is too thin to say who you are or how to reach you',
+    problem: 'The Organization data does not say who you are and how to contact you',
     standards: ['schema.org'],
     meaning:
-      'The Organization node is how a model answers "who are they, and how do I reach them". A thin one leaves the assistant assembling your identity from whatever it can find elsewhere, which may be out of date or somebody else entirely.',
+      'A model uses the Organization node to answer the question "who are they, and how do I contact them". When the node has few fields, the assistant collects your data from other sources. Those sources can be old, or they can describe another organisation.',
     steps: [
       'Publish an Organization node with name, url and logo.',
-      'Add contactPoint and address so an agent can act, not just describe.',
-      'Use sameAs to link the profiles that are genuinely yours.',
+      'Add contactPoint and address, so that an agent can contact you and not only describe you.',
+      'Use sameAs to link to the profiles that are yours.',
     ],
     good: {
-      label: 'Identity an agent can rely on',
+      label: 'Organization data that an agent can use',
       lang: 'html',
       code: `<script type="application/ld+json">
 {
@@ -583,29 +588,30 @@ Vary: Accept`,
   },
 
   'trust-pages': {
-    problem: 'About, contact or privacy do not resolve to real pages with substance',
+    problem: 'The about, contact or privacy URL does not give a page with content of its own',
     standards: [],
     meaning:
-      'About, contact and privacy are the URLs a model checks when it is deciding whether you are a real organisation. Stubs, or pages that only exist behind JavaScript, read as an absence rather than a page.',
+      'A model requests the about, contact and privacy pages when it decides if you are a real organisation. A page with almost no text, or a page that has content only after JavaScript runs, counts as a missing page.',
     steps: [
-      'Make /about, /contact and /privacy resolve to real pages with substance.',
-      'Put a postal address and a contact route in text, not only in an image or a form.',
-      'Link them from the footer so they are reachable by crawling.',
+      'Make sure that /about, /contact and /privacy each give a page with content of its own.',
+      'Put a postal address and a way to contact you in the text, and not only in an image or a form.',
+      'Link to these pages from the footer, so that a crawler can reach them.',
     ],
   },
 
   'content-freshness': {
-    problem: 'Nothing says when your content changed, so agents cannot tell stale from current',
+    problem:
+      'The page does not say when its content changed, so an agent cannot tell if it is current',
     standards: ['RFC 9110', 'Open Graph'],
     meaning:
-      'An agent has to decide whether the copy it holds is still current. With no freshness signal it either re-fetches everything, which wastes your bandwidth, or trusts a stale copy, which misinforms your customer.',
+      'An agent must decide if its copy of a page is current. Without a date of the last change, the agent has two options. It requests each page again, which uses your bandwidth. Or it trusts an old copy, which gives your customer wrong information.',
     steps: [
-      'Send a Last-Modified header, and honour If-Modified-Since.',
-      'Add article:modified_time or og:updated_time to content pages.',
+      'Send a Last-Modified header, and answer If-Modified-Since correctly.',
+      'Add article:modified_time or og:updated_time to the content pages.',
       'Include dateModified in your JSON-LD.',
     ],
     good: {
-      label: 'Three ways to say when this changed',
+      label: 'Three ways to give the date of the last change',
       lang: 'html',
       code: `Last-Modified: Tue, 12 Aug 2026 09:14:00 GMT
 
@@ -615,31 +621,31 @@ Vary: Accept`,
   },
 
   'context-budget': {
-    problem: 'Pages are too heavy to read in one pass, so agents run out of context first',
+    problem: 'A page has more text than a model can read in one pass',
     standards: [],
     meaning:
-      'A model reads a page inside a fixed context window. A page bloated with inlined scripts, repeated navigation and tracking markup can exhaust that budget before the content arrives, so the agent reads your header and nothing else.',
+      'A model reads a page in a context window of a fixed size. A page with inline scripts, the full navigation and tracking markup can fill that window before the content starts. The agent then reads your header and none of the content.',
     steps: [
-      'Keep the served HTML lean; move scripts and styles to external files.',
-      'Avoid repeating the entire navigation as inline markup on every page.',
-      'Put the content early in the document rather than after the furniture.',
+      'Keep the HTML small. Move scripts and styles to external files.',
+      'Do not put the full navigation as inline markup on each page.',
+      'Put the content near the start of the document, before the navigation and the footer.',
     ],
   },
   // Agent protocols and API
   'openapi-spec': {
     problem:
-      'You have an API with no machine-readable description, so agents drive the website instead',
+      'Your API has no description that a machine can read, so an agent uses the website and not the API',
     standards: ['OpenAPI 3.1'],
     meaning:
-      'You have an API, and no machine-readable description of it. An agent that could have called one endpoint instead drives your website with a browser: slower for the customer, heavier for you, and far more likely to go wrong.',
+      'You have an API, and it has no description that a machine can read. An agent then uses your website with a browser, where one API call was sufficient. This is slower for the customer, puts more load on your servers, and fails more frequently.',
     steps: [
       'Publish an OpenAPI document at /openapi.json or /.well-known/openapi.json.',
       'Or name it in a Link header on the homepage: Link: </api/spec.json>; rel="service-desc".',
-      'Describe the operations an outside caller should use, not your whole internal surface.',
-      'Link to it from llms.txt and AGENTS.md so it is discoverable.',
+      'Describe the operations that an external caller must use, and not your full internal API.',
+      'Link to the document from llms.txt and AGENTS.md, so that an agent can find it.',
     ],
     good: {
-      label: 'An operation an agent can call',
+      label: 'An operation that an agent can call',
       lang: 'json',
       code: `{
   "openapi": "3.1.0",
@@ -661,31 +667,32 @@ Vary: Accept`,
   },
 
   'openapi-quality': {
-    problem: 'The API spec reads poorly as a tool definition, so agents will not call it',
+    problem:
+      'The OpenAPI document does not describe its operations well, so an agent does not call them',
     standards: ['OpenAPI 3.1'],
     meaning:
-      'A spec becomes a tool definition when an agent reads it. Operations without an operationId or a real description arrive at the model as unlabelled buttons, and it will not press one it cannot name.',
+      'An agent reads each operation of an OpenAPI document as the definition of a tool. An operation without an operationId or a clear description is a tool with no name and no purpose for the model. A model does not call a tool that it cannot identify.',
     steps: [
-      'Give every operation a stable operationId.',
-      'Write summaries that say what the call does and when to use it.',
-      'Describe parameters and give examples; an example is worth more than a type.',
+      'Give each operation an operationId that does not change.',
+      'Write a summary that says what the call does and when to use it.',
+      'Describe the parameters and give examples. An example tells a model more than a type.',
     ],
     bad: {
-      label: 'Technically valid, useless as a tool',
+      label: 'A valid document that an agent cannot use as a tool',
       lang: 'json',
       code: '{\n  "/doctors": { "get": { "responses": { "200": { "description": "OK" } } } }\n}',
     },
   },
 
   'oauth-discovery': {
-    problem: 'Auth endpoints are not discoverable, so an agent cannot start on its own',
+    problem: 'An agent cannot find your authorization endpoints without help from a person',
     standards: ['RFC 8414', 'OpenID Connect'],
     meaning:
-      'If an agent has to be told out of band where to authenticate, it cannot start on its own. Discovery metadata is what turns "read the docs and hardcode the endpoints" into something a tool can do unattended.',
+      'If a person must tell an agent where to authenticate, the agent cannot start without that person. With discovery metadata, a tool finds the endpoints. A developer does not have to read the documentation and write the endpoints into the code.',
     steps: [
-      'Publish RFC 8414 authorization server metadata, or an OpenID configuration document.',
-      'Serve it from the standard /.well-known path.',
-      'Keep the endpoints in it accurate. A wrong one is worse than none.',
+      'Publish authorization server metadata (RFC 8414), or an OpenID configuration document.',
+      'Publish it at the standard /.well-known path.',
+      'Keep the endpoints in the document correct. A wrong endpoint causes more problems than a missing document.',
     ],
     good: {
       label: '/.well-known/oauth-authorization-server',
@@ -701,17 +708,17 @@ Vary: Accept`,
   },
 
   'scoped-permissions': {
-    problem: 'Your scopes are undocumented, so an agent must ask for everything or nothing',
+    problem: 'Your OAuth scopes are not published, so an agent must ask for all access or for none',
     standards: ['RFC 6749', 'OpenAPI 3.1'],
     meaning:
-      'An agent asking for access needs to know what it can ask for. Undocumented scopes mean it either requests everything, which your customer should refuse, or nothing, which makes it useless.',
+      'An agent that asks for access must know which scopes it can ask for. If the scopes are not published, the agent asks for all access, which your customer should refuse. Or it asks for no access, and then it cannot do its task.',
     steps: [
-      'List your scopes in the OpenAPI security scheme and in your discovery document.',
-      'Name them for what they allow, in the resource:action shape people expect.',
-      'Keep them narrow enough that granting one is a small decision.',
+      'List your scopes in the security scheme of the OpenAPI document and in your discovery document.',
+      'Name each scope for the access that it gives, in the form resource:action.',
+      'Keep each scope small, so that a customer can grant it without a large risk.',
     ],
     good: {
-      label: 'Scopes a person can consent to sensibly',
+      label: 'Scopes that a person can understand and grant',
       lang: 'json',
       code: `"scopes": {
   "appointments:read": "See existing appointments",
@@ -722,14 +729,14 @@ Vary: Accept`,
   },
 
   'mcp-discovery': {
-    problem: 'The MCP server has no discovery path, so nothing can find your tools',
+    problem: 'The MCP server has no discovery document, so an agent cannot find your tools',
     standards: ['MCP'],
     meaning:
-      'An MCP server nobody can find gets no traffic. Discovery is what lets an assistant connect to your tools because the customer mentioned your name, rather than because someone pasted a URL into a config file.',
+      'An agent does not use an MCP server that it cannot find. With a discovery document, an assistant can connect to your tools when the customer names your organisation. Without it, a person must write the URL of the server into a configuration file.',
     steps: [
-      'Publish /.well-known/mcp.json pointing at your server.',
-      'Reference it from llms.txt and AGENTS.md as well.',
-      'Name and describe each tool the way you would to a new colleague.',
+      'Publish /.well-known/mcp.json with the URL of your server.',
+      'Name the server in llms.txt and AGENTS.md too.',
+      'Give each tool a name and a description that a new user can understand.',
     ],
     good: {
       label: '/.well-known/mcp.json',
@@ -746,17 +753,18 @@ Vary: Accept`,
   },
 
   'json-error-responses': {
-    problem: 'API errors answer with HTML, so agents retry into the same wall',
+    problem:
+      'The API answers an error with HTML, so an agent cannot read the cause and tries again',
     standards: ['RFC 9457'],
     meaning:
-      'When an API answers an error with an HTML page, the agent gets a wall of markup where it expected a reason. It usually retries the same call, hits the same page, and burns its budget on a loop.',
+      'When an API answers an error with an HTML page, the agent gets markup and no cause. It usually sends the same call again and gets the same page. The agent then uses its requests on calls that cannot succeed.',
     steps: [
-      'Return JSON for error responses on API routes, with a code and a human message.',
-      'Use the right status code; do not return 200 with an error body.',
-      'Consider RFC 9457 problem details for a shape that is already understood.',
+      'Answer an error on an API route with JSON that has a code and a message for a person.',
+      'Use the correct status code. Do not answer with status 200 and an error in the body.',
+      'Use the problem details format of RFC 9457. Many clients can read it already.',
     ],
     good: {
-      label: 'An error an agent can act on',
+      label: 'An error that an agent can use',
       lang: 'http',
       code: `HTTP/1.1 422 Unprocessable Content
 Content-Type: application/problem+json
@@ -772,14 +780,14 @@ Content-Type: application/problem+json
   },
 
   'a2a-agent-card': {
-    problem: 'No A2A agent card, so no agent can delegate work to yours',
+    problem: 'The site has no A2A agent card, so no agent can give a task to your agent',
     standards: ['A2A'],
     meaning:
-      'An agent card is how another agent learns what yours can do and how to talk to it. It is the machine equivalent of a services page, and the absence of one means no agent can delegate anything to you.',
+      'From an agent card, an agent learns what your agent can do and how to send it a request. The card has the same function for an agent as a page with your services has for a person. Without a card, no agent can give a task to your agent.',
     steps: [
       'Publish an Agent Card at /.well-known/agent-card.json.',
-      'Describe the skills you actually offer, with input and output shapes.',
-      'Give the endpoint and the authentication it expects.',
+      'Describe the skills that you offer, with the form of the input and the output.',
+      'Give the endpoint and the authentication that it needs.',
     ],
     good: {
       label: '/.well-known/agent-card.json',
@@ -797,54 +805,56 @@ Content-Type: application/problem+json
   },
 
   'agents-json': {
-    problem: 'No agents.json, so nothing maps customer intents onto your API',
+    problem: 'The site has no agents.json, so no file connects the goals of a customer to your API',
     standards: ['agents.json'],
     meaning:
-      'agents.json maps the things a customer wants to do onto the API calls that do them. It is the layer between "book me an appointment" and three endpoints in the right order.',
+      'agents.json connects each goal of a customer to the API calls that reach it. For example, it tells an agent which three endpoints to call, and in which sequence, for the request "book me an appointment".',
     steps: [
       'Publish /.well-known/agents.json.',
-      'Describe each intent as a named flow over your existing API.',
-      'Keep it in step with the OpenAPI document it refers to.',
+      'Describe each goal as a flow with a name over the API that you have.',
+      'Keep it equal to the OpenAPI document that it refers to.',
     ],
   },
 
   // Commerce
   'cart-reachable': {
-    problem: 'The cart does not render without JavaScript, so shopping agents stop at purchase',
+    problem:
+      'The cart has no content without JavaScript, so a shopping agent cannot start a purchase',
     standards: [],
     meaning:
-      'The cart is the one page a shopping agent must be able to read before it can do anything useful. If it only exists after JavaScript runs, every agent that does not run JavaScript stops at the moment of purchase.',
+      'A shopping agent must read the cart before it can buy. If the cart has content only after JavaScript runs, each agent that does not run JavaScript stops before the purchase.',
     steps: [
-      'Server-render the cart contents: line items, quantities and totals.',
-      'Keep /cart at a stable URL rather than a modal with no address.',
-      'Make sure the totals are in the HTML, not computed in the browser.',
+      'Render the contents of the cart on the server: the items, the quantities and the totals.',
+      'Keep the cart at a URL that does not change, such as /cart. Do not use a dialog that has no URL.',
+      'Make sure that the totals are in the HTML, and that the browser does not calculate them.',
     ],
   },
 
   'commerce-protocol': {
-    problem: 'No machine checkout path, so agent purchases depend on your UI never changing',
+    problem:
+      'The shop has no checkout for machines, so a purchase by an agent fails when your pages change',
     standards: ['UCP', 'ACP'],
     meaning:
-      'Agent commerce protocols let a shopping agent complete a purchase through a defined machine path rather than by driving your checkout form. Without one, every agent-assisted purchase depends on your UI never changing.',
+      'With an agent commerce protocol, a shopping agent completes a purchase through a defined interface. Without one, the agent must fill in your checkout form. Each purchase by an agent then fails when you change that form.',
     steps: [
-      'Expose a machine checkout path: UCP at /.well-known/ucp, or ACP at /.well-known/acp.json.',
-      'Describe what can be bought and what a purchase requires.',
-      'Keep human checkout working unchanged alongside it.',
+      'Publish a checkout interface for machines: UCP at /.well-known/ucp, or ACP at /.well-known/acp.json.',
+      'Describe what a customer can buy and what a purchase needs.',
+      'Keep the checkout for persons as it is.',
     ],
   },
 
   'pricing-discoverable': {
-    problem: 'Prices are locked inside marketing pages, so you are left out of comparisons',
+    problem: 'A machine cannot read your prices, so an assistant omits you from a comparison',
     standards: ['schema.org'],
     meaning:
-      'Price is the single most requested fact about a product, and an assistant comparing options needs it as a number. Locked inside a marketing layout, or behind a "request a quote" form, you are left out of the comparison entirely.',
+      'The price is the fact about a product that customers ask for most. An assistant that compares products needs the price as a number. If the price is only in the layout of a marketing page, or behind a form for a quote, the assistant omits you from the comparison.',
     steps: [
-      'Publish prices at a stable URL, or express them as schema.org Offer data on the product page.',
-      'Include the currency and the availability, not just the figure.',
-      'Keep the marked-up price identical to the one on screen.',
+      'Publish prices at a URL that does not change, or as schema.org Offer data on the product page.',
+      'Include the currency and the availability, and not only the number.',
+      'Keep the price in the markup equal to the price that the page shows.',
     ],
     good: {
-      label: 'A price with a currency attached',
+      label: 'A price with a currency',
       lang: 'html',
       code: `<script type="application/ld+json">
 {

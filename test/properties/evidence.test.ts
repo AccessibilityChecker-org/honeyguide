@@ -181,6 +181,19 @@ function assertStatusIsExplained(check: ReadinessCheck, site: string): void {
   }
 }
 
+/**
+ * A check that the scan measured names the URL that the result comes from, so
+ * that a site owner can request the same URL and compare.
+ */
+function assertNamesUrl(check: ReadinessCheck, site: string): void {
+  if (check.status === 'na') return;
+  assert.match(
+    check.evidence,
+    /https?:\/\//,
+    `${site}: ${check.id} names no URL: ${JSON.stringify(check.evidence)}`,
+  );
+}
+
 /** An unmeasured check must say that the scan did not measure it, and must give no verdict. */
 function assertUnmeasuredIsHonest(check: ReadinessCheck, site: string): void {
   if (check.unmeasured !== true) return;
@@ -204,6 +217,7 @@ describe('property: evidence strings are readable and honest', () => {
       for (const check of report.checks) {
         assertReadable(check, site.what);
         assertStatusIsExplained(check, site.what);
+        assertNamesUrl(check, site.what);
         assertUnmeasuredIsHonest(check, site.what);
       }
       for (const warning of report.warnings) {

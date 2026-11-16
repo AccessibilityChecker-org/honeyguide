@@ -355,6 +355,7 @@ describe('MCP probe: quality grading', () => {
     delete (belowCap as Record<string, unknown>)['/AGENTS.md'];
     delete (belowCap as Record<string, unknown>)['/llms-full.txt'];
     delete (belowCap as Record<string, unknown>)['/.well-known/http-message-signatures-directory'];
+    delete (belowCap as Record<string, unknown>)['/.well-known/ucp'];
     const routes = belowCap;
 
     const probed = await scanRoutes('https://store.example', routes, { probe: true });

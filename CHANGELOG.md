@@ -101,6 +101,20 @@ change increases the `scoringVersion` of the report.
   plain `string` gets a type error: use the `id` of a check, or narrow the value to `CheckId`.
   The order of the ids in each list of `PROFILES` is now the order of `CHECKS`. The members
   of each list did not change.
+- The evidence text of each check names the URL that the scanner requested and the
+  response that it got, in plain words. For example, `llms-txt` said "no llms.txt (HTTP
+  404)" and now says "https://example.com/llms.txt answered HTTP 404". The guidance texts
+  (`problem`, `meaning`, `steps` and the labels of the samples) and the `remediation`
+  texts are short, literal sentences with no figures of speech. The check ids, the
+  statuses and the field names do not change. A caller that compares an evidence text
+  with a fixed string must update that string. The evidence of `sitemap` and of the
+  `webmcp` signal does not change.
+- Scoring: `a2a-agent-card` and `agents-json` are in the new check bucket `emerging` with
+  weight 0. Each of 44 real sites failed both checks, so a missing document said nothing
+  about a site. The report still has the status and the guidance of each check. The
+  score and the audience scores do not count them. The 25 extended points now come from
+  the other extended checks, so the score of a site that has neither document rises by
+  1.1 at most. `CheckBucket` has the new value `emerging`.
 - Breaking: Honeyguide now needs Node 24 or later. Node 18 and 20 are past their end
   of life, and Node 22 gets only maintenance fixes. CI runs the tests on Node 24 and 26.
   On Node 18, 20 or 22, stay on 1.0.0.
@@ -362,6 +376,17 @@ change increases the `scoringVersion` of the report.
   schema for 3.2, so the evidence of `openapi-spec` and `openapi-quality` says
   "OpenAPI 3.2.0 is not validated". The other measurements count.
 - An OpenAPI 3.1 document with `components` and no `paths` is valid.
+
+- `org-schema-completeness` and `json-ld` count each schema.org subtype of
+  `Organization`, for example `GovernmentOrganization` or `Restaurant`. Before, only
+  `Organization`, `OnlineStore`, `Corporation` and `LocalBusiness` counted.
+- A page that answers with an HTTP error status fails the ten checks that read only
+  its HTML, and the evidence states the status. Before, `img-alt-coverage` and
+  `meta-robots-indexable` passed, and the other checks described an empty page.
+- A homepage that loads Swagger UI is an API, so the API checks apply to it.
+- An "API Reference" heading in `llms.txt` does not make a site an API. The
+  documentation of a library has that heading. A link to an API path, or one of the
+  terms `openapi`, `graphql`, `REST API` and `API endpoint`, still does.
 
 ## 1.0.0
 
