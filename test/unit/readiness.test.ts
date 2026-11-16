@@ -1212,6 +1212,7 @@ describe('readiness: the scoring version', () => {
   // part, the tier thresholds, and the bucket and weight of each check.
   const SCORING_DIGESTS: Readonly<Record<number, string>> = {
     1: '95312baf6d096240',
+    2: 'e4a533ec77d974cd',
   };
 
   it('changes when a weight, a bucket, a point total or a tier threshold changes', () => {

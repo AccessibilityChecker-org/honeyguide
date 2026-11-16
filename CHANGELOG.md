@@ -11,7 +11,7 @@ change increases the `scoringVersion` of the report.
 ### Added
 
 - Each report has `scoringVersion`, and `honeyguide/readiness` exports the same number
-  as `SCORING_VERSION`. It is 1 now. It increases when a weight, a point total, a tier
+  as `SCORING_VERSION`. It is 2 now. It increases when a weight, a point total, a tier
   threshold or the pass condition of a check changes. `version` stays the version of the
   report format.
 - `--format=markdown` prints the report as Markdown for a coding assistant. Each text
@@ -114,7 +114,8 @@ change increases the `scoringVersion` of the report.
   about a site. The report still has the status and the guidance of each check. The
   score and the audience scores do not count them. The 25 extended points now come from
   the other extended checks, so the score of a site that has neither document rises by
-  1.1 at most. `CheckBucket` has the new value `emerging`.
+  1.1 at most. `CheckBucket` has the new value `emerging`. This change increases
+  `scoringVersion` from 1 to 2.
 - Breaking: Honeyguide now needs Node 24 or later. Node 18 and 20 are past their end
   of life, and Node 22 gets only maintenance fixes. CI runs the tests on Node 24 and 26.
   On Node 18, 20 or 22, stay on 1.0.0.
