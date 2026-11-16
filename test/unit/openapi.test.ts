@@ -539,6 +539,93 @@ describe('a YAML document', () => {
   });
 });
 
+/**
+ * A valid document with `levels` schemas, where each schema holds two
+ * references to the next one. A resolver that follows each reference reads
+ * 2^levels schemas.
+ */
+function doublingSchemas(levels: number): unknown {
+  const schemas: Record<string, unknown> = { [`s${levels}`]: { type: 'string' } };
+  for (let level = 0; level < levels; level += 1) {
+    const next = { $ref: `#/components/schemas/s${level + 1}` };
+    schemas[`s${level}`] = { type: 'object', properties: { a: next, b: next } };
+  }
+  const schema = { $ref: '#/components/schemas/s0' };
+  return withNotFound(
+    { description: 'No item', content: { 'application/json': { schema } } },
+    { schemas },
+  );
+}
+
+describe('a document whose references multiply its values', () => {
+  it('is not validated when the resolver cannot end in time', async () => {
+    const summary = await summarize(doublingSchemas(40));
+    assert.equal(summary?.operationCount, 1);
+    assert.equal(
+      summary.validationProblem,
+      'its references resolve to more values than the scanner validates',
+    );
+  });
+
+  it('is not validated in a version that the library does not validate', async () => {
+    const spec = { ...(doublingSchemas(40) as object), openapi: '3.2.0' };
+    const summary = await summarize(spec);
+    assert.equal(summary?.operationCount, 1);
+    assert.equal(summary.unvalidatedVersion, '3.2.0');
+  });
+
+  it('is validated when the resolver ends in time', async () => {
+    assert.deepEqual(await summarize(doublingSchemas(12)), VALID_SUMMARY);
+  });
+});
+
+/** `count` query parameters, each with its own name. */
+const queryParameters = (count: number): unknown[] =>
+  Array.from({ length: count }, (_, index) => ({
+    name: `p${index}`,
+    in: 'query',
+    schema: { type: 'string' },
+  }));
+
+/** `OPENAPI_30` with one more path for each value, where the value is the `parameters` of its operation. */
+const withParameters = (...lists: unknown[]): Record<string, unknown> => ({
+  ...OPENAPI_30,
+  paths: {
+    ...OPENAPI_30.paths,
+    ...Object.fromEntries(
+      lists.map((parameters, index) => [
+        `/lists/${index}`,
+        { get: { ...OPERATION, operationId: `list${index}`, parameters } },
+      ]),
+    ),
+  },
+});
+
+describe('a document with a long list of objects', () => {
+  const TOO_LONG = 'a list of objects is longer than the scanner validates';
+
+  it('is not validated, and keeps its summary', async () => {
+    const summary = await summarize(withParameters(queryParameters(4_000)));
+    assert.equal(summary?.operationCount, 2);
+    assert.equal(summary.validationProblem, TOO_LONG);
+  });
+
+  it('is not validated when references repeat a shorter list', async () => {
+    const shared = { $ref: '#/x-parameters' };
+    const spec = {
+      ...withParameters(...Array.from({ length: 20 }, () => shared)),
+      'x-parameters': queryParameters(1_000),
+    };
+    assert.equal((await summarize(spec))?.validationProblem, TOO_LONG);
+  });
+
+  it('is validated when the list is short', async () => {
+    const summary = await summarize(withParameters(queryParameters(1_000)));
+    assert.equal(summary?.operationCount, 2);
+    assert.equal(summary.validationProblem, null);
+  });
+});
+
 describe('a hostile YAML document', () => {
   // No test here measures time. A document that expands reaches no validator:
   // a validator that walks the 9^30 values of the first document never ends.

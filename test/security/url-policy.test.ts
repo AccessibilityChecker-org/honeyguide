@@ -59,6 +59,13 @@ describe('URL policy: address classification', () => {
     ['6to4 loopback', 'http://[2002:7f00:1::]/'],
     ['6to4 metadata', 'http://[2002:a9fe:a9fe::]/'],
     ['IPv6 site-local', 'http://[fec0::1]/'],
+    ['local-use NAT64 metadata', 'http://[64:ff9b:1::a9fe:a9fe]/'],
+    ['IPv4-translated loopback', 'http://[::ffff:0:127.0.0.1]/'],
+    ['an address below global unicast', 'http://[1fff::1]/'],
+    ['an address above global unicast', 'http://[4000::1]/'],
+    ['Teredo', 'http://[2001::1]/'],
+    ['an IETF protocol assignment', 'http://[2001:1ff::1]/'],
+    ['IPv6 documentation in 3fff::/20', 'http://[3fff:fff::1]/'],
   ];
 
   for (const [name, url] of cases) {
@@ -81,6 +88,11 @@ describe('URL policy: address classification', () => {
     assert.equal(classifyAddressText('2606:4700:4700::1111'), 'public');
     // 6to4 wrapping a public v4 address is still public.
     assert.equal(classifyAddressText('2002:808:808::'), 'public');
+    // The first and the last global unicast address, and the address after each reserved block.
+    assert.equal(classifyAddressText('2000::'), 'public');
+    assert.equal(classifyAddressText('3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'), 'public');
+    assert.equal(classifyAddressText('2001:200::1'), 'public');
+    assert.equal(classifyAddressText('3fff:1000::1'), 'public');
   });
 
   it('classifies an IPv4-mapped IPv6 by the address it actually reaches', () => {
@@ -185,6 +197,12 @@ describe('URL policy: schemes, credentials and hostnames', () => {
     assert.equal(await refusalReason(policy, 'http://localhost:6379/'), 'local-hostname');
     assert.equal(await refusalReason(policy, 'http://redis.internal/'), 'local-hostname');
     assert.equal(await refusalReason(policy, 'http://printer.local/'), 'local-hostname');
+  });
+
+  it('refuses a local namespace that ends with the dot of the DNS root', async () => {
+    assert.equal(await refusalReason(policy, 'http://localhost./'), 'local-hostname');
+    assert.equal(await refusalReason(policy, 'http://redis.internal./'), 'local-hostname');
+    assert.equal(await refusalReason(policy, 'http://printer.LOCAL./'), 'local-hostname');
   });
 
   it('refuses a URL that is not absolute', async () => {

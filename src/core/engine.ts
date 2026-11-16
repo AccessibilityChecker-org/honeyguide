@@ -396,7 +396,7 @@ function shallowMarkup(node: Element): string {
 /** For an element without child elements only: `textContent` reads the whole subtree. */
 function ownText(node: Element): string {
   const text = node.textContent.replace(/\s+/g, ' ').trim();
-  return text.length > 80 ? `${text.slice(0, 77)}...` : escapeText(text);
+  return escapeText(text.length > 80 ? `${text.slice(0, 77)}...` : text);
 }
 
 const VOID_ELEMENTS: ReadonlySet<string> = new Set([

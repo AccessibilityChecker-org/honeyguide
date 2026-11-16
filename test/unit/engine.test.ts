@@ -534,4 +534,21 @@ describe('targets across the shapes that collide', () => {
       dom.window.close();
     }
   });
+
+  it('escapes the text of a node that it cuts', () => {
+    // A page that shows markup as text, such as a comment, has it escaped.
+    const text = `&lt;img src=x onerror=alert(1)&gt; &amp; ${'word '.repeat(20)}`;
+    const dom = new JSDOM(`<!doctype html><body><div onclick="b()">${text}</div></body>`);
+    try {
+      const [html] = scanDom(dom.window.document as unknown as Document).violations.flatMap(
+        (finding) => finding.nodes.map((node) => node.html),
+      );
+      assert.equal(
+        html,
+        `<div onclick="b()">&lt;img src=x onerror=alert(1)&gt; &amp; ${'word '.repeat(9)}w...</div>`,
+      );
+    } finally {
+      dom.window.close();
+    }
+  });
 });

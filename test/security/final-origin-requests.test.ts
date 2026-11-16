@@ -203,6 +203,15 @@ describe('final origin: the active probes after a redirect to another site', () 
     );
   });
 
+  it('sends no POST to a site that an endpoint of the scanned site redirects to', async () => {
+    const moved = { status: 307, headers: { location: `${other}/collect` } };
+    const { hosts } = await postedHosts({
+      [APEX]: { '/': HOME, '/api/mcp': moved, '/mcp': moved },
+      [other]: { '/': HOME },
+    });
+    assert.deepEqual(hosts, ['mcp.s.example', 's.example']);
+  });
+
   it('probes the other site when the operator names its host', async () => {
     const { hosts, warnings } = await postedHosts(toOther, {
       probeEndpointHosts: ['Other.example '],

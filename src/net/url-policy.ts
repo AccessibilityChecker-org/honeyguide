@@ -69,8 +69,11 @@ export interface AllowedDestination {
 
 const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:']);
 
-/** Hostnames that must never be contacted even if DNS is bypassed. */
-const DENIED_HOSTNAMES = /(^|\.)localhost$|(^|\.)local$|(^|\.)internal$|(^|\.)home\.arpa$/i;
+/**
+ * Hostnames that must never be contacted even if DNS is bypassed. A name can
+ * end with the dot of the DNS root: `localhost.` is `localhost`.
+ */
+const DENIED_HOSTNAMES = /(^|\.)(?:localhost|local|internal|home\.arpa)\.?$/i;
 
 let cachedNodeResolver: DnsResolver | null | undefined;
 
