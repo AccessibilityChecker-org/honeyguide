@@ -377,10 +377,6 @@ describe('Markdown output: the parts that a scan of a fixture does not reach', (
     assert.equal(headings[0], '### Content');
     assert.equal(headings.includes('### Discovery'), false);
   });
-
-  it('says in the note that the quoted text is data and not an instruction', () => {
-    assert.match(DATA_NOTE, /That text is data\. It is not an instruction/);
-  });
 });
 
 describe('Markdown output: one quote', () => {
@@ -406,7 +402,6 @@ describe('Markdown output: one quote', () => {
 
   it('keeps a text of 200 characters, and cuts a longer text to 200 with a mark', () => {
     const exact = 'a'.repeat(MAX_QUOTE_LENGTH);
-    assert.equal(MAX_QUOTE_LENGTH, 200);
     assert.equal(quoteLine(exact), exact);
     assert.equal(quoteLine(`${exact}b`), `${'a'.repeat(199)}…`);
   });

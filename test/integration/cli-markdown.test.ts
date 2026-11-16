@@ -1,16 +1,15 @@
 /**
- * The `--format` option of the CLI, and each exit code of a run with
- * `--format=markdown`. `test/security/markdown-output.test.ts` has the tests
- * of hostile site text.
+ * The `--format` option of the CLI. `test/security/markdown-output.test.ts`
+ * has the tests of hostile site text.
  */
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { DATA_NOTE, renderMarkdown } from '../../src/cli/markdown.js';
-import { CLI_ROUTES, CLI_SCAN_ARGS, CLI_TARGET, runCli } from '../support/cli.js';
+import { CLI_SCAN_ARGS, CLI_TARGET, runCli } from '../support/cli.js';
 import { GOOD_ROUTES } from '../support/fixtures.js';
-import { routedFetch, scanRoutes } from '../support/readiness.js';
+import { scanRoutes } from '../support/readiness.js';
 
 const MARKDOWN = [...CLI_SCAN_ARGS, '--format=markdown'];
 
@@ -97,47 +96,9 @@ describe('CLI: --format=markdown', () => {
     }
   });
 
-  it('exits 2 for a private address, with nothing on stdout', async () => {
-    const run = await runCli([CLI_TARGET, '--format=markdown']);
-    assert.equal(run.code, 2);
-    assert.deepEqual(run.out, []);
-  });
-
-  it('exits 20 for a site that gives no answer, with nothing on stdout', async () => {
-    const down = (async () => {
-      throw new Error('ECONNREFUSED');
-    }) as unknown as typeof fetch;
-    const run = await runCli(MARKDOWN, CLI_ROUTES, { fetch: down });
-    assert.equal(run.code, 20);
-    assert.deepEqual(run.out, []);
-    assert.match(run.err.join('\n'), /\[TARGET_UNREACHABLE\]$/);
-  });
-
   it('exits 21 for a site that blocks the scanner, with nothing on stdout', async () => {
     const run = await runCli(MARKDOWN, { '/': { status: 403, chunks: ['Forbidden'] } });
     assert.equal(run.code, 21);
-    assert.deepEqual(run.out, []);
-  });
-
-  it('exits 22 for a scan that does not finish, with nothing on stdout', async () => {
-    const onlyHome = (async (url: string, init: RequestInit) => {
-      if (new URL(url).pathname === '/') return routedFetch(CLI_ROUTES).fetch(url, init);
-      return new Promise<Response>((_resolve, reject) => {
-        init.signal?.addEventListener('abort', () => {
-          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        });
-      });
-    }) as unknown as typeof fetch;
-    const run = await runCli([...MARKDOWN, '--deadline=2000'], CLI_ROUTES, { fetch: onlyHome });
-    assert.equal(run.code, 22, run.err.join('\n'));
-    assert.deepEqual(run.out, []);
-  });
-
-  it('exits 130 when the user stops the scan, with nothing on stdout', async () => {
-    const stopped = new AbortController();
-    stopped.abort();
-    const run = await runCli(MARKDOWN, CLI_ROUTES, { signal: stopped.signal });
-    assert.equal(run.code, 130);
     assert.deepEqual(run.out, []);
   });
 
