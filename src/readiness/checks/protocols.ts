@@ -11,9 +11,8 @@
  * because publishing one is the thing being measured. The two groups are not
  * interchangeable; a site with no API can still publish an MCP server.
  *
- * `a2a-agent-card` and `agents-json` are in the `emerging` bucket with weight
- * 0. Almost no site has these documents, so a missing one says nothing about
- * the site. The report has the result, and the score does not count it.
+ * `a2a-agent-card` and `agents-json` have weight 0 in the `emerging` bucket:
+ * almost no site has these documents, so a missing one says nothing about a site.
  */
 
 import { parseJsonObject } from '../../validate.js';
