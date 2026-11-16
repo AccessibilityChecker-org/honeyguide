@@ -7,8 +7,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
+import { AbortedError } from '../../src/errors.js';
 import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient } from '../../src/net/http-client.js';
+import { HttpClient, originOf } from '../../src/net/http-client.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { FakeClock, stubFetch, stubResolver } from '../support/net.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
@@ -778,7 +779,10 @@ describe('HTTP client: a request that the client does not send counts as a refus
     const short = harness(() => ({ chunks: [body] }), { maxTotalBytes: 100 * 1024 });
     const starved = await short.client.get('https://example.com/');
     assert.equal(starved.failure?.kind, 'budget');
-    assert.match(starved.failure.message, /^read only \d+ of up to \d+ bytes: /);
+    assert.equal(
+      starved.failure.message,
+      'read only 102400 of up to 1048576 bytes: the 102400-byte response budget was spent',
+    );
     assert.equal(short.budget.refusals, 1);
 
     const capped = harness(() => ({ chunks: [body] }), { defaultMaxBytes: 100 * 1024 });
@@ -904,5 +908,81 @@ describe('HTTP client: when a request gets another attempt', () => {
     const fourth = await client.get('https://flaky.example/4');
     assert.equal(fourth.body, 'ok');
     assert.equal(calls, 4);
+  });
+});
+
+describe('HTTP client: small rules of one request', () => {
+  it('sends a GET when the caller gives no method', async () => {
+    const { client, requests } = harness(() => ({ chunks: ['ok'] }));
+    await client.request('https://example.com/');
+    assert.deepEqual(
+      requests.map((request) => request.method),
+      ['GET'],
+    );
+  });
+
+  it('refuses the request after a redirect when the first request spent the request budget', async () => {
+    const { client, budget, requests } = harness(
+      (url) =>
+        url.endsWith('/start')
+          ? { status: 302, headers: { location: '/next' } }
+          : { chunks: ['next'] },
+      { maxRequests: 1 },
+    );
+    const response = await client.get('https://example.com/start');
+    assert.equal(response.failure?.kind, 'budget');
+    assert.equal(response.failure.message, 'not requested: the 1-request budget was spent');
+    assert.equal(requests.length, 1);
+    assert.equal(budget.refusals, 1);
+  });
+
+  it('says that the retries are spent when a 429 comes after a retry of another failure', async () => {
+    let calls = 0;
+    const { client } = harness(() => {
+      calls += 1;
+      return { status: calls === 1 ? 503 : 429 };
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(
+      response.failure?.message,
+      'rate limited (HTTP 429): this request used all its retries',
+    );
+    assert.equal(calls, 2);
+  });
+
+  it('reports an abort error that carries the cancel of the caller as an abort, and each other abort error as a timeout', async () => {
+    const abortError = (cause?: unknown): Error =>
+      Object.assign(new Error('This operation was aborted', { cause }), { name: 'AbortError' });
+    const cancelled = harness(() => ({ throws: abortError(new AbortedError()) }), {
+      maxRetries: 0,
+    });
+    assert.deepEqual((await cancelled.client.get('https://example.com/')).failure, {
+      kind: 'aborted',
+      message: new AbortedError().message,
+    });
+    const timedOut = harness(() => ({ throws: abortError() }), { maxRetries: 0 });
+    assert.deepEqual((await timedOut.client.get('https://example.com/')).failure, {
+      kind: 'timeout',
+      message: 'request timed out',
+    });
+  });
+
+  it('reads a body as UTF-8 when the response names a charset that the runtime does not know', async () => {
+    const { client } = harness(() => ({
+      headers: { 'content-type': 'text/html; charset=no-such-charset' },
+      chunks: ['café'],
+    }));
+    assert.equal((await client.get('https://example.com/')).body, 'café');
+  });
+
+  it('gives the response headers as one object', async () => {
+    const { client } = harness(() => ({ headers: { 'X-Robots-Tag': 'noindex' }, chunks: ['ok'] }));
+    const { headers } = await client.get('https://example.com/');
+    assert.deepEqual(headers.toObject(), { 'x-robots-tag': 'noindex' });
+  });
+
+  it('gives the origin of a URL, and null for a text that is no URL', () => {
+    assert.equal(originOf('https://example.com:8443/a?b#c'), 'https://example.com:8443');
+    assert.equal(originOf('example.com/a'), null);
   });
 });
