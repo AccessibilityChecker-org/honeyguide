@@ -286,9 +286,10 @@ optional peer dependency, and the package does not contain it.
 ## Validated against real agents
 
 The maintainers tested each DOM rule on a corpus of real browser-agent runs on more than
-100 live e-commerce sites (324 DOM snapshots of full purchase tasks). The corpus removed
-one rule, which reported more than 1,000 findings on a page of stores where the agent
-completed the task. It changed two more rules to needs-review and confirmed the others.
+100 live e-commerce sites (324 DOM snapshots of full purchase tasks). After that test,
+the maintainers removed one rule, which reported more than 1,000 findings on a page of
+stores where the agent completed the task. They changed two more rules to needs-review
+and kept the others.
 [docs/validation.md](./docs/validation.md) gives the method. A new rule must pass the
 same test: evidence of the behavior of a real agent.
 
