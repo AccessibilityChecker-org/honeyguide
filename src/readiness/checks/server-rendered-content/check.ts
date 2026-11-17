@@ -2,6 +2,12 @@ import type { HtmlDocument } from '../../../html/document.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
 import { describeResponse } from '../../analysis/responses.js';
 
+/** The text of a page with content: an H1 then gives a pass. */
+const FULL_PAGE_CHARS = 500;
+
+/** Less text than this, and the scanner looks for a JavaScript app that fills the page. */
+const THIN_PAGE_CHARS = 200;
+
 const SPA_ROOT_IDS: ReadonlySet<string> = new Set(['root', 'app', '__next', '__nuxt']);
 
 function hasSpaMountPoint(document: HtmlDocument): boolean {
@@ -21,20 +27,20 @@ function serverRenderedContent(context: ScanContext): CheckResult {
 
   const length = context.text.length;
   const hasH1 = context.headings.some((heading) => heading.level === 1);
-  if (length >= 500 && hasH1) {
+  const missingH1 = hasH1 ? '' : ' and no H1';
+  if (length >= FULL_PAGE_CHARS && hasH1) {
     return {
       status: 'pass',
       evidence: `${page.url} has ${length} characters of text and an H1 in its HTML`,
     };
   }
-  if (length >= 500) {
+  if (length >= FULL_PAGE_CHARS) {
     return {
       status: 'partial',
       evidence: `${page.url} has ${length} characters of text and no H1 in its HTML`,
     };
   }
-  if (length >= 200) {
-    const missingH1 = hasH1 ? '' : ' and no H1';
+  if (length >= THIN_PAGE_CHARS) {
     return {
       status: 'partial',
       evidence: `${page.url} has only ${length} characters of text${missingH1} in its HTML`,
@@ -53,7 +59,6 @@ function serverRenderedContent(context: ScanContext): CheckResult {
       evidence: `${page.url} has ${length} characters of text in its HTML. ${cause}`,
     };
   }
-  const missingH1 = hasH1 ? '' : ' and no H1';
   return {
     status: 'partial',
     evidence: `${page.url} has only ${length} characters of text${missingH1} in its HTML, and loads no script`,
