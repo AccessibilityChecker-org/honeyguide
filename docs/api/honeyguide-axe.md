@@ -171,9 +171,3 @@ type AxeContext =
       readonly exclude?: unknown;
     };
 ```
-
-### `AxeResults`
-
-```ts
-type AxeResults = AxeRawResults;
-```
