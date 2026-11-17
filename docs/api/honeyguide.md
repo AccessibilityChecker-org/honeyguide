@@ -377,8 +377,6 @@ type HoneyguideErrorCode =
   | 'TARGET_UNREACHABLE'
   /** The target answered the scanner with a block or a bot challenge, not with the site. */
   | 'TARGET_BLOCKED'
-  /** A response was larger than its size cap. */
-  | 'RESPONSE_TOO_LARGE'
   | 'BUDGET_EXCEEDED'
   | 'DEADLINE_EXCEEDED'
   | 'ABORTED';
