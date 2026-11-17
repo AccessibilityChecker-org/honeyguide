@@ -26,7 +26,6 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   }
   const platform = storefrontMcp(context);
   if (platform !== null && platform.endpoint !== null) {
-    // The storefront names its endpoint in markup, but the standard discovery document is absent.
     return {
       status: 'partial',
       evidence: `a script on ${context.page.url} declares the MCP endpoint ${platform.endpoint} of ${platform.platform}, and the site has no discovery document: ${missing}`,
