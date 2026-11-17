@@ -5,7 +5,7 @@
  *   const results = await page.evaluate(() => window.Honeyguide.scanDom(document));
  */
 
-import type { DomScanOptions } from './core/engine.js';
+import type { DomScanOptions, RuleError } from './core/engine.js';
 import { HONEYGUIDE_TAG } from './define-rule.js';
 import type { RuleMeta } from './define-rule.js';
 import { getRule, scanDom } from './index.js';
@@ -37,6 +37,8 @@ export interface SerializableResults {
   readonly incomplete: readonly SerializableFinding[];
   readonly passes: readonly string[];
   readonly inapplicable: readonly string[];
+  /** The rules that threw during the scan. */
+  readonly errors: readonly RuleError[];
   readonly summary: EnrichedResults['honeyguide'];
 }
 
@@ -67,6 +69,7 @@ export function scanSerializable(
     incomplete: flatten(results.incomplete),
     passes: results.passes.map((finding) => finding.id),
     inapplicable: results.inapplicable.map((finding) => finding.id),
+    errors: results.errors,
     summary: results.honeyguide,
   };
 }
@@ -77,7 +80,8 @@ export function configureAxe(axe: { configure(payload: AxeConfigurePayload): voi
 }
 
 export { AGENT_IMPACT, HONEYGUIDE_TAG, getRule, meta, metaById, rules, scanDom, toAxePayload };
-export type { AgentImpact, AxeConfigurePayload, EnrichedResults, RuleMeta, DomScanOptions };
+export type { AgentImpact, AxeConfigurePayload, EnrichedResults, RuleError, RuleMeta };
+export type { DomScanOptions };
 export type { EnrichedNodeResult } from './core/engine.js';
 export type { EnrichedFinding, EnrichedFindingMeta } from './results.js';
 

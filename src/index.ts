@@ -24,6 +24,7 @@ export type {
   EnrichedNodeResult,
   HoneyguideFindingMeta,
   NodeResult,
+  RuleError,
   RuleResult,
 } from './core/engine.js';
 export type { Rule, RuleContext, RuleData, RuleMessages, RuleVerdict } from './define-rule.js';

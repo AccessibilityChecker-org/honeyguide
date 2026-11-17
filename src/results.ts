@@ -1,6 +1,6 @@
 /** Attach the Honeyguide metadata to each finding of the engine or of axe, and summarise it. */
 
-import type { EnrichedNodeResult, NodeResult, RuleResult } from './core/engine.js';
+import type { EnrichedNodeResult, NodeResult, RuleError, RuleResult } from './core/engine.js';
 import { metaById } from './registry.js';
 import type { AgentImpact } from './severity.js';
 import { AGENT_IMPACT, worstImpact } from './severity.js';
@@ -48,6 +48,8 @@ export interface EnrichedResults {
   readonly incomplete: EnrichedFinding[];
   readonly passes: EnrichedFinding[];
   readonly inapplicable: EnrichedFinding[];
+  /** The rules that threw during the scan. Empty for the results of axe. */
+  readonly errors: readonly RuleError[];
   readonly honeyguide: ResultsSummary;
 }
 
@@ -57,6 +59,7 @@ export interface EnrichableResults {
   readonly incomplete?: unknown;
   readonly passes?: unknown;
   readonly inapplicable?: unknown;
+  readonly errors?: unknown;
 }
 
 function emptyTally(): ImpactTally {
@@ -174,6 +177,21 @@ function findingList(value: unknown): EnrichedFinding[] {
   return value.filter(isFindingShape).map(toFinding);
 }
 
+function toRuleError(value: unknown): RuleError | null {
+  if (!isRecord(value) || typeof value['ruleId'] !== 'string') return null;
+  const target = value['target'];
+  return {
+    ruleId: value['ruleId'],
+    target: typeof target === 'string' ? target : null,
+    errorName: textOr(value['errorName'], 'Error'),
+  };
+}
+
+function errorList(value: unknown): RuleError[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(toRuleError).filter((entry): entry is RuleError => entry !== null);
+}
+
 function tally(findings: readonly EnrichedFinding[]): {
   counts: ImpactTally;
   worst: AgentImpact | null;
@@ -201,6 +219,7 @@ export function enrich(results: EnrichableResults): EnrichedResults {
     incomplete,
     passes: findingList(results.passes),
     inapplicable: findingList(results.inapplicable),
+    errors: errorList(results.errors),
     honeyguide: {
       version: 1,
       violationCount: violations.length,

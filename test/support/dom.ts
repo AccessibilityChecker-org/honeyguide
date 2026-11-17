@@ -4,6 +4,8 @@
  * a Document. The axe adapter has its own integration test.
  */
 
+import assert from 'node:assert/strict';
+
 import { JSDOM } from 'jsdom';
 
 import { scanDom } from '../../src/index.js';
@@ -19,10 +21,13 @@ export function scanHtml(html: string, options: ScanFixtureOptions = {}): Enrich
     pretendToBeVisual: true,
   });
   try {
-    return scanDom(
+    const results = scanDom(
       dom.window.document,
       options.only === undefined ? {} : { rules: [options.only] },
     );
+    // A rule that throws on a fixture is a bug of the rule, not a page that needs review.
+    assert.deepEqual(results.errors, [], 'a rule threw on the fixture');
+    return results;
   } finally {
     dom.window.close();
   }

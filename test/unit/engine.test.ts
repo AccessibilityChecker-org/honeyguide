@@ -214,7 +214,7 @@ describe('scan input validation', () => {
     }
   });
 
-  it('records a throwing rule as inconclusive and keeps going', () => {
+  it('records a throwing rule in `errors`, not in `incomplete`, and keeps going', () => {
     // An assertion that `violations` is an array holds with and without exception isolation. This
     // test runs a rule that throws, proves that the engine called it, and proves that the next rule
     // ran.
@@ -254,15 +254,81 @@ describe('scan input validation', () => {
 
       assert.equal(thrown, 1, 'the throwing rule was never invoked');
       assert.equal(laterRuleRan, 1, 'the engine stopped after the exception');
+      assert.deepEqual(results.errors, [
+        { ruleId: 'honeyguide-test-exploding', target: '#target', errorName: 'Error' },
+      ]);
+      const reported = [...results.violations, ...results.incomplete, ...results.passes];
       assert.ok(
-        results.incomplete.some((finding) => finding.id === 'honeyguide-test-exploding'),
-        'a throwing rule should be reported as needs-review, not dropped',
-      );
-      assert.ok(
-        !results.violations.some((finding) => finding.id === 'honeyguide-test-exploding'),
-        'a throwing rule must not be reported as a violation',
+        !reported.some((finding) => finding.id === 'honeyguide-test-exploding'),
+        'a throwing rule must not report its node with the normal rule message',
       );
       assert.ok(results.passes.some((finding) => finding.id === 'honeyguide-test-afterwards'));
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('records an invalid selector and a throw in `matches` as one error each', () => {
+    const dom = new JSDOM('<!doctype html><body><p>hi</p><p>there</p></body>');
+    try {
+      const fixture = {
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate: (): boolean => true,
+      };
+      const badSelector = defineRule({
+        ...fixture,
+        id: 'test-bad-selector',
+        name: 'Bad selector',
+        selector: 'p[',
+      });
+      const badMatches = defineRule({
+        ...fixture,
+        id: 'test-bad-matches',
+        name: 'Bad matches',
+        selector: 'p',
+        matches() {
+          throw new RangeError('matches blew up');
+        },
+      });
+
+      const results = runRules(dom.window.document, [badSelector, badMatches]);
+
+      assert.deepEqual(results.errors, [
+        { ruleId: 'honeyguide-test-bad-selector', target: null, errorName: 'SyntaxError' },
+        { ruleId: 'honeyguide-test-bad-matches', target: null, errorName: 'RangeError' },
+      ]);
+      assert.deepEqual(
+        results.inapplicable.map((finding) => finding.id),
+        ['honeyguide-test-bad-selector', 'honeyguide-test-bad-matches'],
+      );
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('names a thrown value that is not an Error `Error`', () => {
+    const dom = new JSDOM('<!doctype html><body><p id="only">hi</p></body>');
+    try {
+      const rule = defineRule({
+        id: 'test-throws-string',
+        name: 'Throws a string',
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: 'p',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate() {
+          // oxlint-disable-next-line typescript/only-throw-error -- the test needs a non-Error value.
+          throw 'plain string';
+        },
+      });
+      const results = runRules(dom.window.document, [rule]);
+      assert.deepEqual(results.errors, [
+        { ruleId: 'honeyguide-test-throws-string', target: '#only', errorName: 'Error' },
+      ]);
     } finally {
       dom.window.close();
     }
