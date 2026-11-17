@@ -229,7 +229,7 @@ function runEachRule(root: ParentNode, active: readonly Rule[]): ScanResults {
     ids: { built: false, counts: new Map() },
   };
   for (const rule of active) {
-    const matched = gatherCandidates(root, rule, hidden, errors);
+    const matched = gatherCandidates(root, rule, { hidden, memo, errors });
     if (matched.length === 0) {
       inapplicable.push(ruleResult(rule, [], null));
       continue;
@@ -286,12 +286,15 @@ function errorName(error: unknown): string {
   }
 }
 
-function gatherCandidates(
-  root: ParentNode,
-  rule: Rule,
-  hidden: HiddenCache,
-  errors: RuleError[],
-): Element[] {
+/** The state of one scan that `gatherCandidates` reads and writes. */
+interface GatherState {
+  readonly hidden: HiddenCache;
+  readonly memo: PathMemo;
+  readonly errors: RuleError[];
+}
+
+function gatherCandidates(root: ParentNode, rule: Rule, state: GatherState): Element[] {
+  const { errors } = state;
   const found: Element[] = [];
   try {
     // Page-level rules with an `html` selector need the root element itself as a candidate.
@@ -306,9 +309,7 @@ function gatherCandidates(
     return [];
   }
   // Hidden controls are not barriers, unless the rule includes them.
-  const reachable = rule.includeHidden
-    ? found
-    : found.filter((node) => !isHiddenFromAccessibility(node, hidden));
+  const reachable = rule.includeHidden ? found : reachableNodes(rule, found, state);
   if (rule.matches === null) return reachable;
   const kept: Element[] = [];
   let failure: string | null = null;
@@ -320,6 +321,23 @@ function gatherCandidates(
   // One entry for each rule: a broken `matches` usually throws on each node.
   if (failure !== null) errors.push({ ruleId: rule.id, target: null, errorName: failure });
   return kept;
+}
+
+/**
+ * The candidates in the accessibility tree. A page getter such as `parentElement` can throw: that
+ * node gets an error of the rule, and the scan goes on.
+ */
+function reachableNodes(rule: Rule, found: readonly Element[], state: GatherState): Element[] {
+  const reachable: Element[] = [];
+  for (const node of found) {
+    try {
+      if (!isHiddenFromAccessibility(node, state.hidden)) reachable.push(node);
+    } catch (error) {
+      const target = safeCssPath(node, state.memo);
+      state.errors.push({ ruleId: rule.id, target, errorName: errorName(error) });
+    }
+  }
+  return reachable;
 }
 
 /** A node on which `matches` throws is dropped from the candidates. */

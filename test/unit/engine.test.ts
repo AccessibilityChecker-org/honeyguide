@@ -238,6 +238,32 @@ describe('scan input validation', () => {
     }
   });
 
+  for (const getter of ['tagName', 'parentElement', 'hasAttribute']) {
+    it(`records a candidate with a throwing \`${getter}\` as an error of the rule`, () => {
+      const dom = new JSDOM('<!doctype html><body><canvas id="c"></canvas></body>');
+      try {
+        const { document } = dom.window;
+        const canvas = document.querySelector('canvas');
+        assert.ok(canvas);
+        Object.defineProperty(canvas, getter, {
+          get(): never {
+            throw new TypeError('page getter');
+          },
+        });
+
+        const results = scanDom(document, { rules: ['canvas-no-fallback'] });
+
+        assert.deepEqual(results.errors, [
+          { ruleId: 'honeyguide-canvas-no-fallback', target: '#c', errorName: 'TypeError' },
+        ]);
+        const reported = [...results.violations, ...results.incomplete, ...results.passes];
+        assert.deepEqual(reported, []);
+      } finally {
+        dom.window.close();
+      }
+    });
+  }
+
   it('records a throwing rule in `errors`, not in `incomplete`, and keeps going', () => {
     // An assertion that `violations` is an array holds with and without exception isolation. This
     // test runs a rule that throws, proves that the engine called it, and proves that the next rule
