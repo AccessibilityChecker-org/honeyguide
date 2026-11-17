@@ -18,6 +18,7 @@ import type {
 } from '../readiness/types.js';
 import type { BaselineChange } from './baseline.js';
 import { STATUS_WORDS, statusWord, wasRedirected } from './status.js';
+import { visible } from './terminal.js';
 
 /** The longest quote, in characters. A longer text is cut and ends with `…`. */
 export const MAX_QUOTE_LENGTH = 200;
@@ -29,24 +30,6 @@ export const MAX_QUOTE_LENGTH = 200;
  * cannot see what a program reads.
  */
 const UNSAFE = /[`\\\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Zl}\p{Zp}\p{Variation_Selector}]/gu;
-
-const NAMED: Readonly<Record<string, string>> = {
-  '\n': '\\n',
-  '\r': '\\r',
-  '\t': '\\t',
-  '\\': '\\\\',
-};
-const BYTE_LIMIT = 0x100;
-const BMP_LIMIT = 0x10000;
-
-function visible(char: string): string {
-  const named = NAMED[char];
-  if (named !== undefined) return named;
-  const code = char.codePointAt(0) ?? 0;
-  const hex = code.toString(16);
-  if (code < BYTE_LIMIT) return `\\x${hex.padStart(2, '0')}`;
-  return code < BMP_LIMIT ? `\\u${hex.padStart(4, '0')}` : `\\u{${hex}}`;
-}
 
 /**
  * `text` as one line with no backtick and no invisible character, at most
