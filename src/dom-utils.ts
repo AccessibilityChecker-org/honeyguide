@@ -226,9 +226,7 @@ export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): bo
     chain.push(current);
     current = current.parentElement;
   }
-  for (let index = chain.length - 1; index >= 0; index -= 1) {
-    const element = chain[index];
-    if (element === undefined) break;
+  for (let element = chain.pop(); element !== undefined; element = chain.pop()) {
     inherited = inherited || subtreeInaccessible(element);
     cache.set(element, inherited);
   }

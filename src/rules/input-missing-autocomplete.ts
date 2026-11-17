@@ -263,9 +263,7 @@ const checkoutForms = perScan(() => new WeakMap<Element, boolean>());
 function hasIdentityFields(form: Element, labels: LabelIndex): boolean {
   let found = 0;
   const pending: Element[] = [form];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === undefined) break;
+  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
     if (current !== form && FIELD_TAGS.has(current.tagName) && isIdentityField(current, labels)) {
       found += 1;
       if (found >= CHECKOUT_FORM_THRESHOLD) return true;
