@@ -86,7 +86,6 @@
     "test:watch": "vitest",
     "build:browser": "node scripts/build-browser.mjs",
     "tools:build": "tsc -p tsconfig.tools.json",
-    "validate": "npm run tools:build && node build/tools/validate-against-agent.js",
     "dead-code": "fallow dead-code --baseline fallow-baseline.json",
     "dead-code:baseline": "fallow dead-code --save-baseline fallow-baseline.json",
     "scan:corpus": "npm run tools:build && node build/tools/scan-corpus.js",
