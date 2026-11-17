@@ -74,7 +74,6 @@ function resultKind(m) {
   const reviewOnly = [
     'honeyguide-canvas-no-fallback',
     'honeyguide-pointer-only-interaction',
-    'honeyguide-duplicate-accessible-name',
     'honeyguide-client-rendered-shell',
   ];
   return reviewOnly.includes(m.id)
