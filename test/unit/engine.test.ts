@@ -664,6 +664,43 @@ describe('targets', () => {
       dom.window.close();
     }
   });
+
+  it('keeps unique-id targets when the page breaks the `id` of another element', () => {
+    const dom = new JSDOM(
+      '<!doctype html><body><div id="wrap"><a id="buy">Buy</a><a>More</a></div>' +
+        '<p id="evil">x</p></body>',
+    );
+    try {
+      const { document } = dom.window;
+      const evil = document.querySelector('#evil');
+      assert.ok(evil);
+      Object.defineProperty(evil, 'id', {
+        get(): never {
+          throw new TypeError('page getter');
+        },
+      });
+      const rule = defineRule({
+        id: 'test-fails-links',
+        name: 'Fails each link',
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: 'a',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate: (): boolean => false,
+      });
+
+      const results = runRules(document, [rule]);
+
+      assert.deepEqual(
+        results.violations.flatMap((finding) => finding.nodes.map((node) => node.target)),
+        [['#buy'], ['#wrap > a:nth-of-type(2)']],
+      );
+      assert.deepEqual(results.errors, []);
+    } finally {
+      dom.window.close();
+    }
+  });
 });
 
 describe('targets across the shapes that collide', () => {

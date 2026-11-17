@@ -502,11 +502,24 @@ function hasUniqueId(element: Element, ids: IdCounts): boolean {
   if (!ids.built) {
     // One pass for each scan. `getElementById` finds only the first holder.
     for (const holder of element.ownerDocument.querySelectorAll('[id]')) {
-      ids.counts.set(holder.id, (ids.counts.get(holder.id) ?? 0) + 1);
+      const id = readId(holder);
+      if (id !== null) ids.counts.set(id, (ids.counts.get(id) ?? 0) + 1);
     }
     ids.built = true;
   }
   return ids.counts.get(element.id) === 1;
+}
+
+/**
+ * The `id` of an element, or `null` when a page getter throws. One broken element must not break
+ * the targets of all other nodes.
+ */
+function readId(element: Element): string | null {
+  try {
+    return element.id;
+  } catch {
+    return null;
+  }
 }
 
 interface IdCounts {
