@@ -229,9 +229,11 @@ function runEachRule(root: ParentNode, active: readonly Rule[]): ScanResults {
     ids: { built: false, counts: new Map() },
   };
   for (const rule of active) {
+    const errorsBefore = errors.length;
     const matched = gatherCandidates(root, rule, { hidden, memo, errors });
     if (matched.length === 0) {
-      inapplicable.push(ruleResult(rule, [], null));
+      // A rule that threw on its candidates is in `errors` only: `inapplicable` claims no candidates.
+      if (errors.length === errorsBefore) inapplicable.push(ruleResult(rule, [], null));
       continue;
     }
 

@@ -258,6 +258,7 @@ describe('scan input validation', () => {
         ]);
         const reported = [...results.violations, ...results.incomplete, ...results.passes];
         assert.deepEqual(reported, []);
+        assert.deepEqual(results.inapplicable, []);
       } finally {
         dom.window.close();
       }
@@ -318,7 +319,7 @@ describe('scan input validation', () => {
     }
   });
 
-  it('records an invalid selector and a throw in `matches` as one error each', () => {
+  it('records an invalid selector and a throw in `matches` as one error each, and only there', () => {
     const dom = new JSDOM('<!doctype html><body><p>hi</p><p>there</p></body>');
     try {
       const fixture = {
@@ -350,10 +351,8 @@ describe('scan input validation', () => {
         { ruleId: 'honeyguide-test-bad-selector', target: null, errorName: 'SyntaxError' },
         { ruleId: 'honeyguide-test-bad-matches', target: null, errorName: 'RangeError' },
       ]);
-      assert.deepEqual(
-        results.inapplicable.map((finding) => finding.id),
-        ['honeyguide-test-bad-selector', 'honeyguide-test-bad-matches'],
-      );
+      // A rule that threw has candidates that the engine could not test, so it is not inapplicable.
+      assert.deepEqual(results.inapplicable, []);
     } finally {
       dom.window.close();
     }
