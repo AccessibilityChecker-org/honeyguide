@@ -415,6 +415,7 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
 
     currentFetch = stalling;
     const sink = collector();
+    const commandStarted = Date.now();
     const code = await main(
       [
         TARGET,
@@ -445,12 +446,11 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
       if (String(dom['error']).includes('the audit used the whole')) {
         assert.ok(left < 500, `the DOM phase skipped with ${left}ms of the deadline left`);
       } else {
-        // The message names the deadline that the DOM phase got. A DOM phase with
-        // a deadline of its own gets the full 3,000 ms.
-        const given = Number(
-          /the (\d+)ms deadline ended before the DOM scan/.exec(String(dom['error']))?.[1],
-        );
-        assert.ok(given < deadlineMs, `the DOM phase got ${given}ms of a ${deadlineMs}ms deadline`);
+        // The message names the --deadline value, so the time of the command is
+        // the check. A DOM phase with a deadline of its own waits the full deadline
+        // after the 1,800 ms audit, so the command then takes 4,800 ms or more.
+        const took = Date.now() - commandStarted;
+        assert.ok(took < deadlineMs + 1_500, `a ${deadlineMs}ms deadline took ${took}ms`);
       }
       return;
     }
