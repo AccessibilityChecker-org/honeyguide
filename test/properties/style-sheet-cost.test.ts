@@ -3,64 +3,36 @@
  *
  * jsdom parses the sheet and resolves the cascade in synchronous code, so the
  * scan deadline cannot stop it. Each shape here is a sheet that a page can
- * name. The test loads it at two sizes and compares the two durations with
- * each other: a cost that grows in proportion to the size passes, a quadratic
- * cost fails. No limit is a number of milliseconds, so a slow machine changes
- * both sides of the comparison.
+ * name. The test loads it at two sizes and compares the two costs with each
+ * other: a cost that grows in proportion to the size passes, a quadratic cost
+ * fails. No limit is a number of milliseconds, so a slow machine changes both
+ * sides of the comparison.
  */
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import { JSDOM } from 'jsdom';
+import { assertLinearCost } from '../support/cost.js';
+import { css, loadPage } from '../support/style-sheets.js';
 
-import { loadStyleSheets, requestSheet } from '../../src/cli/style-sheets.js';
-import { scanDom } from '../../src/index.js';
-import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient } from '../../src/net/http-client.js';
-import { UrlPolicy } from '../../src/net/url-policy.js';
-import { stubFetch, stubResolver } from '../support/net.js';
+const SIZE = 100_000;
 
-const SMALL = 25_000;
-const LARGE = 4 * SMALL;
+const HEAD = '<link rel="stylesheet" href="/hostile.css">';
+const BODY =
+  '<div class="c"><a class="k" href="/x">click here</a><span class="s" onclick="go()">Buy</span></div>'.repeat(
+    300,
+  );
 
-/**
- * Four times the input may cost four times the time. The factor 3 on top is
- * room for the garbage collector; a quadratic cost is 16 times and fails.
- */
-const MAX_GROWTH = (LARGE / SMALL) * 3;
-
-const RUNS = 3;
-
-const PAGE = `<!doctype html><html lang="en"><head><link rel="stylesheet" href="/hostile.css"></head><body>${'<div class="c"><a class="k" href="/x">click here</a><span class="s" onclick="go()">Buy</span></div>'.repeat(300)}</body></html>`;
-
-/** The shortest of a few runs: fetch the sheet, give it to jsdom, scan the page. */
-async function cost(sheet: string): Promise<number> {
-  let best = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < RUNS; run += 1) {
-    const client = new HttpClient({
-      fetchImpl: stubFetch(() => ({ headers: { 'content-type': 'text/css' }, chunks: [sheet] }))
-        .fetch,
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
-      budget: new ScanBudget({ deadlineMs: 600_000, maxTotalBytes: 2 ** 30, maxRequests: 10 }),
-      userAgent: 'honeyguide-test',
-    });
-    const dom = new JSDOM(PAGE, { url: 'https://shop.example/' });
-    try {
-      const doc = dom.window.document;
-      const started = performance.now();
-      const load = await loadStyleSheets(doc, async (url, origins) =>
-        requestSheet(client, url, origins),
-      );
-      scanDom(doc);
-      best = Math.min(best, performance.now() - started);
-      assert.deepEqual(load, { read: 1, unread: 0 }, 'jsdom got the sheet');
-    } finally {
-      dom.window.close();
-    }
-  }
-  return best;
-}
+/** Fetch the sheet, give it to jsdom, and scan the page. */
+const loadSheet = async (sheet: string): Promise<void> => {
+  const page = await loadPage(
+    HEAD,
+    { 'https://shop.example/hostile.css': css(sheet) },
+    { body: BODY, maxTotalBytes: 2 ** 30 },
+  );
+  page.doc.defaultView?.close();
+  assert.deepEqual([page.read, page.unread], [1, 0], 'jsdom got the sheet');
+};
 
 const SHAPES: readonly { readonly what: string; readonly sheet: (size: number) => string }[] = [
   {
@@ -100,14 +72,7 @@ const SHAPES: readonly { readonly what: string; readonly sheet: (size: number) =
 describe('property: a hostile style sheet costs in proportion to its size', () => {
   for (const { what, sheet } of SHAPES) {
     it(what, async () => {
-      // A cost below that of a sheet with one rule is noise, not growth.
-      const floor = await cost('.k{color:red}');
-      const small = Math.max(await cost(sheet(SMALL)), floor);
-      const large = await cost(sheet(LARGE));
-      assert.ok(
-        large <= small * MAX_GROWTH,
-        `${what}: ${LARGE / SMALL} times the size cost ${(large / small).toFixed(1)} times the time`,
-      );
+      await assertLinearCost(what, SIZE, sheet, loadSheet);
     });
   }
 });
