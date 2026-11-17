@@ -24,19 +24,18 @@ A standard that is too new to require is not a check. It is one entry in
 A check has one folder, `src/readiness/checks/<id>/`. The name of the folder is the id of
 the check.
 
-| Part                    | File                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------ |
-| The definition          | `check.ts` in the folder                                                                         |
-| The guidance            | `guidance.ts` in the folder                                                                      |
-| The tests               | `check.test.ts` in the folder                                                                    |
-| The fixtures            | `fixtures.ts` in the folder, when the tests serve long documents                                 |
-| The audience            | `audiences` in the definition                                                                    |
-| The entry in the lists  | Two lines in `src/readiness/checks/registry.ts`                                                  |
-| A document to fetch     | `RESOURCE_PATHS` in `src/readiness/types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts` |
-| The description in docs | The check table in `docs/readiness.md`, and `docs/requests.md`                                   |
+| Part                    | File                                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| The definition          | `check.ts` in the folder                                                                              |
+| The guidance            | `guidance.ts` in the folder                                                                           |
+| The tests               | `check.test.ts` in the folder                                                                         |
+| The fixtures            | `fixtures.ts` in the folder, when the tests serve long documents                                      |
+| The audience            | `audiences` in the definition                                                                         |
+| The entry in the lists  | Two imports, and one entry each in `DEFINITIONS` and `GUIDANCE` in `src/readiness/checks/registry.ts` |
+| A document to fetch     | `RESOURCE_PATHS` in `src/readiness/types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts`      |
+| The description in docs | The check table in `docs/readiness.md`, and `docs/requests.md`                                        |
 
-`src/readiness/checks/sitemap/` and `src/readiness/checks/openapi-spec/` are examples with
-each file. A helper that two or more checks use is in `src/readiness/checks/shared.ts`.
+`src/readiness/checks/openapi-spec/` has each file. A helper that two or more checks use is in `src/readiness/checks/shared.ts`.
 
 The categories are `discovery`, `content`, `security`, `machine-content`, `protocols` and
 `commerce`. The definition gives the category of the check.
@@ -162,8 +161,8 @@ id of the check as the key. The type check fails without that line. The entry ha
 ### 5. Assign an audience
 
 Give one or more audience keys in `audiences` of the definition. `AUDIENCES` in
-`src/readiness/scoring/profiles.ts` has the keys. A check with an empty list is
-foundational: it counts in the score and applies to each audience.
+`src/readiness/scoring/profiles.ts` has the keys. A check with an empty list counts in the
+full score and in no audience sub-score.
 
 ### 6. Update the tests that list each check
 
@@ -195,9 +194,10 @@ Run `npm test`. A new check makes these tests fail, and each one needs a change:
 
 - Add a row to the core table or the extended table in
   [readiness.md](./readiness.md).
-- Change the number of checks where the docs give it: the README, `docs/ARCHITECTURE.md`
-  and `docs/BENCHMARK.md`.
-- Add a line to `CHANGELOG.md` under "Unreleased".
+- Change the number of checks where the docs give it: the README, `docs/ARCHITECTURE.md`,
+  `docs/BENCHMARK.md` and `CHANGELOG.md`.
+- Add a line to `CHANGELOG.md` under a `## Unreleased` heading above the latest version.
+  If the heading is not there, add it.
 
 ### 8. Run the checks
 
