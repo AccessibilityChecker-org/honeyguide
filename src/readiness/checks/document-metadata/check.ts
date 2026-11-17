@@ -33,6 +33,6 @@ export const documentMetadataCheck: CheckDefinition<'document-metadata'> = {
   weight: 5,
   audiences: ['ai_search_visibility'],
   remediation:
-    'Set a <title> that describes the page, the lang attribute on html, a meta description, a canonical URL, og:image and og:type. An agent uses these six signals to identify the page and to name its source.',
+    'Set a <title> that describes the page, the lang attribute on html, a meta description and a canonical URL. Also set og:image and og:type. An agent uses these six signals to identify the page and to name its source.',
   run: documentMetadata,
 };

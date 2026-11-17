@@ -23,7 +23,7 @@ and read the diff.
 and compares each score and each check status with `test/fixtures/site-list/expected.json`.
 The scans send no request. The failure message names each site and each check that
 changed. When each change is right, save the new results with
-`npm run replay:sites -- --update`. `npm run record:sites` records the responses again;
+`npm run replay:sites -- --update`. `npm run record:sites` records the responses again.
 [CONTRIBUTING.md](../CONTRIBUTING.md#validation-tools) describes the three commands.
 
 ## Why property tests

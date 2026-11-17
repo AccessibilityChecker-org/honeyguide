@@ -1,8 +1,7 @@
 # How to add a check
 
-This guide shows the steps for a new readiness check. A check is one readiness check,
-for example `sitemap`. For a DOM rule, see "Adding a rule" in
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+This guide shows the steps for a new readiness check, for example `sitemap`. For a DOM
+rule, see "Adding a rule" in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 Read [ARCHITECTURE.md](./ARCHITECTURE.md) first. It shows where the code is.
 

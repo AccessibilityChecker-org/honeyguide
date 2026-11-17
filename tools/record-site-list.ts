@@ -23,7 +23,7 @@ import { sanitiseRecording } from './site-sanitise.js';
 const PAUSE_MS = 8_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
-/** The copy of a body must not stop when the scanner has read enough of it, so the request has its own time limit. */
+/** The recorder reads each body to its end, so a request has a time limit of its own. */
 const send = (url: string, init: RequestInit): Promise<Response> =>
   fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 

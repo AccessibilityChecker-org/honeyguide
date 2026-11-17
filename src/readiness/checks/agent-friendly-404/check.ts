@@ -31,6 +31,6 @@ export const agentFriendly404Check: CheckDefinition<'agent-friendly-404'> = {
   weight: 4,
   audiences: ['browser_agent_usability'],
   remediation:
-    'Answer a request for a missing page with status 404, and not with status 200 and the page of the app. With status 200, a machine cannot know that the URL has no page. Put links to other pages on the 404 page.',
+    'Answer a request for a missing page with status 404. Do not answer with status 200 and the page of the app. With status 200, a machine cannot know that the URL has no page. Put links to other pages on the 404 page.',
   run: agentFriendly404,
 };

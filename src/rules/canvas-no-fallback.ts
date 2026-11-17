@@ -20,7 +20,8 @@ const DEFAULT_CANVAS_HEIGHT = 150;
 
 /**
  * The size of a canvas: its attributes, then its inline style, then the HTML default. Chart.js and
- * D3 put no `width` or `height` in the server HTML.
+ * D3 put no `width` or `height` in the server HTML, and the default (300x150) is above the
+ * threshold of the rule.
  */
 function canvasSize(node: Element): { width: number; height: number } {
   const style = attribute(node, 'style');

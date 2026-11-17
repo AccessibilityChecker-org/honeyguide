@@ -110,6 +110,6 @@ export async function notifyInitialized(http: HttpClient, session: Session): Pro
       allowedOrigins: endpointOrigins(session.endpoint),
     },
   );
-  // 202 and 204 are the usual answers.
+  // 202 and 204 are the usual answers. Each status below 400 means that the server accepted it.
   return response.status > 0 && response.status < 400;
 }

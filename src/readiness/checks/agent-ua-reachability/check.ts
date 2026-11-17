@@ -29,7 +29,7 @@ function agentUaReachability(context: ScanContext): CheckResult {
     const names = noAnswer.map((probe) => probe.name).join(', ');
     return {
       status: 'partial',
-      evidence: `${site} gave no response to each agent user agent (${names}). The cause can be a block or a network fault.`,
+      evidence: `${site} gave no response to the agent user agents (${names}). The cause can be a block or a network fault.`,
     };
   }
 
