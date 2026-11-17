@@ -794,6 +794,13 @@ describe('CLI: end to end', () => {
     assert.deepEqual(sink.out, [], 'no JSON without --json');
   });
 
+  it('exits 2 for a target that is not a domain or URL, as --help says', async () => {
+    const sink = collector();
+    const code = await main(['exa mple.com'], dependenciesFor(sink));
+    assert.equal(code, 2);
+    assert.match(sink.err.join('\n'), /is not a domain or URL .*\[INVALID_ARGUMENT\]$/);
+  });
+
   it('exits 20 with the error code when the target cannot be reached', async () => {
     currentFetch = fetchWith(async () => {
       throw new Error('ECONNREFUSED');

@@ -28,7 +28,7 @@ function checkImpact(weight: number, bucket: CheckBucket): Impact;
 
 Audit a site's agent readiness.
 
-- Throws `InvalidArgumentError`: an option is the wrong type or out of range
+- Throws `InvalidArgumentError`: an option is the wrong type or out of range, or `site` is not a domain or URL
 - Throws `TargetUnreachableError`: the homepage could not be fetched at all
 - Throws `TargetBlockedError`: the site answered the scanner with a block or a bot challenge
 - Throws `UrlRefusedError`: the target itself is not a permitted destination
@@ -59,6 +59,8 @@ function labelForTier(tier: Tier): string;
 ### `normaliseSite`
 
 Normalise a bare domain or a URL into an origin.
+
+- Throws `InvalidArgumentError`: `site` is not a string, is empty, or is not a domain or URL
 
 ```ts
 function normaliseSite(site: unknown): string;
