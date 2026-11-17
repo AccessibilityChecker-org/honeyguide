@@ -6,17 +6,18 @@ change them. [SECURITY.md](../SECURITY.md) lists what the scanner refuses to do.
 ## A default scan
 
 A default scan sends about 47 GET requests, and one more for each redirect hop. At most 6
-requests are in flight at one time, and the scanner tries a request again one time after a
-transient network error. The requests are:
+requests are in flight at one time. The scanner tries a request again one time after a
+network error, a timeout, or HTTP 502, 503 or 504. After HTTP 429, it tries again one time
+when the wait is 5 seconds or less. The requests are:
 
 - The homepage, one content-negotiation variant, and five fetches with the user-agent
   strings of real AI agents. Each of those five reads only enough to recognise a
   challenge page. `--no-ua-probes` turns them off. The five agents are ChatGPT-User,
-  Claude-User, Perplexity-User, Google-Agent and Meta-ExternalFetcher. The strings of the
+  Claude-User, Perplexity-User, Google-Agent and meta-externalfetcher. The strings of the
   last two are from the pages of their providers:
   - [Google-Agent](https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent).
     Google writes the Chrome version as `W.X.Y.Z`, and the probe sends `137.0.0.0`.
-  - [Meta-ExternalFetcher](https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/):
+  - [meta-externalfetcher](https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/):
     `meta-externalfetcher/1.1`.
 - robots.txt.
 - The sitemap: the first 3 that robots.txt declares, or `/sitemap.xml`. Below an index,
@@ -32,23 +33,34 @@ transient network error. The requests are:
 - 22 well-known documents (llms.txt, AGENTS.md, OpenAPI, MCP, OAuth, UCP and others).
 - Up to 3 API descriptions that the homepage names in a `Link` header with
   `rel="service-desc"` or `rel="describedby"`.
+- Up to 3 links on the same origin that llms.txt names.
+- One `/api/` path that does not exist, when the site has an API surface.
 
-The scanner reads at most 256 KB of a failed response, because no check grades the
-content of a 404 page. All requests start at the same time, so a scan of a fast site
-takes a few seconds.
+The scanner reads at most 256 KiB of a failed response, because no check grades the
+content of a 404 page. The homepage request goes first and alone. After it, the scanner
+sends the other requests, 6 at a time. Some requests wait for an earlier answer: the
+sitemap waits for robots.txt, and the trust pages and the sitemap files go one after
+another.
 
 ## When the homepage redirects
 
 The homepage can redirect to `www`, to HTTPS, to a locale path or to a country domain.
-The scan then reads the site where the homepage landed. Every request after the homepage
-goes to that host, except the AI user-agent probes, which start at the URL you gave.
-Under `--probe`, the MCP session follows a redirect to `www.` or to HTTPS only; it goes
-to another site only when you name that host. The report names the landing place as
+The scan then reads the site where the homepage landed. The requests after the homepage
+go to that host, with these exceptions:
+
+- The AI user-agent probes start at the URL that you gave.
+- A `Link` header of the homepage can name an API description on another origin.
+- The interior pages and the sitemap samples can also be on the host that you typed.
+
+Under `--probe`, the MCP session follows a redirect only to `www.` or to HTTPS. The
+session goes to another site only when you name that host (`probeEndpointHosts`), or when
+you pass `--probe-cross-origin`. The report names the landing place as
 `finalUrl`, and the CLI prints it under the site. A redirect can depend on the location
 of the scanner: when two scans of one site differ, compare `finalUrl` first.
 
 Two results differ after a redirect to another site. A consent or login page gives no
-report: when the final URL carries a URL of your site as the place to return to, the
+report: when the final URL has a URL of your site as the parameter of the place to
+return to, the
 scan stops with `TARGET_BLOCKED` and sends no more requests. When the final host has no
 `/about`, `/contact` or `/privacy` page with content, the scan asks the host in
 your URL for it (at most 7 more requests). A page counts when it stays on your host and
@@ -95,16 +107,24 @@ would trust a cached robots.txt.
 
 ## POST requests
 
-The scanner sends no POST request unless you pass `--probe`. That flag opens one MCP
-session (`initialize`, `tools/list` and `resources/list`). To grade the error contract,
-the scanner must call a tool that does not exist, so that needs a second flag:
-`--probe-error-contract`. Under `--probe`, the scanner does not contact an MCP endpoint
-on _another_ origin that the documents of your site name, unless you name its host.
+The scanner sends no POST request unless you pass `--probe`. With that flag, the scanner
+sends these requests:
+
+- `initialize` to up to 5 candidate endpoints, until one answers.
+- A GET for the older SSE transport, when an endpoint does not answer `initialize`.
+- `notifications/initialized`, `tools/list` and `resources/list` in the session.
+- A POST of `tools/list` to `/api/mcp`.
+
+To grade the error contract, the scanner must call a tool that does not exist, so that
+needs a second flag: `--probe-error-contract`. Under `--probe`, the scanner does not send
+a request to an MCP endpoint on _another_ origin that the documents of your site name.
+The exceptions are a host that you name (`probeEndpointHosts`) and the flag
+`--probe-cross-origin`.
 
 ## Limits
 
 A scan has limits: a deadline of 60 seconds, a budget of 250 requests and a budget of
-32 MB for all responses. You can change each of them. Each response also has a size
+32 MiB for all responses. You can change each of them. Each response also has a size
 limit, and each origin has a circuit breaker.
 
 A check that the scanner could not run is `na` with `unmeasured: true`, and its evidence
