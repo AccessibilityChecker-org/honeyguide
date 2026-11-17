@@ -11,16 +11,14 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { JSDOM, VirtualConsole } from 'jsdom';
 
 import { meta, scanDom } from '../src/index.js';
+import { REPO_ROOT } from './site-list-files.js';
 import { add } from './validate-support.js';
 import type { Counts } from './validate-support.js';
 
-/** The compiled file runs from `build/tools/`, two levels below the repository. */
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.resolve(REPO_ROOT, 'validation');
 const DEFAULT_CONCURRENCY = 8;
 const FETCH_TIMEOUT_MS = 15_000;
