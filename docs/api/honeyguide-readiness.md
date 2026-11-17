@@ -657,15 +657,7 @@ interface ReadinessOptions {
     context: {
       readonly signal: AbortSignal;
     },
-  ) => Promise<
-    | {
-        tools?: {
-          name?: string;
-          description?: string;
-        }[];
-      }
-    | undefined
-  >;
+  ) => Promise<PageProbeResult | undefined>;
 }
 ```
 

@@ -13,7 +13,7 @@ import {
 } from '../validate.js';
 import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from '../net/defaults.js';
 import { DEFAULT_DEADLINE_MS } from './limits.js';
-import type { ResolvedReadinessOptions, ScanProgress } from './types.js';
+import type { PageProbeResult, ResolvedReadinessOptions, ScanProgress } from './types.js';
 
 /** The User-Agent of the requests of the scanner. */
 export const DEFAULT_USER_AGENT =
@@ -88,7 +88,7 @@ export interface ReadinessOptions {
   probePage?: (
     url: string,
     context: { readonly signal: AbortSignal },
-  ) => Promise<{ tools?: { name?: string; description?: string }[] } | undefined>;
+  ) => Promise<PageProbeResult | undefined>;
 }
 
 const KNOWN_OPTIONS = [
