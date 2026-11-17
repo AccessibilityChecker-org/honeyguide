@@ -10,16 +10,16 @@ What does an AI agent fail to do, and where? Describe the interaction.
 
 ## Evidence
 
-Link a paper, vendor doc, or a reproducible agent failure. (Honeyguide rules are evidence-based.)
+Link a paper, a vendor document, or an agent failure that a person can reproduce.
 
-## Why axe-core doesn't already cover it
+## Why axe-core does not detect it
 
-Confirm this is additive: axe has no equivalent rule.
+Confirm that axe-core has no rule for this barrier.
 
 ## Detection sketch
 
-What DOM signal detects it? Can it be confirmed statically (→ violation) or only inferred (→ needs-review)?
+Which DOM signal detects the barrier? Can static analysis confirm it (violation), or only suggest it (needs-review)?
 
 ## Suggested agent impact
 
-blocker / serious / moderate / advisory, and why.
+blocker, serious, moderate or advisory, and why.

@@ -1,6 +1,6 @@
 ---
-name: False positive / false negative
-about: A rule fired when it shouldn't (or missed something it should catch)
+name: False positive or false negative
+about: A rule reported a barrier that is not there, or missed a barrier
 labels: bug, precision
 ---
 
@@ -14,10 +14,10 @@ labels: bug, precision
 <!-- smallest markup that reproduces it -->
 ```
 
-## Expected vs actual
+## Expected and actual result
 
 What should Honeyguide report, and what did it report?
 
 ## Environment
 
-Browser or jsdom? Versions of honeyguide and axe-core.
+Browser or jsdom? The version of honeyguide, and of axe-core if you use the adapter.
