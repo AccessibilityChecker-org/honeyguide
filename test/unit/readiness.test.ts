@@ -1126,10 +1126,8 @@ describe('readiness: registry integrity', () => {
   });
 
   it('publishes the metadata of each check and signal, without a function', () => {
-    assert.deepEqual(
-      CHECKS.map((check) => check.id),
-      CHECK_DEFINITIONS.map((check) => check.id),
-    );
+    // JSON drops `run`, so this is each definition without its code.
+    assert.deepEqual(CHECKS, JSON.parse(JSON.stringify(CHECK_DEFINITIONS)));
     assert.deepEqual(
       EMERGING_SIGNALS.map((signal) => signal.id),
       EMERGING_DETECTORS.map((signal) => signal.id),

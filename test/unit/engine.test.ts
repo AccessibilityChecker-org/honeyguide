@@ -191,24 +191,48 @@ describe('scan input validation', () => {
   });
 
   it('finishes a scan when a page getter throws in the serializer of the engine', () => {
-    const dom = new JSDOM('<!doctype html><body><div onclick="buy()">Buy</div></body>');
+    const dom = new JSDOM(
+      '<!doctype html><body><div class="broken">Buy</div><span class="worse">x</span></body>',
+    );
     try {
-      const control = dom.window.document.querySelector('div');
-      assert.ok(control);
-      Object.defineProperty(control, 'textContent', {
-        get() {
-          throw new TypeError('x');
+      const { document } = dom.window;
+      const throwing = {
+        get(): never {
+          throw new TypeError('page getter');
         },
-      });
-      const results = scanDom(dom.window.document);
-      const nodes = [...results.violations, ...results.incomplete, ...results.passes].flatMap(
-        (finding) => finding.nodes,
-      );
-      assert.ok(nodes.length > 0, 'the scan reported no node');
-      for (const node of nodes) {
-        assert.ok(node.target.length > 0 && node.target.every((part) => part !== ''));
-        assert.equal(typeof node.html, 'string');
+      };
+      const broken = document.querySelector('.broken');
+      const worse = document.querySelector('.worse');
+      assert.ok(broken && worse);
+      // `id` breaks the CSS path, and `textContent` breaks the markup.
+      Object.defineProperty(broken, 'id', throwing);
+      Object.defineProperty(broken, 'textContent', throwing);
+      for (const name of ['id', 'textContent', 'localName']) {
+        Object.defineProperty(worse, name, throwing);
       }
+      const rule = defineRule({
+        id: 'test-fails-each',
+        name: 'Fails each node',
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: '.broken, .worse',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate: (): boolean => false,
+      });
+
+      const results = runRules(document, [rule]);
+
+      assert.deepEqual(results.errors, []);
+      assert.deepEqual(
+        results.violations.flatMap((finding) =>
+          finding.nodes.map(({ target, html }) => ({ target, html })),
+        ),
+        [
+          { target: ['div'], html: '<div>...</div>' },
+          { target: ['*'], html: '<*>...</*>' },
+        ],
+      );
     } finally {
       dom.window.close();
     }
@@ -309,25 +333,42 @@ describe('scan input validation', () => {
     }
   });
 
-  it('names a thrown value that is not an Error `Error`', () => {
+  it('names a thrown value without a readable string `name` `Error`', () => {
     const dom = new JSDOM('<!doctype html><body><p id="only">hi</p></body>');
     try {
-      const rule = defineRule({
-        id: 'test-throws-string',
-        name: 'Throws a string',
+      const fixture = {
         agentImpact: AGENT_IMPACT.ADVISORY,
         selector: 'p',
         rationale: 'test fixture',
         remediation: 'test fixture',
         references: [],
+      };
+      const throwsString = defineRule({
+        ...fixture,
+        id: 'test-throws-string',
+        name: 'Throws a string',
         evaluate() {
           // oxlint-disable-next-line typescript/only-throw-error -- the test needs a non-Error value.
           throw 'plain string';
         },
       });
-      const results = runRules(dom.window.document, [rule]);
+      const throwsHostile = defineRule({
+        ...fixture,
+        id: 'test-throws-hostile',
+        name: 'Throws a value with a throwing name',
+        evaluate() {
+          // oxlint-disable-next-line typescript/only-throw-error -- the test needs a non-Error value.
+          throw {
+            get name(): never {
+              throw new TypeError('name getter');
+            },
+          };
+        },
+      });
+      const results = runRules(dom.window.document, [throwsString, throwsHostile]);
       assert.deepEqual(results.errors, [
         { ruleId: 'honeyguide-test-throws-string', target: '#only', errorName: 'Error' },
+        { ruleId: 'honeyguide-test-throws-hostile', target: '#only', errorName: 'Error' },
       ]);
     } finally {
       dom.window.close();
