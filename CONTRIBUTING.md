@@ -71,17 +71,8 @@ The package and its development tools need Node 24 or later. `.nvmrc` selects No
 ### Git hooks
 
 `npm ci` installs a pre-commit hook with [lefthook](https://lefthook.dev). The hook formats
-the staged files with oxfmt and lints them with oxlint. If your npm config sets
-`ignore-scripts`, npm does not run the install step. Then run `npx lefthook install` once.
-To skip the hook for one commit, set `LEFTHOOK=0`.
-
-### Pull request titles
-
-Pull requests are squash-merged, so the title becomes the commit message on `main`. The
-title must be a [Conventional Commit](https://www.conventionalcommits.org), for example
-`fix: report a missing label on a search field`. A CI job checks the title with commitlint.
-To check a title before you open the PR, run `echo "fix: your title" | npx commitlint`
-(commitlint needs Node 22.12 or later).
+the staged files with oxfmt and lints them with oxlint. To skip the hook for one commit,
+set `LEFTHOOK=0`.
 
 ### Validation tools
 
