@@ -7,7 +7,7 @@ export const highValueSchemaGuidance: GuidanceEntry = {
   meaning:
     'WebSite and WebPage markup gives an agent almost no information. An assistant can do more with the types that describe your entities: products with offers, articles with authors, and questions with answers.',
   steps: [
-    'Add markup for your main entity type: Product and Offer for a shop, Article and Author for a publisher, FAQPage for support pages.',
+    'Add markup for your main entity type. Use Product and Offer for a shop, Article and Author for a publisher, and FAQPage for support pages.',
     'Add BreadcrumbList, so that an agent knows where a page is in your site structure.',
     'Keep the markup equal to the content that the page shows.',
   ],

@@ -167,15 +167,10 @@ function resolve(file, name, seen = new Set()) {
   if (seen.has(key)) return null;
   seen.add(key);
   const found = loadModule(file);
-  const link = linkOf(found, name);
+  const link = found.exports.get(name);
   if (link === undefined) return resolveStar(found, name, seen);
   if (link.source !== null) return resolve(resolveFile(file, link.source), link.name, seen);
   return resolveLocal(found, link.name, seen);
-}
-
-/** Where the file gets `name` from: an export statement, or an import. */
-function linkOf(found, name) {
-  return found.exports.get(name) ?? found.imports.get(name);
 }
 
 /** A declaration in the file, or a name that the file imports and then exports. */

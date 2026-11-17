@@ -426,7 +426,7 @@ describe('MCP probe: quality grading', () => {
       const tools = [{ ...SEARCH_TOOL, description: 'before using any '.repeat(repeats) }];
       return async () => probeMcpQuality(probeContext({ '/api/mcp': mcpServer({ tools }) }));
     };
-    // 20,000 repeats are 340 KB. The response cap of the probe is 512 KiB.
+    // The largest description stays below the response cap of the probe.
     await assertLinearCost('a probe of a repeated description', 20_000, probeOf, async (probe) =>
       probe(),
     );

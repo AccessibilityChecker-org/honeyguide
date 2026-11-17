@@ -153,7 +153,7 @@ function problemLines(check: ReadinessCheck): string[] {
   const { problem } = check;
   if (problem === undefined) return [];
   if (problem === guidance.problem || problem === guidance.partialProblem) return [problem, ''];
-  return [...quoteBlock(problem)];
+  return quoteBlock(problem);
 }
 
 function fixLines(report: ReadinessReport): string[] {

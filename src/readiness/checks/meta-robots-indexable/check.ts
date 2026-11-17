@@ -94,7 +94,7 @@ function metaRobotsIndexable(context: ScanContext): CheckResult {
     evidence:
       declared === ''
         ? `${url} has no robots directive`
-        : `${url} has the robots directives "${declared}", and none of them restricts an index`,
+        : `${url} has the robots directives "${declared}", and none of them restricts a crawler`,
   };
 }
 

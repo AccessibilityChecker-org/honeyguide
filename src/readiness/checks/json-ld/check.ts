@@ -33,6 +33,6 @@ export const jsonLdCheck: CheckDefinition<'json-ld'> = {
   weight: 3,
   audiences: ['ai_search_visibility'],
   remediation:
-    'Add JSON-LD with the Organization and WebSite types to each page, and the Product, Article or FAQPage type where it applies. Of the signals that a machine can read, JSON-LD has the most effect on AI search.',
+    'Add JSON-LD with the Organization and WebSite types to each page. Add the Product, Article or FAQPage type where it applies. Of the signals that a machine can read, JSON-LD has the most effect on AI search.',
   run: jsonLd,
 };

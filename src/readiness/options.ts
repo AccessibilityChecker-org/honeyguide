@@ -21,11 +21,17 @@ export interface ReadinessOptions {
   fetch?: typeof fetch;
   /** Run the active protocol probes (a live MCP session). Default false. */
   probe?: boolean;
-  /** Let the MCP probe contact endpoints on other origins that the target names. Default false. */
+  /**
+   * Let the MCP probe contact endpoints on other origins that the target names. Default false: a
+   * manifest of the site must not select the hosts that your scanner contacts.
+   */
   probeAllowCrossOrigin?: boolean;
   /** The exact hostnames whose cross-origin MCP endpoints the probe may contact. */
   probeEndpointHosts?: readonly string[];
-  /** Let the probe call a tool that does not exist, to grade the error contract. Default false. */
+  /**
+   * Let the probe call a tool that does not exist, to grade the error contract. Default false: a
+   * conforming server rejects the call with no side effect, but the server is not yours.
+   */
   probeCallUnknownTool?: boolean;
   /** Set false to skip the three AI-user-agent homepage fetches. */
   uaProbes?: boolean;
