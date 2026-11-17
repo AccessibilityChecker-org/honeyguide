@@ -145,7 +145,8 @@ interface EnrichedFinding extends Omit<RuleResult, 'honeyguide' | 'impact' | 'no
 
 ### `EnrichedFindingMeta`
 
-The metadata block of an enriched finding. Its fields are null for a rule of another source.
+The metadata block of an enriched finding. For a rule of another source, each field is null and
+`references` is empty.
 
 ```ts
 interface EnrichedFindingMeta {
