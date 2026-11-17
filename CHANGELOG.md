@@ -62,7 +62,9 @@ pages by default, scored from 0 to 100 and mapped to a named tier: `agent-ready`
 document and name the node that stops an agent, each with an `agentImpact` severity
 (blocker, serious, moderate, advisory). `scanDom` is synchronous and sends no request. A rule
 that throws does not stop the scan. The results list the rule in `errors`, and its node is in
-no result list. The rules use one library, `dom-accessibility-api`, for accessible names.
+no result list. A rule that threw on its candidates is not in `inapplicable`, because
+`inapplicable` says that a rule found no candidates. `enrich()` reads and validates the
+`errors` of its input. The rules use one library, `dom-accessibility-api`, for accessible names.
 An optional one-line adapter (`honeyguide/axe`) registers them on an existing axe-core
 setup; axe-core is an optional peer dependency and is never bundled.
 
@@ -118,4 +120,5 @@ The audit has limits, and it sends requests only to the site that you name.
 `--fail-on=<tier|score>` and `--baseline`. `honeyguide explain <check-id>` prints the
 guidance of one check, and `honeyguide verify <domain> <check-id>` runs one check. The CI
 gate compares the tier that the report shows, so `--fail-on=struggling` passes a report
-that shows `operable`. Without `--fail-on`, the gate is `not-ready`.
+that shows `operable`. Without `--fail-on`, the gate is `not-ready`. With `--dom`, the
+text, JSON and Markdown output name each DOM rule that threw, with its error count.
