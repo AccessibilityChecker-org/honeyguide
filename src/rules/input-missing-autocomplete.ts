@@ -291,9 +291,7 @@ export const inputMissingAutocomplete = defineRule({
   selector:
     'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, select',
   matches(node: Element): boolean {
-    const type = (attribute(node, 'type') || 'text').toLowerCase();
-    if (type === 'password' || type === 'search' || type === 'file') return false;
-    return matchingHint(node, labelIndexFor(node.ownerDocument)) !== undefined;
+    return isIdentityField(node, labelIndexFor(node.ownerDocument));
   },
   evaluate(node: Element) {
     const labels = labelIndexFor(node.ownerDocument);
