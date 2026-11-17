@@ -723,9 +723,12 @@ describe('HTTP client: a response that is no redirect', () => {
     assert.equal(cut.failure, null);
   });
 
-  it('does not mark a HEAD response as cut', async () => {
-    const { client } = harness(() => ({ status: 200, chunks: ['ignored'] }));
+  it('does not mark a HEAD response as cut, where a GET of the same body is cut', async () => {
+    const { client } = harness(() => ({ status: 200, chunks: ['x'.repeat(2048)] }), {
+      defaultMaxBytes: 1024,
+    });
     assert.equal((await client.head('https://example.com/')).truncated, false);
+    assert.equal((await client.get('https://example.com/')).truncated, true);
   });
 });
 

@@ -427,20 +427,27 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
       dependenciesFor(sink),
     );
 
-    const { score, dom } = documentOf(sink) as { score: unknown; dom: Record<string, unknown> };
+    const { score, dom, coverage } = documentOf(sink) as {
+      score: unknown;
+      dom: Record<string, unknown>;
+      coverage: { elapsedMs: number };
+    };
     assert.equal(typeof score, 'number', 'the audit result stays');
     assert.equal(dom['stopped'], 'deadline', String(dom['error']));
     assert.equal(code, 22);
     // The comparison is with the other outcome, not with the speed of the
     // machine: the audit used 1,800 ms, so the request waits about 1,200 ms.
-    // A slow machine lets the audit use the whole deadline, or all of it but a
-    // moment. The DOM phase then sends no request, which a DOM phase with a
-    // deadline of its own never does.
+    // A slow machine lets the audit use all of the deadline, or all of it but a
+    // moment. The DOM phase then sends no request. That is correct only when
+    // the audit really left less than the DOM phase needs.
     if (domRequestStarted === 0) {
-      assert.match(
-        String(dom['error']),
-        /the audit used the whole 3000ms deadline|the \d+ms deadline ended before the DOM scan/,
-      );
+      const left = deadlineMs - coverage.elapsedMs;
+      if (String(dom['error']).includes('the audit used the whole')) {
+        assert.ok(left < 500, `the DOM phase skipped with ${left}ms of the deadline left`);
+      } else {
+        assert.match(String(dom['error']), /the \d+ms deadline ended before the DOM scan/);
+        assert.ok(left < 1_000, `the DOM phase stopped with ${left}ms of the deadline left`);
+      }
       return;
     }
     assert.ok(
