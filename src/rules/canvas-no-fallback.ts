@@ -52,8 +52,7 @@ export const canvasNoFallback = defineRule({
     return width * height >= MEANINGFUL_AREA || (width >= 200 && height >= 100);
   },
   evaluate(node: Element) {
-    const hasFallbackContent =
-      (node.textContent ?? '').trim().length > 0 || node.children.length > 0;
+    const hasFallbackContent = node.textContent.trim().length > 0 || node.children.length > 0;
     const hasName = node.hasAttribute('aria-label') || node.hasAttribute('aria-labelledby');
     this.data({ hasFallbackContent, hasName });
     if (hasFallbackContent) return true; // fallback content in the sub-DOM: operable
