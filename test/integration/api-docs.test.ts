@@ -1,5 +1,5 @@
 /**
- * `scripts/docs/generate-api-docs.mjs` against the built type declarations.
+ * `scripts/generate-api-docs.mjs` against the built type declarations.
  *
  * The script writes one page for each entry point of the package. The test
  * compares each page with the names that the built entry point exports.
@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const SCRIPT = join(ROOT, 'scripts/docs/generate-api-docs.mjs');
+const SCRIPT = join(ROOT, 'scripts/generate-api-docs.mjs');
 
 interface TypedTarget {
   readonly types: string;
