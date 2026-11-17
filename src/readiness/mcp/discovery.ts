@@ -100,7 +100,7 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
     for (const url of mcpUrlsIn(llms.body)) add(url, 'target-supplied');
   }
   // The storefront platform wrote this into the page, so it is target-supplied.
-  add(storefrontMcp(context)?.endpoint ?? undefined, 'target-supplied');
+  add(storefrontMcp(context)?.endpoint, 'target-supplied');
 
   add(`${base}/api/mcp`, 'origin-derived');
   add(`${base}/mcp`, 'origin-derived');
