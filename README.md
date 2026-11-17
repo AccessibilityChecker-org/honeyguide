@@ -358,6 +358,10 @@ for (const violation of results.violations) {
 }
 ```
 
+A rule that throws on a node does not stop the scan. The node is in no result list, and
+`results.errors` has one entry with the `ruleId`, the `target` and the `errorName`. An empty
+`errors` list means that each rule ran on each node.
+
 | Rule                                     | Agent impact | What it finds                                                                       |
 | ---------------------------------------- | ------------ | ----------------------------------------------------------------------------------- |
 | `honeyguide-nonsemantic-control`         | blocker      | `<div onclick>` used as a button, which the accessibility tree does not show        |
@@ -392,7 +396,7 @@ await page.addScriptTag({ path: require.resolve('honeyguide/browser-bundle') });
 const results = await page.evaluate(() => window.Honeyguide.scanSerializable(document));
 ```
 
-`scanSerializable` returns only values that `page.evaluate` can return. The bundle
+`scanSerializable` returns only values that `page.evaluate` can return, `errors` included. The bundle
 contains `dom-accessibility-api` and no other library. It does not use Node, and it does
 not contain the readiness audit, so it cannot send a network request from a page. A
 working example is in [examples/scan-url.js](./examples/scan-url.js).

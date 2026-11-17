@@ -38,16 +38,6 @@ Audit a site's agent readiness.
 function checkReadiness(site: string, options?: ReadinessOptions): Promise<ReadinessReport>;
 ```
 
-### `defineChecks`
-
-Keeps the id of each definition as a literal type, so `CheckId` is a union of the ids.
-
-```ts
-function defineChecks<Id extends string>(
-  checks: readonly CheckDefinition<Id>[],
-): readonly CheckDefinition<Id>[];
-```
-
 ### `labelForTier`
 
 The label of a tier for a report.
@@ -152,10 +142,10 @@ const AUDIENCES: Readonly<Record<AudienceKey, {
 
 ### `CHECKS`
 
-The full check registry. To add a check, add its folder, then one line to each list here.
+The metadata of each check, in the order of the report.
 
 ```ts
-const CHECKS: readonly CheckDefinition[];
+const CHECKS: readonly CheckMeta[];
 ```
 
 ### `CORE_POINTS`
@@ -185,10 +175,10 @@ const EMERGING_CAP = 5;
 
 ### `EMERGING_SIGNALS`
 
-The emerging signals, in report order.
+The metadata of each emerging signal, in the order of the report.
 
 ```ts
-const EMERGING_SIGNALS: readonly EmergingDefinition[];
+const EMERGING_SIGNALS: readonly EmergingMeta[];
 ```
 
 ### `EXTENDED_POINTS`
@@ -229,39 +219,6 @@ Which checks feed each audience sub-score. A check in none is foundational.
 
 ```ts
 const PROFILES: Readonly<Record<AudienceKey, readonly CheckId[]>>;
-```
-
-### `RESOURCE_PATHS`
-
-The paths that the origin scan fetches once for all checks.
-
-```ts
-const RESOURCE_PATHS: {
-    readonly llms: '/llms.txt';
-    readonly llmsFull: '/llms-full.txt';
-    readonly agentsMd: '/AGENTS.md';
-    readonly openapi: '/openapi.json';
-    readonly openapiWellKnown: '/.well-known/openapi.json';
-    readonly openapiYaml: '/openapi.yaml';
-    readonly swagger: '/swagger.json';
-    readonly apiDocs: '/api-docs';
-    readonly mcpJson: '/.well-known/mcp.json';
-    readonly mcpCard: '/.well-known/mcp/server-card.json';
-    readonly a2aCard: '/.well-known/agent-card.json';
-    readonly agentsJson: '/.well-known/agents.json';
-    readonly apiCatalog: '/.well-known/api-catalog';
-    readonly ucp: '/.well-known/ucp';
-    readonly acp: '/.well-known/acp.json';
-    readonly botAuth: '/.well-known/http-message-signatures-directory';
-    readonly skills: '/.well-known/skills/index.json';
-    readonly webmcp: '/.well-known/webmcp.json';
-    readonly oauthAuthorizationServer: '/.well-known/oauth-authorization-server';
-    readonly openidConfiguration: '/.well-known/openid-configuration';
-    readonly oauthProtectedResource: '/.well-known/oauth-protected-resource';
-    readonly x402: '/.well-known/x402';
-    readonly pricing: '/pricing';
-    readonly cartPage: '/cart';
-};
 ```
 
 ### `SCORING_VERSION`
@@ -307,24 +264,6 @@ interface BucketSummary {
 }
 ```
 
-### `CheckDefinition`
-
-```ts
-interface CheckDefinition<Id extends string = CheckId> {
-  readonly id: Id;
-  readonly name: string;
-  readonly category: CheckCategory;
-  readonly bucket: CheckBucket;
-  readonly weight: number;
-  /** The audiences whose sub-score counts this check. A check with none is foundational. */
-  readonly audiences: readonly AudienceKey[];
-  /** True when the check sends requests about the origin at check time. */
-  readonly probesOrigin?: true;
-  readonly remediation: string;
-  run(context: ScanContext): CheckResult | Promise<CheckResult>;
-}
-```
-
 ### `CheckGuidance`
 
 ```ts
@@ -340,18 +279,22 @@ interface CheckGuidance {
 }
 ```
 
-### `CheckResult`
+### `CheckMeta`
 
-The return value of a check.
+The plain metadata of a check, as `CHECKS` publishes it.
 
 ```ts
-interface CheckResult {
-  readonly status: CheckStatus;
-  readonly evidence: string;
-  /** The heading for this result, when the cause is not the cause that the guidance describes. */
-  readonly problem?: string;
-  /** The check found something that it cannot grade. The report marks the check unmeasured. */
-  readonly unmeasured?: true;
+interface CheckMeta {
+  readonly id: CheckId;
+  readonly name: string;
+  readonly category: CheckCategory;
+  readonly bucket: CheckBucket;
+  readonly weight: number;
+  /** The audiences whose sub-score counts this check. A check with none is foundational. */
+  readonly audiences: readonly AudienceKey[];
+  /** True when the check sends requests about the origin at check time. */
+  readonly probesOrigin?: true;
+  readonly remediation: string;
 }
 ```
 
@@ -380,12 +323,13 @@ interface CodeSample {
 }
 ```
 
-### `EmergingDefinition`
+### `EmergingMeta`
+
+The plain metadata of an emerging signal, as `EMERGING_SIGNALS` publishes it.
 
 ```ts
-interface EmergingDefinition {
+interface EmergingMeta {
   readonly id: string;
-  detect(context: ScanContext): string | null;
 }
 ```
 
@@ -416,28 +360,6 @@ interface GuidanceEntry {
     readonly url: string;
   };
   readonly wcag?: WcagLink;
-}
-```
-
-### `InteriorPage`
-
-```ts
-interface InteriorPage {
-  readonly url: string;
-  readonly response: HttpResponse;
-  readonly document: HtmlDocument;
-}
-```
-
-### `JsonLdSummary`
-
-```ts
-interface JsonLdSummary {
-  readonly blocks: number;
-  readonly types: ReadonlySet<string>;
-  readonly invalid: number;
-  readonly organization: Readonly<Record<string, unknown>> | null;
-  readonly hasDateModified: boolean;
 }
 ```
 
@@ -472,39 +394,6 @@ interface McpReport {
 }
 ```
 
-### `OpenApiSummary`
-
-```ts
-interface OpenApiSummary {
-  /** The URL that answered with the document. */
-  readonly url: string;
-  readonly operationCount: number;
-  readonly operationIdPercent: number;
-  /** The operation ids that occur more than once. OpenAPI requires each id to be unique. */
-  readonly duplicateOperationIds: readonly string[];
-  readonly describedPercent: number;
-  readonly typedErrorPercent: number;
-  readonly scopes: readonly string[];
-  /** The first error from the validator, or null when the document is valid. */
-  readonly validationProblem: string | null;
-  /** The `openapi` version when the validator has no schema for it, else null. */
-  readonly unvalidatedVersion: string | null;
-}
-```
-
-### `OriginProbes`
-
-The check-time requests for facts about the origin, shared by all its page scans. Each field
-holds a promise, so two checks send one request.
-
-```ts
-interface OriginProbes {
-  readonly links: Map<string, Promise<HttpResponse>>;
-  apiError: Promise<HttpResponse> | null;
-  jsonRpc: Promise<HttpResponse> | null;
-}
-```
-
 ### `OriginScan`
 
 The result of `scanOrigin`: the reusable half of a scan.
@@ -520,17 +409,18 @@ interface OriginScan {
     'pagesSampled' | 'requestsMade' | 'bytesRead' | 'elapsedMs'
   >;
   readonly warnings: readonly string[];
+  /** The material that `scanPage` reads. A caller can keep it and pass it on, but not read it. */
+  readonly state: OriginState;
 }
 ```
 
-### `PageAccess`
+### `OriginState`
+
+The scan state of an origin. Opaque: only `scanOrigin` makes one, and only `scanPage` reads it.
 
 ```ts
-interface PageAccess {
-  readonly access: SiteAccess;
-  readonly status: number;
-  /** The bot-protection vendor, when the response names it. */
-  readonly vendor: string | null;
+interface OriginState {
+  readonly [originStateBrand]: never;
 }
 ```
 
@@ -709,101 +599,6 @@ interface ReportBuckets {
 }
 ```
 
-### `ResolvedReadinessOptions`
-
-The scan options after validation, with the defaults filled in.
-
-```ts
-interface ResolvedReadinessOptions {
-  readonly probe: boolean;
-  readonly probeAllowCrossOrigin: boolean;
-  readonly probeEndpointHosts: readonly string[];
-  readonly probeCallUnknownTool: boolean;
-  readonly uaProbes: boolean;
-  readonly timeoutMs: number;
-  readonly deadlineMs: number;
-  readonly maxTotalBytes: number;
-  readonly maxRequests: number;
-  readonly maxConcurrent: number;
-  readonly maxResponseBytes: number;
-  readonly interiorPageLimit: number;
-  /**
-   * True for the first step of `verifyCheck`: the scan sends the request for
-   * the homepage and turns each other request away.
-   */
-  readonly homepageOnly: boolean;
-  /** The `onProgress` callback of the caller, or a function that does nothing. It never throws. */
-  readonly onProgress: (progress: ScanProgress) => void;
-  readonly probePage:
-    | ((
-        url: string,
-        context: {
-          readonly signal: AbortSignal;
-        },
-      ) => Promise<PageProbeResult | undefined>)
-    | null;
-}
-```
-
-### `ResourceAccess`
-
-Records when a check reads a response for a request that the scan did not send.
-
-```ts
-interface ResourceAccess {
-  reset(): void;
-  note(reason?: string): void;
-  touched(): boolean;
-  reason(): string | null;
-}
-```
-
-### `ScanContext`
-
-The data that a check reads. `buildPageContext` makes one for each scanned page.
-
-```ts
-interface ScanContext {
-  readonly origin: string;
-  /** The origin of the homepage after redirects, for example the `www` host of an apex domain. */
-  readonly finalOrigin: string;
-  readonly http: HttpClient;
-  readonly budget: ScanBudget;
-  readonly options: ResolvedReadinessOptions;
-  /** The response for the scanned page, which is the origin homepage only on a homepage scan. */
-  readonly page: HttpResponse;
-  /** The response for the origin homepage, on every scan. */
-  readonly originHome: HttpResponse;
-  readonly robots: HttpResponse;
-  readonly notFound: HttpResponse;
-  /** The answer of the typed host to the missing path, when a trust page came from that host. */
-  readonly typedNotFound: HttpResponse;
-  readonly markdown: HttpResponse;
-  readonly sitemap: SitemapReport;
-  readonly about: HttpResponse;
-  readonly contact: HttpResponse;
-  readonly privacy: HttpResponse;
-  /** True for each trust page that is a real page of the site. */
-  readonly trustPagesVerified: Readonly<Record<TrustPageKind, boolean>>;
-  readonly resources: ResourceMap;
-  /** The responses of the API descriptions that the `Link` header of the homepage names. */
-  readonly linkedApiDescriptions: readonly HttpResponse[];
-  readonly uaProbes: readonly UaProbe[] | null;
-  readonly interiorPages: readonly InteriorPage[];
-  readonly access: ResourceAccess;
-  readonly originProbes: OriginProbes;
-  readonly document: HtmlDocument;
-  readonly html: string;
-  readonly text: string;
-  readonly headings: readonly Heading[];
-  readonly jsonLd: JsonLdSummary;
-  readonly openapi: OpenApiSummary | null;
-  mcpReport: McpReport | null;
-  pageProbe: PageProbeResult | null;
-  readonly warnings: string[];
-}
-```
-
 ### `ScanCoverage`
 
 ```ts
@@ -817,38 +612,6 @@ interface ScanCoverage {
 }
 ```
 
-### `SitemapReport`
-
-```ts
-interface SitemapReport {
-  /** The `Sitemap:` URLs that robots.txt declares, in order. */
-  readonly declared: readonly string[];
-  readonly source: string | null;
-  readonly sourceDeclared: boolean;
-  readonly isIndex: boolean;
-  /** The page URLs, from the sitemap or from the children of an index. */
-  readonly urls: readonly string[];
-  readonly samples: readonly SitemapSample[];
-  /** The reason that the scan could not read each sitemap URL that it tried. */
-  readonly problems: readonly string[];
-  /** True when a tried URL is a gzip file, which the scanner does not decompress. */
-  readonly compressed: boolean;
-  /** True when the budget or the URL policy stopped a request that this report needed. */
-  readonly incomplete: boolean;
-}
-```
-
-### `SitemapSample`
-
-```ts
-interface SitemapSample {
-  readonly url: string;
-  readonly ok: boolean;
-  /** The answer in words, such as `HTTP 404` or `no response: timed out`. */
-  readonly status: string;
-}
-```
-
 ### `TierBand`
 
 One tier, with the lowest score that reaches it.
@@ -858,15 +621,6 @@ interface TierBand {
   readonly minimum: number;
   readonly id: Tier;
   readonly label: string;
-}
-```
-
-### `UaProbe`
-
-```ts
-interface UaProbe {
-  readonly name: string;
-  readonly response: HttpResponse;
 }
 ```
 
@@ -918,10 +672,48 @@ type CheckCategory =
 
 ### `CheckId`
 
-The id of a check, from the check definitions.
+The id of a check, in the order of the report. The check registry does not compile with an id
+outside this union, and a test fails when an id here has no check.
 
 ```ts
-type CheckId = (typeof DEFINITIONS)[number]['id'];
+type CheckId =
+  | 'http-accessibility'
+  | 'meta-robots-indexable'
+  | 'agent-ua-reachability'
+  | 'ai-crawler-access'
+  | 'sitemap'
+  | 'agent-friendly-404'
+  | 'redirect-hygiene'
+  | 'server-rendered-content'
+  | 'document-metadata'
+  | 'heading-hierarchy'
+  | 'semantic-landmarks'
+  | 'link-text-quality'
+  | 'img-alt-coverage'
+  | 'interior-pages-render'
+  | 'https-transport'
+  | 'security-headers'
+  | 'llms-txt'
+  | 'llms-quality'
+  | 'agents-md'
+  | 'markdown-negotiation'
+  | 'json-ld'
+  | 'high-value-schema'
+  | 'org-schema-completeness'
+  | 'trust-pages'
+  | 'content-freshness'
+  | 'context-budget'
+  | 'openapi-spec'
+  | 'openapi-quality'
+  | 'oauth-discovery'
+  | 'scoped-permissions'
+  | 'json-error-responses'
+  | 'mcp-discovery'
+  | 'a2a-agent-card'
+  | 'agents-json'
+  | 'pricing-discoverable'
+  | 'cart-reachable'
+  | 'commerce-protocol';
 ```
 
 ### `CheckStatus`
@@ -936,18 +728,6 @@ type CheckStatus = 'pass' | 'partial' | 'fail' | 'na';
 
 ```ts
 type Impact = 'high' | 'medium' | 'low';
-```
-
-### `ResourceKey`
-
-```ts
-type ResourceKey = keyof typeof RESOURCE_PATHS;
-```
-
-### `ResourceMap`
-
-```ts
-type ResourceMap = Readonly<Record<ResourceKey, HttpResponse>>;
 ```
 
 ### `ScanProgress`
@@ -971,23 +751,8 @@ type ScanProgress =
     };
 ```
 
-### `SiteAccess`
-
-Could the scanner read the page? `challenged`: a bot challenge. `forbidden`: HTTP 401 or 403.
-`unreachable`: no response. A report has `ok`, and an error carries the other values.
-
-```ts
-type SiteAccess = 'ok' | 'challenged' | 'forbidden' | 'unreachable';
-```
-
 ### `Tier`
 
 ```ts
 type Tier = 'agent-ready' | 'operable' | 'struggling' | 'not-ready';
-```
-
-### `TrustPageKind`
-
-```ts
-type TrustPageKind = 'about' | 'contact' | 'privacy';
 ```
