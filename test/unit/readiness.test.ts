@@ -472,7 +472,7 @@ describe('readiness: API-surface detection', () => {
     }
   });
 
-  it('counts developer. and api. only as the first label of another host', async () => {
+  it('counts developer. and api. only as the first label of a subdomain', async () => {
     const home = docsHome(`<p>Read the API docs.</p>
       <a href="https://fordevelopers.acme.example/">Jobs</a>
       <a href="https://openapi.acme.example/">Tools</a>`);
