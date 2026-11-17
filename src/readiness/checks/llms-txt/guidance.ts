@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const llmsTxtGuidance: GuidanceEntry = {
   problem: 'The site has no llms.txt, so no file tells a model what you offer and where',

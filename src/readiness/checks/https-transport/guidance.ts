@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const httpsTransportGuidance: GuidanceEntry = {
   problem: 'The site uses HTTPS without HSTS, so an attacker can change the first request to HTTP',

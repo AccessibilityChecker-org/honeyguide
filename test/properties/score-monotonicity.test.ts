@@ -14,7 +14,7 @@ import { describe, it } from 'vitest';
 
 import { BudgetExceededError, TargetUnreachableError } from '../../src/errors.js';
 import { TIERS, checkReadiness } from '../../src/readiness/index.js';
-import type { ReadinessReport } from '../../src/readiness/types.js';
+import type { ReadinessReport } from '../../src/readiness/report.js';
 import { GOOD_ROUTES, MINIMAL_HOME, RICH_HOME } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
 import { routedFetch } from '../support/readiness.js';

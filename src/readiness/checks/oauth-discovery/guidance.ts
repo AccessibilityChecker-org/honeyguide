@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const oauthDiscoveryGuidance: GuidanceEntry = {
   problem: 'An agent cannot find your authorization endpoints without help from a person',

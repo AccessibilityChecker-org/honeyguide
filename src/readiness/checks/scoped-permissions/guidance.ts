@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const scopedPermissionsGuidance: GuidanceEntry = {
   problem: 'You do not publish your OAuth scopes, so an agent must ask for all access or for none',

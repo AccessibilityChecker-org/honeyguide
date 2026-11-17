@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { isPlausibleDate } from '../../analysis/json-ld.js';
 
 function isDateLike(value: string | undefined): boolean {

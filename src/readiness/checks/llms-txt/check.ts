@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { describeMissing, describeResponse, looksLikeText } from '../../analysis/responses.js';
 import { byteLength } from '../shared.js';
 

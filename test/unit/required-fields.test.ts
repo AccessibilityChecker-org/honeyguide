@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { REQUIRED_FIELDS } from '../../src/readiness/required-fields.js';
-import { RESOURCE_PATHS, type ReadinessReport } from '../../src/readiness/types.js';
+import { type ReadinessReport } from '../../src/readiness/report.js';
+import { RESOURCE_PATHS } from '../../src/readiness/scan-types.js';
 import { checksById, scanRoutes } from '../support/readiness.js';
 
 /** A value that every field accepts as present. `payment` also feeds the AP2 signal. */

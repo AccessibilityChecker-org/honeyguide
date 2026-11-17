@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const imgAltCoverageGuidance: GuidanceEntry = {
   problem: 'Images have no alternative text, so an agent does not get their information',

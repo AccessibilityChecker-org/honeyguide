@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { PROBE_USER_AGENTS, checkReadiness } from '../../src/readiness/index.js';
-import type { CheckId, ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
+import type { CheckId, ReadinessCheck, ReadinessReport } from '../../src/readiness/report.js';
 import { honeyguideError } from '../support/errors.js';
 import { APP_SHELL, GOOD_ROUTES, MINIMAL_HOME, RICH_HOME } from '../support/fixtures.js';
 import { fetchWith, stubResolver } from '../support/net.js';

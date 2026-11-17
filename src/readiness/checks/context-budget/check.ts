@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 
 const CONTEXT_BUDGET_CHARS = 100_000;
 

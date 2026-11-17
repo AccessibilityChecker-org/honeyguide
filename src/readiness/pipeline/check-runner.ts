@@ -1,17 +1,16 @@
 import { errorMessage } from '../../errors.js';
-import { CHECKS, GUIDANCE } from '../checks/registry.js';
+import { GUIDANCE } from '../checks/guidance.js';
+import { CHECK_DEFINITIONS } from '../checks/registry.js';
 import { checkImpact } from '../scoring/buckets.js';
 import { describeResponse } from '../analysis/responses.js';
 import type {
-  CheckDefinition,
   CheckGuidance,
   CheckId,
-  CheckResult,
   CheckStatus,
   GuidanceEntry,
   ReadinessCheck,
-  ScanContext,
-} from '../types.js';
+} from '../report.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../scan-types.js';
 
 /**
  * The checks that grade only the HTML of the page. A page that does not answer
@@ -32,13 +31,13 @@ const PAGE_HTML_CHECKS: ReadonlySet<CheckId> = new Set<CheckId>([
 
 export async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
   const results: ReadinessCheck[] = [];
-  for (const [position, definition] of CHECKS.entries()) {
+  for (const [position, definition] of CHECK_DEFINITIONS.entries()) {
     results.push(await runCheckAt(context, definition, position));
   }
   return results;
 }
 
-/** Report the progress of a check, `position` being its index in `CHECKS`, then run it. */
+/** Report the progress of a check, `position` being its index in `CHECK_DEFINITIONS`, then run it. */
 export async function runCheckAt(
   context: ScanContext,
   definition: CheckDefinition,
@@ -49,7 +48,7 @@ export async function runCheckAt(
     id: definition.id,
     name: definition.name,
     index: position + 1,
-    total: CHECKS.length,
+    total: CHECK_DEFINITIONS.length,
   });
   return unreadPage(context, definition) ?? (await runOneCheck(context, definition));
 }

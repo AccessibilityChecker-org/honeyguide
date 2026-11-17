@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import type { EmergingSignal } from '../../src/readiness/types.js';
+import type { EmergingSignal } from '../../src/readiness/report.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import type { Routes } from '../support/readiness.js';
 import { scanRoutes } from '../support/readiness.js';

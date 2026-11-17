@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { describeResponse } from '../../analysis/responses.js';
 
 function agentFriendly404(context: ScanContext): CheckResult {

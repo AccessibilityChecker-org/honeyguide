@@ -27,7 +27,7 @@ import {
 import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
 import { AWKWARD_CHARACTERS, assertSameBehaviour } from '../support/differential.js';
 import { DOM_CORPUS } from '../support/dom-corpus.js';
-import type { ScanContext } from '../../src/readiness/types.js';
+import type { ScanContext } from '../../src/readiness/scan-types.js';
 import { partialResponse, partialContext } from '../support/readiness.js';
 
 /** The pattern that `linkTargetMentionsApi` must agree with. */

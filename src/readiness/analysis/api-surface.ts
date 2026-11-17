@@ -1,6 +1,6 @@
 import type { HtmlDocument } from '../../html/document.js';
 import type { HttpResponse } from '../../net/http-client.js';
-import type { ScanContext } from '../types.js';
+import type { ScanContext } from '../scan-types.js';
 import { REQUIRED_FIELDS } from '../required-fields.js';
 import { isUsefulJsonDocument } from './json.js';
 import { linkTargets } from './markdown.js';

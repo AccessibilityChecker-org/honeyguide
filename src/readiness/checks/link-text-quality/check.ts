@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 
 const GENERIC_LINK_TEXT: ReadonlySet<string> = new Set([
   'click here',

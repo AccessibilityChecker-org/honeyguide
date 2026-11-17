@@ -8,7 +8,8 @@
 import { checkReadiness } from '../../src/readiness/index.js';
 import type { ReadinessOptions } from '../../src/readiness/index.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
-import type { ReadinessCheck, ReadinessReport, ScanContext } from '../../src/readiness/types.js';
+import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/report.js';
+import type { ScanContext } from '../../src/readiness/scan-types.js';
 import type { RecordedRequest, StubResponseSpec } from './net.js';
 import { fetchWith, stubFetch, stubResolver } from './net.js';
 

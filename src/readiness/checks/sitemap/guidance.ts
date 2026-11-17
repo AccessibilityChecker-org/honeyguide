@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const sitemapGuidance: GuidanceEntry = {
   problem: 'The site has no XML sitemap, so an agent finds only the pages that have links',

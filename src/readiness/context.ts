@@ -9,10 +9,10 @@ import type { HtmlDocument } from '../html/document.js';
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { carriesNoEvidence, originOf } from '../net/http-client.js';
 import { NO_ADDRESS_REASONS } from '../net/url-policy.js';
+import { type McpReport } from './report.js';
 import {
   RESOURCE_PATHS,
   type InteriorPage,
-  type McpReport,
   type OriginProbes,
   type ResourceKey,
   type ResourceAccess,
@@ -24,7 +24,7 @@ import {
   type SitemapReport,
   type TrustPageKind,
   type UaProbe,
-} from './types.js';
+} from './scan-types.js';
 import { apiDescriptionLinks } from './link-header.js';
 import { classifyAccess } from './bot-protection.js';
 import { fetchSitemap } from './sitemap.js';

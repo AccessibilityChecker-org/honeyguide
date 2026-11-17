@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { describeResponse } from '../../analysis/responses.js';
 
 function httpAccessibility(context: ScanContext): CheckResult {

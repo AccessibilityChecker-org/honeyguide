@@ -10,7 +10,7 @@
  */
 
 import { GUIDANCE } from '../readiness/index.js';
-import type { Impact, ReadinessCheck, ReadinessReport } from '../readiness/types.js';
+import type { Impact, ReadinessCheck, ReadinessReport } from '../readiness/report.js';
 import { meta } from '../registry.js';
 import type { AgentImpact } from '../severity.js';
 import { VERSION } from '../version.js';

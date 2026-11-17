@@ -1,5 +1,5 @@
 import type { HttpResponse } from '../../../net/http-client.js';
-import type { CheckDefinition, CheckResult, ScanContext, TrustPageKind } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext, TrustPageKind } from '../../scan-types.js';
 import { describeMissing } from '../../analysis/responses.js';
 
 function trustPages(context: ScanContext): CheckResult {

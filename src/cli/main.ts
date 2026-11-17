@@ -26,7 +26,7 @@ import type {
   ReadinessCheck,
   ReadinessReport,
   ScanProgress,
-} from '../readiness/types.js';
+} from '../readiness/report.js';
 import { BOLD, CYAN, DIM, GREEN, RED, RESET, YELLOW } from './ansi.js';
 import {
   EXIT,

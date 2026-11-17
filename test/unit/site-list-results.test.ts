@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import type { ReadinessReport } from '../../src/readiness/types.js';
+import type { ReadinessReport } from '../../src/readiness/report.js';
 import type { Routes } from '../support/readiness.js';
 import { requireCheck, scanRoutes } from '../support/readiness.js';
 

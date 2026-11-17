@@ -7,7 +7,7 @@
 import type { HttpClient, HttpResponse } from '../net/http-client.js';
 import { carriesNoEvidence } from '../net/http-client.js';
 import { describeStatus } from './analysis/responses.js';
-import type { SitemapReport, SitemapSample } from './types.js';
+import type { SitemapReport, SitemapSample } from './scan-types.js';
 
 /** The declared sitemaps that the scan tries before `/sitemap.xml`. A site can declare hundreds. */
 const MAX_DECLARED_SITEMAPS = 3;

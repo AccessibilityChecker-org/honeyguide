@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const securityHeadersGuidance: GuidanceEntry = {
   problem: 'The basic security headers are missing, so an agent cannot rate the site as safe',

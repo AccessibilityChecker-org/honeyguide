@@ -1,4 +1,3 @@
-import { EMERGING_CAP } from '../emerging.js';
 import type {
   BucketSummary,
   CheckBucket,
@@ -6,7 +5,10 @@ import type {
   Impact,
   ReadinessCheck,
   ReportBuckets,
-} from '../types.js';
+} from '../report.js';
+
+/** The maximum number of points from emerging signals. */
+export const EMERGING_CAP = 5;
 
 /** The points of the core bucket. A test checks that the core weights sum to this value. */
 export const CORE_POINTS = 75;

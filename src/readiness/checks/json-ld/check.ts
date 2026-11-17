@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { isOrganizationType } from '../../organization-types.js';
 
 function jsonLd(context: ScanContext): CheckResult {

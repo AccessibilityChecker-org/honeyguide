@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { SCORED_BOTS } from '../../bots.js';
 
 /** Each directive name that the robots meta tag and `X-Robots-Tag` define. */

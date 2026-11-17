@@ -1,6 +1,7 @@
 import { BudgetExceededError, TargetUnreachableError } from '../../errors.js';
 import { isInapplicable } from '../scoring/buckets.js';
-import type { ReadinessCheck, ScanContext } from '../types.js';
+import type { ReadinessCheck } from '../report.js';
+import type { ScanContext } from '../scan-types.js';
 
 /**
  * With each check `na`, the report would give score 0 to a site that the scan did not measure. A

@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const agentUaReachabilityGuidance: GuidanceEntry = {
   problem: 'Your site blocks or challenges requests from AI agents',

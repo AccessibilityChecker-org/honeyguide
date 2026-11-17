@@ -1,5 +1,5 @@
 import type { HtmlDocument } from '../../../html/document.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { describeResponse } from '../../analysis/responses.js';
 
 /** The text of a page with content: an H1 then gives a pass. */

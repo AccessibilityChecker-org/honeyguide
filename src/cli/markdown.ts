@@ -15,7 +15,7 @@ import type {
   McpReport,
   ReadinessCheck,
   ReadinessReport,
-} from '../readiness/types.js';
+} from '../readiness/report.js';
 import type { BaselineChange } from './baseline.js';
 import { STATUS_WORDS, statusWord, wasRedirected } from './status.js';
 import { visible } from './terminal.js';

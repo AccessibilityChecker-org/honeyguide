@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const trustPagesGuidance: GuidanceEntry = {
   problem: 'The about, contact or privacy URL does not give a page with content of its own',

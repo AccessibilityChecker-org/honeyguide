@@ -13,7 +13,7 @@ import SwaggerParser from '@apidevtools/swagger-parser';
 import { describe, it, vi } from 'vitest';
 
 import { parseOpenApi } from '../../src/readiness/analysis/openapi.js';
-import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
+import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/report.js';
 import { RICH_HOME } from '../support/fixtures.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { checksById, scanRoutes, partialResponse } from '../support/readiness.js';

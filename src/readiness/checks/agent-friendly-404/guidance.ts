@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const agentFriendly404Guidance: GuidanceEntry = {
   problem: 'A missing page answers with status 200, so an agent reads the error page as content',

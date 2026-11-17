@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const jsonLdGuidance: GuidanceEntry = {
   problem: 'The page has no structured data, so an agent must derive your facts from the layout',

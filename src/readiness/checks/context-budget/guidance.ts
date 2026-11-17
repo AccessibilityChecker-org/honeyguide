@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const contextBudgetGuidance: GuidanceEntry = {
   problem: 'A page has more text than a model can read in one pass',

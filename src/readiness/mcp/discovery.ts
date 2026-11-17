@@ -3,7 +3,7 @@ import { storefrontMcp } from '../analysis/storefront-mcp.js';
 import type { HttpResponse } from '../../net/http-client.js';
 import { originOf } from '../../net/http-client.js';
 import { asRecord, isRecord, parseJsonValue } from '../../validate.js';
-import type { ScanContext } from '../types.js';
+import type { ScanContext } from '../scan-types.js';
 
 const MAX_ENDPOINTS = 5;
 

@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const linkTextQualityGuidance: GuidanceEntry = {
   problem: 'The link texts do not name their targets, so an agent cannot select a link',

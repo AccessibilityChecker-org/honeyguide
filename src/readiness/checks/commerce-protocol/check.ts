@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { describeUcp, looksLikeCommerce } from '../../analysis/commerce.js';
 import { isUsefulJsonDocument } from '../../analysis/json.js';
 import { describeMissing } from '../../analysis/responses.js';

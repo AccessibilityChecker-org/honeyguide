@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext, SitemapReport } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext, SitemapReport } from '../../scan-types.js';
 
 /** The host of the final homepage URL, when it is not the typed host. The evidence names it. */
 function landedHost(context: ScanContext): string | null {

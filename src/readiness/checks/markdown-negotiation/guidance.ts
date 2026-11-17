@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const markdownNegotiationGuidance: GuidanceEntry = {
   problem: 'An agent that asks for Markdown gets HTML with layout and scripts',

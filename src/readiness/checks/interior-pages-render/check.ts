@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { isChallengePage } from '../../bot-protection.js';
 
 /** The least text of a sampled page that renders its content in the HTML. */

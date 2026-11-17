@@ -12,7 +12,7 @@ import { describe, it } from 'vitest';
 import { stripJsCommentsAndStrings } from '../../src/readiness/emerging.js';
 import { scanOrigin, scanPage as scanSitePage } from '../../src/readiness/index.js';
 import type { ReadinessOptions } from '../../src/readiness/index.js';
-import type { EmergingSignal, ReadinessReport } from '../../src/readiness/types.js';
+import type { EmergingSignal, ReadinessReport } from '../../src/readiness/report.js';
 import { assertLinearCost } from '../support/cost.js';
 import { MINIMAL_HOME } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';

@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const documentMetadataGuidance: GuidanceEntry = {
   problem: 'The page does not have a complete title, description and canonical URL',

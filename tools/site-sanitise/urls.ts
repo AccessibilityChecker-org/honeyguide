@@ -1,5 +1,5 @@
 /** The URLs of a recording: each path segment that can name a person becomes a number. */
-import { RESOURCE_PATHS } from '../../src/readiness/types.js';
+import { RESOURCE_PATHS } from '../../src/readiness/scan-types.js';
 import { KEPT_TERMS, maskText } from './text.js';
 
 export type UrlMapper = (url: string, base?: string) => string;

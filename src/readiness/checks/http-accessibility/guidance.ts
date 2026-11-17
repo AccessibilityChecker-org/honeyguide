@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const httpAccessibilityGuidance: GuidanceEntry = {
   problem: 'Your homepage does not answer a plain HTTP request with a page',

@@ -2,7 +2,7 @@ import { errorMessage } from '../../errors.js';
 import type { HttpClient } from '../../net/http-client.js';
 import { isRecord } from '../../validate.js';
 import { classifyAccess } from '../bot-protection.js';
-import { CHECKS } from '../checks/registry.js';
+import { CHECK_DEFINITIONS } from '../checks/registry.js';
 import { buildPageContext } from '../context.js';
 import type { OriginContext } from '../context.js';
 import { collectEmerging } from '../emerging.js';
@@ -10,12 +10,8 @@ import { roundToTenth, scoreBuckets } from '../scoring/buckets.js';
 import { computeProfiles } from '../scoring/profiles.js';
 import { applyTier } from '../scoring/tiers.js';
 import { SCORING_VERSION } from '../scoring/version.js';
-import type {
-  PageProbeResult,
-  ReadinessReport,
-  ResolvedReadinessOptions,
-  ScanContext,
-} from '../types.js';
+import type { PageProbeResult, ReadinessReport } from '../report.js';
+import type { ResolvedReadinessOptions, ScanContext } from '../scan-types.js';
 import { assertReadable } from './access.js';
 import { runChecks } from './check-runner.js';
 import { assertEnoughMeasured, assertSomethingMeasured } from './coverage.js';
@@ -80,7 +76,7 @@ export async function pageReport(http: HttpClient, scan: PageScan): Promise<Read
     ...(tierNote === null ? {} : { tierNote }),
     warnings: context.warnings,
     coverage: {
-      checks: CHECKS.length,
+      checks: CHECK_DEFINITIONS.length,
       pagesSampled: 1 + context.interiorPages.length,
       unmeasured: checks.filter((check) => check.unmeasured === true).length,
       requestsMade: snapshot.requestsMade + originRequests,

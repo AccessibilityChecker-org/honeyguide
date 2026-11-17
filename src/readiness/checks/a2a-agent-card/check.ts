@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { isUsefulJsonDocument } from '../../analysis/json.js';
 import { describeResponse } from '../../analysis/responses.js';
 import { REQUIRED_FIELDS } from '../../required-fields.js';
