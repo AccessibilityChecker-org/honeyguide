@@ -1,57 +1,77 @@
 # Honeyguide Roadmap
 
-Honeyguide's ambition: become the shared standard for agent-accessibility testing. That
-means earning trust through precision, evidence, and neutral governance, not shipping the
-most rules fastest.
+The goal is a shared standard for agent-accessibility tests. The project adds a rule only
+with evidence, and keeps the governance neutral.
 
-## Shipped in 1.0
+## In 1.0
 
-- [x] A DOM rule engine of its own (`scanDom`), and an optional axe-core adapter (`configure` / `run`)
-- [x] Agent-impact severity model, distinct from WCAG conformance
-- [x] 8 original, additive rules (DOM-level agent barriers)
-- [x] Real axe + jsdom test suite; docs generated from the registry
-- [x] SPEC.md draft defining the rules normatively
-- [x] The CLI: `npx honeyguide <url>` gives a text report, or a JSON report with `--json`
+- [x] A DOM rule engine of its own (`scanDom`), and an optional axe-core adapter
+      (`configure` and `run`)
+- [x] A severity model for the impact on agents, separate from WCAG conformance
+- [x] 8 rules for agent barriers in the DOM, in addition to the WCAG rules of axe-core
+- [x] A test suite with axe-core and jsdom. It compares the jsdom findings with findings
+      that Chrome recorded (`npm run record:browser-findings`).
+- [x] Rule docs that the scripts generate from the registry
+- [x] `SPEC.md` (draft) defines the rule model, and `docs/rules/` defines each rule
+- [x] The readiness audit (`honeyguide/readiness`): 37 checks, emerging signals (for
+      example Web Bot Auth, Content Signals, UCP and x402), and the opt-in `--probe` suite
+      for a live MCP server
+- [x] The CLI: `npx honeyguide <url>` gives a text, JSON, Markdown or SARIF report, and has
+      the commands `explain` and `verify`
+- [x] A corpus scan of store homepages and a deep corpus of checkout runs
+      ([docs/validation.md](./docs/validation.md))
+- [x] oxlint, oxfmt and TypeScript type checks, run together by `npm run check`
+- [x] An API reference in `docs/api/`, generated from the TSDoc comments
 
 ## Next
 
-- [ ] Expand fixtures per rule (edge cases, framework output: React/Vue/Svelte, Shopify/Woo)
-- [ ] Precision audit: run against a corpus of real sites; measure false-positive rate per rule
-- [ ] Real-browser conformance suite (Playwright) alongside jsdom
-- [ ] Candidate new rules (evidence-gated): custom `role=listbox`/`combobox` operability,
-      focus-trap / no-escape modals, iframe interaction without title, infinite-scroll with
-      no paginated fallback, shadow-DOM labeling gaps
-- [x] oxlint, oxfmt and TypeScript type checks, run together by `npm run check`
-- [x] API reference in `docs/api/`, generated from the TSDoc comments
+- [ ] More fixtures for each rule: edge cases, and the output of React, Vue, Svelte,
+      Shopify and WooCommerce
+- [ ] A precision number for each rule: a person labels each finding of a corpus as correct
+      or incorrect
+- [ ] Agent runs that record the element where the agent stops
+- [ ] The rule fixtures in a real browser (Playwright) in CI, next to jsdom
+- [ ] Candidate rules, each one with evidence first:
+  - a custom `role=listbox` or `role=combobox` that an agent cannot operate
+  - a modal that traps the focus and has no exit
+  - an iframe with interaction and no title
+  - infinite scroll with no page links
+  - labels that are missing in the shadow DOM
 - [ ] A hosted site for the API reference
 
 ## Later
 
-- [ ] SARIF and HTML output for the CLI
-- [ ] CI reporters (GitHub annotations, SARIF for code scanning)
-- [x] `honeyguide/readiness`: the companion infrastructure checker (shipped in 1.0): passive
-      checks for `/.well-known/ucp` (Universal Commerce Protocol), Web Bot Auth key directory,
-      `llms.txt`, robots AI-bot policy, MCP server card, Schema.org Product/Offer; opt-in
-      Shopify MCP probe. Next: x402 402-probe, Content-Signals scoring, SSR-vs-CSR, a rendered
-      (browser) fetch mode so SPA product pages surface their JSON-LD.
-- [ ] Framework integrations (jest-axe-style matcher, Cypress/Playwright helpers)
+- [ ] HTML output for the CLI
+- [ ] GitHub annotations for CI
+- [ ] An x402 probe that reads an HTTP 402 answer
+- [ ] A rendered (browser) fetch mode, so that the product pages of a single-page app show
+      their JSON-LD
+- [ ] Framework integrations: a matcher in the style of `jest-axe`, and helpers for Cypress
+      and Playwright
 
 ## The long goal: a standard
 
-- [ ] Stable rule ids and severity model with a documented deprecation policy
-- [ ] Formal conformance suite any engine can run to claim "Honeyguide vX compatible"
-- [ ] Governance doc + more than one maintaining org
-- [ ] Alignment/liaison with WAI and the WCAG3 discussion on automation/agents
+- [ ] Stable rule ids and a stable severity model, with a documented deprecation policy
+- [ ] A formal conformance suite that any engine can run to claim "Honeyguide vX
+      compatible"
+- [ ] A governance document, and more than one organization that maintains the project
+- [ ] Alignment with WAI and the WCAG 3 discussion of automation and agents
 
-## Explicit non-goals
+## Non-goals
 
-- Honeyguide will not re-implement axe-core's WCAG rules.
-- Honeyguide will not become a full agent-automation framework; it tests pages, it doesn't drive
-  purchases.
-- Honeyguide will not inflate violation counts to look thorough. Needs-review stays needs-review.
+- Honeyguide will not implement the WCAG rules of axe-core again.
+- Honeyguide will not become a framework for agent automation. It tests pages, and it does
+  not buy products.
+- Honeyguide will not increase violation counts to look thorough. A needs-review result
+  stays needs-review.
 
-## How rules graduate
+## How a rule becomes part of Honeyguide
 
-A proposed rule moves from idea → issue (with evidence) → implementation with fixtures →
-precision review on real sites → inclusion. A rule may be demoted to needs-review, or
-removed, if it proves noisy in the field. Removing/renaming a rule id is a major version bump.
+1. A person opens an issue with evidence of the agent failure.
+2. A contributor implements the rule with fixtures.
+3. The maintainers scan real sites with the rule and examine its findings.
+4. The maintainers add the rule to a release.
+
+The maintainers can change a rule to needs-review, or remove it, when it gives too many
+false findings on real sites. To remove or rename a rule id is a major change of the spec
+([SPEC.md](./SPEC.md), section 7).
