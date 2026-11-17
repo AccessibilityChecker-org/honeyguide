@@ -2,17 +2,11 @@ import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
 import { pageDocument } from '../../analysis/pages.js';
 import { looksLikeText } from '../../analysis/responses.js';
 import { carriesNoEvidence } from '../../../net/http-client.js';
+import { probeBytes } from '../shared.js';
 
 const LLMS_MAX_CHARS = 30_000;
 
 const LLMS_LINKS_PROBED = 3;
-
-/** A link probe needs only sufficient bytes to tell content from an error page. */
-const PROBE_CAP = 256 * 1024;
-
-function probeCap(context: ScanContext): number {
-  return Math.min(PROBE_CAP, context.options.maxResponseBytes);
-}
 
 async function llmsQuality(context: ScanContext): Promise<CheckResult> {
   const { llms } = context.resources;
@@ -128,7 +122,7 @@ async function probeLinks(context: ScanContext, links: readonly string[]): Promi
       const memo = context.originProbes.links;
       let pending = memo.get(href);
       if (pending === undefined) {
-        pending = context.http.get(href, { maxBytes: probeCap(context) });
+        pending = context.http.get(href, { maxBytes: probeBytes(context) });
         memo.set(href, pending);
       }
       const probe = await pending;
