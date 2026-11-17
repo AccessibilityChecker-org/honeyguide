@@ -36,7 +36,7 @@ function redirectHygiene(context: ScanContext): CheckResult {
   }
   return {
     status: 'pass',
-    evidence: `${page.url} has no meta refresh tag and is no page that only redirects with JavaScript`,
+    evidence: `${page.url} has no meta refresh tag and is not a page that only redirects with JavaScript`,
   };
 }
 

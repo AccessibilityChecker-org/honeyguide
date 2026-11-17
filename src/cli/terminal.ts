@@ -1,4 +1,7 @@
-/** Text that is safe for a terminal, which reads a control character from the site as a command. */
+/**
+ * Text that is safe for a terminal, which reads a control character from the site as a command. The
+ * CLI adds its colour codes after this step, so a colour code from the site stays text.
+ */
 
 /** A bidirectional control character changes the order in which a terminal shows the text. */
 const CONTROL = /[\\\p{Cc}\p{Bidi_Control}]/gu;

@@ -8,7 +8,7 @@ import type {
   ReportBuckets,
 } from '../types.js';
 
-/** The points of the core bucket. */
+/** The points of the core bucket. A test checks that the core weights sum to this value. */
 export const CORE_POINTS = 75;
 /** The points of the extended bucket. */
 export const EXTENDED_POINTS = 25;

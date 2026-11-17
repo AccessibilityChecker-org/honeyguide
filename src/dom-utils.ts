@@ -208,7 +208,10 @@ function hasNameSource(node: Element): boolean {
 
 export type HiddenCache = WeakMap<Element, boolean>;
 
-/** Is this element outside the accessibility tree? One style read for each element, with a memo. */
+/**
+ * Is this element outside the accessibility tree? One style read for each element, with a memo: the
+ * `isInaccessible` of the library walks the ancestors again for each element.
+ */
 export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): boolean {
   // Iterative, because the page controls the tree depth.
   const chain: Element[] = [];
@@ -235,6 +238,7 @@ export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): bo
 function subtreeInaccessible(element: Element): boolean {
   if (NEVER_HIDDEN_ROOTS.has(tagName(element))) return false;
   // The `hidden` property is a string for `hidden="until-found"`, and the library tests for `true`.
+  // A browser keeps that content out of the accessibility tree.
   if (element.hasAttribute('hidden')) return true;
   try {
     const getComputedStyle = styleReaderFor(element);
@@ -301,7 +305,10 @@ interface HidingRule {
 
 const HIDING_RULES = new WeakMap<Document, readonly HidingRule[]>();
 
-/** The stylesheet rules that hide their matches. Specificity and later rules are not modelled. */
+/**
+ * The stylesheet rules that hide their matches. Specificity and later rules are not modelled: a
+ * control that the scan does not report costs less than a report of a closed menu.
+ */
 function hidingSelectors(doc: Document): readonly HidingRule[] {
   const known = HIDING_RULES.get(doc);
   if (known !== undefined) return known;
@@ -329,7 +336,7 @@ const EMPTY_STYLE: Pick<CSSStyleDeclaration, 'display' | 'visibility'> = {
   visibility: '',
 };
 
-/** Whether the element has a pointer cursor. `undefined` when the style gives no cursor. */
+/** Whether the element has a pointer cursor. `undefined` (unknown, not "no") for no cursor. */
 export function looksClickableByCursor(node: Element): boolean | undefined {
   try {
     const view = node.ownerDocument?.defaultView;

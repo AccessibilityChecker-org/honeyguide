@@ -117,7 +117,8 @@ const LINKED_PAGE_MIN_CHARS = 200;
 
 /**
  * Probe the linked documents and report those that an agent cannot read. A 200 with a JavaScript
- * shell is not the linked content.
+ * shell is not the linked content. The probes run in parallel: the HTTP gate limits the requests
+ * in flight.
  */
 async function probeLinks(context: ScanContext, links: readonly string[]): Promise<string[]> {
   const outcomes = await Promise.all(

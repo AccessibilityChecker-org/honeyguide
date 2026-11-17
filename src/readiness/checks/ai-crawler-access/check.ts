@@ -26,7 +26,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   if (!robots.ok) {
     return {
       status: 'partial',
-      evidence: `${describeResponse(robots)}, so each crawler is allowed and the site declares no policy`,
+      evidence: `${describeResponse(robots)}, so no rule disallows a crawler and the site declares no policy`,
     };
   }
   const groups = parseRobots(robots.body, context.finalOrigin);

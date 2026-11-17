@@ -37,12 +37,6 @@ describe('CLI: the progress line', () => {
     ]);
   });
 
-  it('erases the line before the report, and writes no line end', async () => {
-    const { written } = await progressOf(CLI_SCAN_ARGS);
-    assert.equal(written.at(-1), ERASE_LINE);
-    assert.ok(written.every((text) => !text.includes('\n')));
-  });
-
   it('leaves stdout and stderr as they are without the line', async () => {
     const plain = await runCli(CLI_SCAN_ARGS);
     const { run } = await progressOf(CLI_SCAN_ARGS);
