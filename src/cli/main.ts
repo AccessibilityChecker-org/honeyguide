@@ -98,7 +98,7 @@ export interface MainDependencies {
   readonly progress?: ProgressWriter | null;
   readonly colour?: boolean;
   /** A transport in place of the default, which pins DNS answers and ignores `globalThis.fetch`. */
-  readonly fetch?: FetchLike;
+  readonly fetch?: typeof fetch;
   /** Stops the scan. The bin shim aborts it on SIGINT. */
   readonly signal?: AbortSignal;
   readonly domChild?: DomChildOverrides;
@@ -246,7 +246,7 @@ const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
 function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): ReadinessOptions {
   const { fetch: transport, signal } = dependencies;
   return {
-    ...(transport === undefined ? {} : { fetch: transport as typeof fetch }),
+    ...(transport === undefined ? {} : { fetch: transport }),
     ...(signal === undefined ? {} : { signal }),
     probe: args.probe,
     probeAllowCrossOrigin: args.probeAllowCrossOrigin,
