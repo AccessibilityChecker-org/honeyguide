@@ -25,9 +25,9 @@ export type Routes = Readonly<Record<string, Route>>;
 /**
  * Build a fetch stand-in from a route table.
  *
- * Two conventions carried over from the original suite: `'/#md'` serves the
- * homepage under `Accept: text/markdown`, and `'/api/*'` catches the
- * dynamically named API-error probe.
+ * Two keys have a special meaning: `'/#md'` serves the homepage under
+ * `Accept: text/markdown`, and `'/api/*'` catches the API error probe, whose
+ * path changes with the time.
  */
 export function routedFetch(routes: Routes): {
   fetch: typeof fetch;
