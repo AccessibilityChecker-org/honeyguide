@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { getDefaultResultOrder, setDefaultResultOrder } from 'node:dns';
 import { lookup } from 'node:dns/promises';
-import { describe, it } from 'vitest';
+import { afterEach, describe, it, vi } from 'vitest';
 
 import {
   TargetUnreachableError,
@@ -322,5 +322,160 @@ describe('URL policy: allowlist and opt-outs', () => {
       },
     });
     await assert.rejects(() => policy.assertAllowed('https://example.com/'));
+  });
+});
+
+describe('URL policy: the parts of a URL that it reads', () => {
+  const anyPublic = async (): Promise<string[]> => ['93.184.216.34'];
+
+  it('gives back the URL object that it got', async () => {
+    const policy = new UrlPolicy({ resolve: publicResolver });
+    const target = new URL('https://example.com/page');
+    assert.equal((await policy.assertAllowed(target)).url, target);
+  });
+
+  it.each([
+    ['a user name only', 'https://user@example.com/'],
+    ['a password only', 'https://:secret@example.com/'],
+  ])('refuses a URL with %s, and names the host', async (_what, url) => {
+    const refusal = await new UrlPolicy({ resolve: publicResolver }).check(url);
+    assert.ok(refusal instanceof UrlRefusedError);
+    assert.equal(refusal.reason, 'credentials-in-url');
+    assert.equal(refusal.message, 'refusing to fetch a URL carrying credentials in its authority');
+    assert.deepEqual(refusal.details, { host: 'example.com' });
+  });
+
+  it('matches an allowlist entry with a dot to the host itself and to its subdomains only', async () => {
+    const policy = new UrlPolicy({ resolve: anyPublic, allowedHosts: [' .Trusted.test '] });
+    await policy.assertAllowed('https://trusted.test/');
+    await policy.assertAllowed('https://api.trusted.test/');
+    assert.equal(await refusalReason(policy, 'https://nottrusted.test/'), 'not-in-allowlist');
+    assert.equal(
+      await refusalReason(policy, 'https://trusted.test.evil.example/'),
+      'not-in-allowlist',
+    );
+  });
+
+  it('matches an allowlist entry without a dot to that host only', async () => {
+    const policy = new UrlPolicy({ resolve: anyPublic, allowedHosts: ['trusted.test'] });
+    await policy.assertAllowed('https://TRUSTED.test/');
+    assert.equal(await refusalReason(policy, 'https://api.trusted.test/'), 'not-in-allowlist');
+  });
+
+  it('allows no host for an empty allowlist entry', async () => {
+    const policy = new UrlPolicy({ resolve: anyPublic, allowedHosts: ['', '  '] });
+    assert.equal(await refusalReason(policy, 'https://example.com/'), 'not-in-allowlist');
+  });
+
+  it('refuses a name when the resolver gives a text that is no address', async () => {
+    const policy = new UrlPolicy({ resolve: async () => ['not-an-address'] });
+    const refusal = await policy.check('https://example.com/');
+    assert.ok(refusal instanceof UrlRefusedError);
+    assert.equal(
+      refusal.message,
+      'refusing to fetch example.com: it resolves to not-an-address, which is a reserved address',
+    );
+    assert.deepEqual(refusal.details, {
+      hostname: 'example.com',
+      address: 'not-an-address',
+      addressClass: 'reserved',
+    });
+  });
+});
+
+describe('URL policy: a runtime without node:dns', () => {
+  afterEach(() => {
+    vi.doUnmock('node:dns/promises');
+    vi.resetModules();
+  });
+
+  async function policyWithoutDns(options: { requireDns?: boolean }): Promise<UrlPolicy> {
+    vi.resetModules();
+    vi.doMock('node:dns/promises', () => {
+      throw new Error('no such module');
+    });
+    const module = await import('../../src/net/url-policy.js');
+    return new module.UrlPolicy(options);
+  }
+
+  it('refuses to check a name, and says what the caller can do', async () => {
+    const policy = await policyWithoutDns({});
+    await assert.rejects(
+      () => policy.assertAllowed('https://example.com/'),
+      (error: unknown) =>
+        (error as { code?: unknown }).code === 'UNSUPPORTED_ENVIRONMENT' &&
+        (error as Error).message ===
+          'this runtime has no node:dns, so outbound addresses cannot be checked. ' +
+            'Pass a resolver as urlPolicy.resolve, or set urlPolicy.requireDns to false ' +
+            'if an egress firewall enforces the same policy.',
+    );
+  });
+
+  it('allows a name without an address when the caller turned the DNS requirement off', async () => {
+    const policy = await policyWithoutDns({ requireDns: false });
+    const allowed = await policy.assertAllowed('https://example.com/');
+    assert.deepEqual(allowed.addresses, []);
+    // An IP literal needs no DNS, and the policy still classifies it.
+    await assert.rejects(() => policy.assertAllowed('http://127.0.0.1/'));
+  });
+});
+
+describe('address text: what is an IP literal, and its class', () => {
+  it.each([
+    ['8.8.8.8', 'public'],
+    ['01.2.3.4', 'public'],
+    ['255.255.255.255', 'reserved'],
+    ['127.0.0.1', 'loopback'],
+    ['10.0.0.1', 'private'],
+    ['::', 'unspecified'],
+    ['::1', 'loopback'],
+    ['[::1]', 'loopback'],
+    // Outside 2000::/3, so not on the public internet.
+    ['1::', 'reserved'],
+    ['1:2:3:4:5:6:7:8', 'reserved'],
+    ['2606:4700::1111', 'public'],
+    ['2001:4860:4860::8888', 'public'],
+    ['2001:db8:0:0:0:0:0:1', 'documentation'],
+    ['fe80::1', 'link-local'],
+    ['fc00::1', 'private'],
+    ['ff02::1', 'multicast'],
+    ['::ffff:8.8.8.8', 'public'],
+    ['::ffff:10.0.0.1', 'private'],
+    ['64:ff9b::7f00:1', 'loopback'],
+  ])('classifies %s as %s', (text, expected) => {
+    assert.equal(classifyAddressText(text), expected);
+  });
+
+  it.each([
+    '256.1.1.1',
+    '1.2.3',
+    '1.2.3.4.5',
+    '1..2.3',
+    '1234.1.1.1',
+    'a.b.c.d',
+    '1.2.3.-4',
+    '1234',
+    '1::2::3',
+    '1:2',
+    '1:2:3:4:5:6:7',
+    '1:2:3:4:5:6:7:8:9',
+    '[::1',
+    '::1]',
+    ':1',
+    '1:',
+    'gggg::1',
+    '12345::1',
+    '::ffff:999.0.0.1',
+  ])('does not take %s for an IP literal', (text) => {
+    assert.equal(classifyAddressText(text), null);
+  });
+
+  it('gives the 16 bytes of an IPv6 address with and without the short form', () => {
+    const full = parseIpv6('2001:db8:0:0:0:0:0:1')?.bytes;
+    assert.deepEqual(full, [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert.deepEqual(parseIpv6('2001:db8::1')?.bytes, full);
+    assert.deepEqual(parseIpv6('[2001:DB8::1]')?.bytes, full);
+    assert.deepEqual(parseIpv6('::ffff:10.0.0.1')?.bytes.slice(10), [255, 255, 10, 0, 0, 1]);
+    assert.deepEqual(parseIpv6('1::')?.bytes.slice(0, 3), [0, 1, 0]);
   });
 });

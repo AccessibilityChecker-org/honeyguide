@@ -95,6 +95,69 @@ describe('WebMCP: the routes a fetch-based scan can see', () => {
   });
 });
 
+describe('WebMCP: the text of each route', () => {
+  const page = (body: string): string => `<html lang="en"><body>${body}</body></html>`;
+  const BLIND_SPOT =
+    '; tools registered by JavaScript at runtime are not visible to a fetch-based scan';
+
+  it('counts only the forms with a tool name that is not empty', async () => {
+    const forms =
+      '<form toolname="search"></form><form toolname="  "></form><form toolname></form>';
+    assert.equal(
+      webmcpSignal(await scanPage(page(forms)))?.evidence,
+      `WebMCP: 1 declarative form tool(s)${BLIND_SPOT}`,
+    );
+    assert.equal(webmcpSignal(await scanPage(page('<form toolname=""></form>'))), undefined);
+  });
+
+  it.each([
+    ['application/mcp', true],
+    ['application/mcp+json', true],
+    [' Application/MCP ', true],
+    ['application/mcpx', false],
+    ['text/application/mcp', false],
+  ])('reads a script of type "%s" with contents as a registration: %s', async (type, found) => {
+    const report = await scanPage(page(`<script type="${type}">{"tools":[]}</script>`));
+    assert.equal(
+      webmcpSignal(report)?.evidence,
+      found ? `WebMCP: in-page script registration${BLIND_SPOT}` : undefined,
+    );
+  });
+
+  it('joins two routes with a semicolon', async () => {
+    const both =
+      '<form toolname="search"></form><script type="application/mcp">{"tools":[]}</script>';
+    assert.equal(
+      webmcpSignal(await scanPage(page(both)))?.evidence,
+      `WebMCP: 1 declarative form tool(s); in-page script registration${BLIND_SPOT}`,
+    );
+  });
+
+  it('reads an empty script of the MCP type as no registration', async () => {
+    const report = await scanPage(page('<script type="application/mcp+json">  </script>'));
+    assert.equal(webmcpSignal(report), undefined);
+  });
+
+  it('gives the first four names of the tools that a browser saw', async () => {
+    const withTools = async (tools: unknown[]): Promise<string | undefined> =>
+      webmcpSignal(await scanPage(MINIMAL_HOME, { probePage: async () => ({ tools }) }))?.evidence;
+    const named = (count: number): { name: string }[] =>
+      ['a', 'b', 'c', 'd', 'e'].slice(0, count).map((name) => ({ name }));
+
+    assert.equal(await withTools(named(2)), 'WebMCP: 2 tool(s) registered at runtime (a, b)');
+    assert.equal(await withTools(named(4)), 'WebMCP: 4 tool(s) registered at runtime (a, b, c, d)');
+    assert.equal(
+      await withTools(named(5)),
+      'WebMCP: 5 tool(s) registered at runtime (a, b, c, d, …)',
+    );
+    assert.equal(
+      await withTools([{ name: '' }, { description: 'no name' }]),
+      'WebMCP: 2 tool(s) registered at runtime',
+    );
+    assert.equal(await withTools([]), undefined);
+  });
+});
+
 describe('WebMCP: writing about it is not implementing it', () => {
   it('ignores code samples in a tutorial page', async () => {
     const report = await scanPage(fixture('webmcp-tutorial.html'));
@@ -151,6 +214,34 @@ describe('WebMCP: writing about it is not implementing it', () => {
       assert.match(out, /var r=/);
       assert.doesNotMatch(out, /gone/);
     }
+  });
+
+  it.each([
+    ['a line comment, up to the end of the line', 'a // c\nb', 'a \nb'],
+    ['a line comment at the end of the script', 'a // c', 'a '],
+    ['a block comment', 'a /* c */ b', 'a   b'],
+    ['a block comment that does not close', 'a /* c', 'a  '],
+    ['a block comment that starts with `/*/`', '/*/ x */ y', '  y'],
+    ['a regular expression after `=`', 'x = /ab+c/.test(s)', 'x =  .test(s)'],
+    ['a regular expression at the start of the script', '/re/.test(x)', ' .test(x)'],
+    ['a regular expression after a keyword', 'return /a/.test(x)', 'return  .test(x)'],
+    ['a regular expression with a slash in a class', 'x = /[a/]/; y', 'x =  ; y'],
+    ['a regular expression with an escaped slash', String.raw`x = /a\/b/; y`, 'x =  ; y'],
+    ['a regular expression that does not close on its line', 'x = /ab\ny', 'x =  \ny'],
+    ['a regular expression that does not close', 'x = /ab', 'x =  '],
+    ['a regular expression that ends with a backslash', 'x = /a\\', 'x =  '],
+    ['each kind of quote', 'a = "x//y" + \'z\' + `t`;', 'a =   +   +  ;'],
+    ['a text with an escaped quote', String.raw`a = "x\"y"; b`, 'a =  ; b'],
+    ['a text that does not close on its line', 'a = "x\nb', 'a =  \nb'],
+    ['a template text over two lines', 'a = `x\ny`; b', 'a =  ; b'],
+    ['a text that ends with a backslash', 'a = "x\\', 'a =  '],
+  ])('removes %s', (_what, source, expected) => {
+    assert.equal(stripJsCommentsAndStrings(source), expected);
+  });
+
+  it('keeps a division', () => {
+    assert.equal(stripJsCommentsAndStrings('r = a / b / c;'), 'r = a / b / c;');
+    assert.equal(stripJsCommentsAndStrings('r = (a + b) / c;'), 'r = (a + b) / c;');
   });
 
   it('strips comments and strings without eating real code', () => {
@@ -285,6 +376,95 @@ describe('WebMCP: a storefront platform that switches it on for everyone', () =>
     const mcp = report.checks.find((check) => check.id === 'mcp-discovery');
     assert.equal(mcp?.status, 'partial');
     assert.match(mcp?.evidence ?? '', /https:\/\/shop\.example\/api\/mcp/);
+  });
+
+  /** The WebMCP evidence and the MCP discovery result for one storefront script. */
+  async function storefront(script: string): Promise<{ webmcp: string; discovery: string }> {
+    const home = `<html lang="en"><head><title>Shop</title><script>
+  window.Shopify.MCP.enabled = true;
+  ${script}
+</script></head><body><main><h1>Shop</h1><p>${'Real copy. '.repeat(60)}</p></main></body></html>`;
+    const report = await scanRoutes(
+      'https://shop.example',
+      { '/': { headers: { 'content-type': 'text/html' }, chunks: [home] } },
+      { uaProbes: false },
+    );
+    const webmcp = report.buckets.emerging.signals.find((signal) => signal.id === 'webmcp');
+    const discovery = report.checks.find((check) => check.id === 'mcp-discovery');
+    return {
+      webmcp: webmcp?.evidence ?? '',
+      discovery: `${discovery?.status ?? 'missing'}: ${discovery?.evidence ?? ''}`,
+    };
+  }
+  const tools = (list: string): string => `window.Shopify.MCP.tools = ${list};`;
+
+  it.each([
+    ['no tool list', '', 'declaring 0 tool(s)'],
+    ['a tool list that does not close', tools('[{"name":"search"}'), 'declaring 0 tool(s)'],
+    ['a tool list that is no JSON', tools('[search, cart]'), 'declaring 0 tool(s)'],
+    [
+      'entries without a name',
+      tools('[{"name":"search"}, {"name":7}, "text", {"name":""}, {"title":"x"}, {"name":"cart"}]'),
+      'declaring 2 tool(s) (search, cart)',
+    ],
+    [
+      'a quote and a bracket in a text',
+      tools(String.raw`[{"name":"a\"]b","description":"[{"}, {"name":"second"}]`),
+      'declaring 2 tool(s) (a"]b, second)',
+    ],
+    [
+      'more than three tools',
+      tools('[{"name":"a"},{"name":"b"},{"name":"c"},{"name":"d"}]'),
+      'declaring 4 tool(s) (a, b, c, …)',
+    ],
+  ])('reads the tool names from %s', async (_what, script, declared) => {
+    const { webmcp } = await storefront(script);
+    assert.ok(
+      webmcp.includes(`Shopify storefront adapter ${declared}`) &&
+        !webmcp.includes(`${declared} (`) &&
+        !webmcp.includes(`${declared},`),
+      webmcp,
+    );
+  });
+
+  it('reads a tool list up to 1 000 000 characters, and no longer list', async () => {
+    const PREFIX = '[{"name":"search","d":"';
+    // The list closes at the given offset from its first bracket.
+    const closesAt = (offset: number): string =>
+      tools(`${PREFIX}${'x'.repeat(offset - PREFIX.length - 2)}"}]`);
+    assert.match((await storefront(closesAt(999_999))).webmcp, /declaring 1 tool\(s\) \(search\)/);
+    assert.match((await storefront(closesAt(1_000_000))).webmcp, /declaring 0 tool\(s\)/);
+  });
+
+  it.each([
+    [
+      'an escaped URL',
+      String.raw`"https:\/\/shop.example\/api\/mcp"`,
+      'https://shop.example/api/mcp',
+    ],
+    ['an http URL', '"http://shop.example/mcp"', 'http://shop.example/mcp'],
+  ])('gives the endpoint from %s', async (_what, value, endpoint) => {
+    const { discovery } = await storefront(`window.Shopify.MCP.mcpEndpoint = ${value};`);
+    assert.ok(
+      discovery.startsWith(
+        `partial: a script on https://shop.example declares the MCP endpoint ${endpoint} of Shopify, and the site has no discovery document: `,
+      ),
+      discovery,
+    );
+  });
+
+  it.each([
+    ['no endpoint', ''],
+    ['an endpoint that is no http URL', 'window.Shopify.MCP.mcpEndpoint = "javascript:alert(1)";'],
+    [
+      'an endpoint with a bad escape',
+      String.raw`window.Shopify.MCP.mcpEndpoint = "https://shop.example/\x";`,
+    ],
+    ['a path only', 'window.Shopify.MCP.mcpEndpoint = "/api/mcp";'],
+  ])('gives no endpoint for %s', async (_what, script) => {
+    const { discovery } = await storefront(script);
+    assert.match(discovery, /^fail: /);
+    assert.ok(!discovery.includes('declares the MCP endpoint'), discovery);
   });
 
   it('declares nothing when the flag is off or the block is only mentioned', async () => {

@@ -130,6 +130,25 @@ describe('JSON documents are typed, not merely present', () => {
     }
   });
 
+  it('reads structured data to a depth of 64 levels and to 20 000 nodes', () => {
+    const dated = { dateModified: '2024-03-01' };
+    const atDepth = (depth: number): unknown => {
+      let node: unknown = dated;
+      for (let level = 0; level < depth; level += 1) node = { child: node };
+      return node;
+    };
+    assert.equal(hasPlausibleDateDeep(atDepth(64), 'dateModified'), true);
+    assert.equal(hasPlausibleDateDeep(atDepth(65), 'dateModified'), false);
+
+    // The list is node 1, and its entry with index 0 is node 2.
+    const atNode = (count: number): unknown => [
+      ...Array.from({ length: count - 2 }, () => ({ name: 'x' })),
+      dated,
+    ];
+    assert.equal(hasPlausibleDateDeep(atNode(20_000), 'dateModified'), true);
+    assert.equal(hasPlausibleDateDeep(atNode(20_001), 'dateModified'), false);
+  });
+
   it('does not count a $ref to a response without a schema as a typed error', async () => {
     const spec = JSON.parse(OPENAPI_GOOD) as Record<string, unknown>;
     const paths = {

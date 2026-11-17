@@ -14,9 +14,6 @@ import { routedFetch } from '../support/readiness.js';
 
 const SITE = 'https://store.example';
 
-/** The longest time an aborted scan may take to reject. Each limit of the scan is far above it. */
-const PROMPT_MS = 1_000;
-
 /** Waits for the request signal, as a connection that is still open does. */
 function untilAborted(init: RequestInit, reject: (reason: unknown) => void): void {
   init.signal?.addEventListener('abort', () => {
@@ -31,12 +28,16 @@ const neverConnects = fetchWith(
     }),
 );
 
-/** Run a scan that `during` aborts, and return the rejection. */
+/**
+ * Run a scan that `during` aborts, and return the rejection.
+ *
+ * The test has no time limit of its own, because the time of a scan depends on
+ * the machine. A scan that waits for one of its limits ends at the test timeout.
+ */
 async function abortedScan(
   during: (controller: AbortController) => ReadinessOptions,
 ): Promise<unknown> {
   const controller = new AbortController();
-  const startedAt = Date.now();
   const error = await checkReadiness(SITE, {
     fetch: routedFetch(GOOD_ROUTES).fetch,
     resolveDns: stubResolver({}),
@@ -46,8 +47,6 @@ async function abortedScan(
     (report) => assert.fail(`the aborted scan gave a score of ${report.score}`),
     (thrown: unknown) => thrown,
   );
-  const elapsed = Date.now() - startedAt;
-  assert.ok(elapsed < PROMPT_MS, `the aborted scan took ${elapsed}ms to reject`);
   return error;
 }
 

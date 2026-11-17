@@ -452,6 +452,83 @@ describe('pinned transport: the connector itself', () => {
   });
 });
 
+describe('pinned transport: how long the address of a host stays approved', () => {
+  const localPolicy = (): UrlPolicy =>
+    new UrlPolicy({ allowPrivateAddresses: true, resolve: async () => ['127.0.0.1'] });
+  const redirectTo = (location: () => string): Server =>
+    createServer((_request, response) => {
+      response.writeHead(302, { location: location() });
+      response.end();
+    });
+  const answer = (text: string): Server =>
+    createServer((_request, response) => {
+      response.end(text);
+    });
+
+  it('refuses a redirect to a host that an earlier request used, when that request is over', async () => {
+    const target = await listen(answer('target'), '127.0.0.1', 0);
+    const start = await listen(
+      redirectTo(() => `http://first.test:${target.port}/`),
+      '127.0.0.1',
+      0,
+    );
+    const transport = await createPinnedFetch({ policy: localPolicy() });
+    try {
+      const first = await transport.fetch(`http://first.test:${start.port}/`, {
+        redirect: 'manual',
+      });
+      assert.equal(first.status, 302);
+      // The redirect needs a new connection to `first.test`, on another port.
+      // No request to `first.test` is in flight, so no address is approved.
+      await assert.rejects(
+        () => transport.fetch(`http://other.test:${start.port}/`, { redirect: 'follow' }),
+        (error: unknown) => honeyguideError('UNSUPPORTED_ENVIRONMENT')((error as Error).cause),
+      );
+    } finally {
+      await transport.close();
+      await Promise.all([target.close(), start.close()]);
+    }
+  });
+
+  it('keeps the address of a host while one of two requests to it is in flight', async () => {
+    const target = await listen(answer('target'), '127.0.0.1', 0);
+    let arrived = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    let release = (): void => undefined;
+    const start = await listen(
+      createServer((request, response) => {
+        if (request.url !== '/wait') {
+          response.end('quick');
+          return;
+        }
+        arrived();
+        release = () => {
+          response.writeHead(302, { location: `http://pin.test:${target.port}/` });
+          response.end();
+        };
+      }),
+      '127.0.0.1',
+      0,
+    );
+    const transport = await createPinnedFetch({ policy: localPolicy() });
+    try {
+      const slow = transport.fetch(`http://pin.test:${start.port}/wait`, { redirect: 'follow' });
+      await waiting;
+      const quick = await transport.fetch(`http://pin.test:${start.port}/quick`, {});
+      assert.equal(await quick.text(), 'quick');
+      // The slow request now opens its connection to the redirect target. It
+      // is still in flight, so the address of `pin.test` is still approved.
+      release();
+      assert.equal(await (await slow).text(), 'target');
+    } finally {
+      await transport.close();
+      await Promise.all([target.close(), start.close()]);
+    }
+  });
+});
+
 /**
  * Accepts `start.test` as if it were public, and pins it to the local server.
  * Every other destination gets the default policy, which refuses loopback.

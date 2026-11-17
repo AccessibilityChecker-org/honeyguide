@@ -8,7 +8,7 @@ import { getEventListeners } from 'node:events';
 
 import { describe, it } from 'vitest';
 
-import { AbortedError, DeadlineExceededError } from '../../src/errors.js';
+import { AbortedError, BudgetExceededError, DeadlineExceededError } from '../../src/errors.js';
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
@@ -434,5 +434,125 @@ describe('budget: a scan that stops its requests', () => {
     assert.equal(second.failure.message, 'not requested: the scan read the homepage only');
     assert.equal(budget.refusals, 1);
     assert.equal(budget.snapshot().requestsMade, 1);
+  });
+});
+
+describe('the accounts of the scan budget', () => {
+  const budgetOf = (
+    options: Partial<ConstructorParameters<typeof ScanBudget>[0]> = {},
+  ): ScanBudget =>
+    new ScanBudget({ deadlineMs: 1_000, maxTotalBytes: 100, maxRequests: 2, ...options });
+
+  it('gives no reason while each limit has room, and then the reason of the limit that is spent', () => {
+    assert.equal(budgetOf().exhaustionReason, null);
+
+    const clock = new FakeClock();
+    const late = budgetOf({ now: clock.now });
+    clock.advance(999);
+    assert.equal(late.exhaustionReason, null);
+    clock.advance(1);
+    assert.equal(late.exhaustionReason, 'the 1000ms scan deadline was reached');
+
+    const busy = budgetOf();
+    busy.tryConsumeRequest();
+    assert.equal(busy.exhaustionReason, null);
+    busy.tryConsumeRequest();
+    assert.equal(busy.exhaustionReason, 'the 2-request budget was spent');
+
+    const full = budgetOf();
+    full.reserveBytes(99);
+    assert.equal(full.exhaustionReason, null);
+    full.reserveBytes(1);
+    assert.equal(full.exhaustionReason, 'the 100-byte response budget was spent');
+  });
+
+  it('gives the cancel as the reason, also when a limit is spent', () => {
+    const controller = new AbortController();
+    const cancelled = budgetOf({ signal: controller.signal, maxRequests: 0 });
+    assert.equal(cancelled.aborted, false);
+    assert.equal(cancelled.exhaustionReason, 'the 0-request budget was spent');
+    controller.abort();
+    assert.equal(cancelled.aborted, true);
+    assert.equal(cancelled.exhaustionReason, 'the scan was cancelled');
+  });
+
+  it('counts a request only while no limit is spent', () => {
+    const budget = budgetOf();
+    assert.equal(budget.tryConsumeRequest(), true);
+    assert.equal(budget.tryConsumeRequest(), true);
+    assert.equal(budget.tryConsumeRequest(), false);
+    assert.deepEqual(
+      [budget.snapshot().requestsMade, budget.requestsRemaining, budget.exhausted],
+      [2, 0, true],
+    );
+
+    const noBytes = budgetOf();
+    noBytes.reserveBytes(100);
+    assert.equal(noBytes.tryConsumeRequest(), false);
+    assert.equal(noBytes.snapshot().requestsMade, 0);
+  });
+
+  it('grants a read no more than the bytes that are free, and frees the part that the read did not use', () => {
+    const budget = budgetOf();
+    assert.equal(budget.reserveBytes(60), 60);
+    assert.equal(budget.bytesRemaining, 40);
+    assert.equal(budget.reserveBytes(60), 40);
+    assert.equal(budget.reserveBytes(60), 0);
+    assert.equal(budget.exhausted, true);
+
+    budget.settleBytes(60, 10);
+    assert.equal(budget.bytesRemaining, 50);
+    assert.equal(budget.exhausted, false);
+    budget.settleBytes(40, 40);
+    assert.deepEqual(
+      [budget.snapshot().bytesRead, budget.bytesRemaining, budget.exhausted],
+      [50, 50, false],
+    );
+  });
+
+  it('grows a reservation up to the wanted total, and no more than the bytes that are free', () => {
+    const budget = budgetOf();
+    const first = budget.reserveBytes(10);
+    assert.equal(budget.extendReservation(first, 30), 30);
+    assert.equal(budget.bytesRemaining, 70);
+    assert.equal(budget.extendReservation(30, 20), 30);
+    assert.equal(budget.bytesRemaining, 70);
+    assert.equal(budget.extendReservation(30, 500), 100);
+    assert.equal(budget.bytesRemaining, 0);
+  });
+
+  it('throws when the reads are over the byte limit, and not at the limit', () => {
+    const budget = budgetOf();
+    budget.settleBytes(0, 100);
+    assert.equal(budget.bytesRemaining, 0);
+    assert.throws(
+      () => {
+        budget.settleBytes(0, 1);
+      },
+      (error: unknown) =>
+        error instanceof BudgetExceededError &&
+        error.message === 'scan read 101 bytes, over its 100-byte budget' &&
+        JSON.stringify(error.details) === '{"bytesRead":101,"maxTotalBytes":100}',
+    );
+  });
+
+  it('gives the time that passed and the time that is left, and never less than 0', () => {
+    const clock = new FakeClock();
+    const budget = budgetOf({ now: clock.now });
+    clock.advance(400);
+    assert.deepEqual([budget.elapsedMs, budget.remainingMs, budget.exhausted], [400, 600, false]);
+    assert.equal(budget.timeoutFor(5_000), 600);
+    assert.equal(budget.timeoutFor(200), 200);
+    clock.advance(700);
+    assert.deepEqual([budget.elapsedMs, budget.remainingMs, budget.exhausted], [1_100, 0, true]);
+    assert.equal(budget.timeoutFor(5_000), 1);
+  });
+
+  it('counts each refusal', () => {
+    const budget = budgetOf();
+    assert.equal(budget.refusals, 0);
+    budget.noteRefusal();
+    budget.noteRefusal();
+    assert.equal(budget.refusals, 2);
   });
 });
