@@ -9,7 +9,6 @@
   ],
   "ignoreDependencies": ["playwright"],
   "typeAware": {
-    "enabled": true,
-    "projects": ["tsconfig.json"]
+    "enabled": true
   }
 }
