@@ -42,7 +42,7 @@ import { explainDocument, explainLines, verificationExit, verificationLines } fr
 import { compareWithBaseline, readBaseline } from './baseline.js';
 import { STATUS_STYLE, wasRedirected } from './status.js';
 import type { BaselineChange } from './baseline.js';
-import type { DomFindings } from './dom-child.js';
+import type { DomFindings, DomRuleErrors } from './dom-child.js';
 import { scanInChild } from './dom-scan.js';
 import type { DomChildOverrides, DomStop } from './dom-scan.js';
 import {
@@ -404,6 +404,7 @@ interface DomSummary {
   readonly stopped?: DomStop;
   readonly violations?: DomFindings['violations'];
   readonly incomplete?: readonly { id: string; nodes: number }[];
+  readonly errors?: readonly DomRuleErrors[];
   /** The external style sheets that jsdom applied for the findings. */
   readonly readStyleSheets?: number;
   /** The external style sheets that a browser applies and this scan did not read. */
@@ -583,7 +584,8 @@ function renderDom(dom: DomSummary, { output, paint }: Renderer): void {
   }
   const violations = dom.violations ?? [];
   const incomplete = dom.incomplete ?? [];
-  if (violations.length === 0 && incomplete.length === 0) {
+  const errors = dom.errors ?? [];
+  if (violations.length === 0 && incomplete.length === 0 && errors.length === 0) {
     output.log(`    ${paint(GREEN, '✓')} no violations in server HTML`);
   }
   for (const finding of violations) {
@@ -594,6 +596,10 @@ function renderDom(dom: DomSummary, { output, paint }: Renderer): void {
     output.log(
       `    ${paint(YELLOW, '~')} ${finding.id}  ${paint(DIM, `${finding.nodes} node(s) need review`)}`,
     );
+  }
+  for (const error of errors) {
+    const detail = `${error.count} node(s) not tested: the rule threw an error`;
+    output.log(`    ${paint(YELLOW, '!')} ${error.id}  ${paint(DIM, detail)}`);
   }
   renderStyleSheets(dom, { output, paint });
   output.log(
