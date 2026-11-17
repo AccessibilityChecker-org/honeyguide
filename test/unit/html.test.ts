@@ -157,8 +157,6 @@ describe('parser: markup that breaks regular expressions', () => {
     const doc = HtmlDocument.parse(`<script type="application/ld+json">${source}</script>`);
 
     assert.equal(doc.jsonLdBlocks()[0], source, 'script contents were altered');
-    // Decoding would leave three consecutive quote marks, which is not JSON.
-    assert.doesNotThrow(() => JSON.parse(doc.jsonLdBlocks()[0] ?? ''));
     // HTML does not resolve character references inside a script, so the value
     // is the literal text the author wrote.
     const parsed = JSON.parse(doc.jsonLdBlocks()[0] ?? '') as { name: string };
@@ -334,7 +332,6 @@ describe('parser: raw-text end tags', () => {
 
     assert.equal(doc.title, 'İstanbul Otelleri');
     assert.equal(doc.jsonLdBlocks()[0], json);
-    assert.doesNotThrow(() => JSON.parse(doc.jsonLdBlocks()[0] ?? ''));
   });
 
   it('closes a raw-text element whatever case its end tag is written in', () => {
