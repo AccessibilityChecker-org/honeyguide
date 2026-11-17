@@ -6,14 +6,5 @@
   "arrowParens": "always",
   "endOfLine": "lf",
   "sortPackageJson": false,
-  "ignorePatterns": [
-    "dist/",
-    "build/",
-    "node_modules/",
-    "docs/rules/",
-    "validation/",
-    "package-lock.json",
-    "fallow-baseline.json",
-    "coverage/"
-  ]
+  "ignorePatterns": ["docs/rules/", "package-lock.json", "fallow-baseline.json"]
 }
