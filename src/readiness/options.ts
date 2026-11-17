@@ -11,9 +11,12 @@ import {
   assertStringArray,
   optionsObject,
 } from '../validate.js';
-import { DEFAULT_USER_AGENT } from './context.js';
 import { DEFAULT_MAX_RESPONSE_BYTES } from './limits.js';
 import type { ResolvedReadinessOptions, ScanProgress } from './types.js';
+
+/** The User-Agent of the requests of the scanner. */
+export const DEFAULT_USER_AGENT =
+  'Honeyguide-Readiness/1.0 (+https://github.com/AccessibilityChecker-org/honeyguide)';
 
 /** The options of `checkReadiness`, `scanOrigin` and `scanPage`. */
 export interface ReadinessOptions {

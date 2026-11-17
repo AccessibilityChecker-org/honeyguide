@@ -35,10 +35,6 @@ import { parseRobots } from './analysis/robots.js';
 import { isSameSite } from './analysis/site.js';
 import { PROBE_USER_AGENTS } from './bots.js';
 
-/** The User-Agent of the requests of the scanner. */
-export const DEFAULT_USER_AGENT =
-  'Honeyguide-Readiness/1.0 (+https://github.com/AccessibilityChecker-org/honeyguide)';
-
 type DocumentKind = 'html' | 'text' | 'json' | 'openapi';
 
 const TEXT_CEILING_BYTES = 1024 * 1024;
