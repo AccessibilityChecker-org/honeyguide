@@ -11,15 +11,16 @@ npx honeyguide store.example --json     # JSON report
 
 ```js
 import { checkReadiness } from 'honeyguide/readiness';
-const r = await checkReadiness('https://store.example');
-// r.score, r.tier, r.label, r.buckets, r.checks[], r.profiles
-// r.site is the origin you gave; r.finalUrl is the URL that answered after redirects
+const report = await checkReadiness('https://store.example');
+// report.score, report.tier, report.label, report.buckets, report.checks[], report.profiles
+// report.site is the origin you gave; report.finalUrl is the URL that answered after redirects
 ```
 
 The audit is a separate export because it sends network requests. The DOM rules send
 none. One scan sends about 47 GET requests, and one more for each redirect hop.
 At most 6 requests are in flight at one time. The scanner tries a request again one time
-after a transient network error. [requests.md](./requests.md) lists the requests.
+after a network error, a timeout, or HTTP 502, 503 or 504. After HTTP 429, it tries again
+one time when the wait is 5 seconds or less. [requests.md](./requests.md) lists the requests.
 
 Active probes (a live MCP session) run only with `{ probe: true }`. Five requests use
 the user-agent strings of real AI agents. `{ uaProbes: false }` or `--no-ua-probes` turns
@@ -39,8 +40,10 @@ for each page.
 These checks read the page: `document-metadata`, `heading-hierarchy`,
 `semantic-landmarks`, `img-alt-coverage`, `link-text-quality`, `json-ld`,
 `high-value-schema`, `org-schema-completeness`, `server-rendered-content`,
-`meta-robots-indexable`, `redirect-hygiene`, `security-headers`, `https-transport` and
-`http-accessibility`. All other checks read the origin scan.
+`meta-robots-indexable`, `redirect-hygiene`, `security-headers`, `https-transport`,
+`http-accessibility`, `content-freshness`, `context-budget` and `pricing-discoverable`.
+All other checks read the origin scan. The page also decides if the API checks and the
+commerce checks apply.
 
 `probe`, `uaProbes` and `interiorPageLimit` are options of the origin scan. They apply to
 each page that you scan with that origin scan. A page report has a `page` field. Its
@@ -54,8 +57,8 @@ page, so the report does not give a count that is too low.
 | `deadlineMs`        | 60000   | The time for the full scan.                                                  |
 | `timeoutMs`         | 12000   | One request.                                                                 |
 | `maxRequests`       | 250     | Outbound requests. Redirect hops and second tries count.                     |
-| `maxTotalBytes`     | 32 MB   | Response bytes for the full scan.                                            |
-| `maxResponseBytes`  | 2 MB    | One response. Well-known JSON and text get less. OpenAPI gets the full size. |
+| `maxTotalBytes`     | 32 MiB  | Response bytes for the full scan.                                            |
+| `maxResponseBytes`  | 2 MiB   | One response. Well-known JSON and text get less. OpenAPI gets the full size. |
 | `maxConcurrent`     | 6       | Requests in flight.                                                          |
 | `interiorPageLimit` | 4       | Interior pages in the sample.                                                |
 | `signal`            | none    | An `AbortSignal`. An abort rejects the scan with `AbortedError`.             |
@@ -117,8 +120,8 @@ const report = await checkReadiness('https://store.example', {
 | `probe`    | the MCP session, only with `probe: true`                  | none                           |
 | `check`    | one check, in the order of `report.checks`                | `id`, `name`, `index`, `total` |
 
-`index` starts at 1. Most of the time of a scan is in the `site` phase: the checks read
-what that phase fetched, and all of them together take a moment. `scanOrigin` gives
+`index` starts at 1. Most of the time of a scan is in the `site` phase, because the
+checks read what that phase fetched. `scanOrigin` gives
 `homepage`, `site` and `probe`, and `scanPage` gives the checks. A scan that stops gives
 no later step: a blocked homepage gives `homepage` only. The scan does not wait for the
 function, and an error that the function throws does not change the report.
@@ -135,20 +138,20 @@ entry point exports each class, so a caller can use `instanceof`:
 import { TargetUnreachableError, UrlRefusedError } from 'honeyguide';
 ```
 
-| Class                         | `code`                    | When                                                                                         |
-| ----------------------------- | ------------------------- | -------------------------------------------------------------------------------------------- |
-| `InvalidArgumentError`        | `INVALID_ARGUMENT`        | An argument or an option has the wrong type or range.                                        |
-| `UrlRefusedError`             | `URL_REFUSED`             | The URL policy refused the target. No connection was made.                                   |
-| `TargetUnreachableError`      | `TARGET_UNREACHABLE`      | The homepage gave no answer, or too few requests got answers.                                |
-| `TargetBlockedError`          | `TARGET_BLOCKED`          | The site answered with a block, a bot challenge, or a consent or login page on another site. |
-| `BudgetExceededError`         | `BUDGET_EXCEEDED`         | The request or byte budget left too little to score.                                         |
-| `DeadlineExceededError`       | `DEADLINE_EXCEEDED`       | A step of the scan passed the deadline.                                                      |
-| `AbortedError`                | `ABORTED`                 | The caller aborted the scan with `signal`.                                                   |
-| `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.                                        |
+| Class                         | `code`                    | When                                                                                                |
+| ----------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `InvalidArgumentError`        | `INVALID_ARGUMENT`        | An argument or an option has the wrong type or range.                                               |
+| `UrlRefusedError`             | `URL_REFUSED`             | The URL policy refused the target. No connection was made.                                          |
+| `TargetUnreachableError`      | `TARGET_UNREACHABLE`      | The homepage gave no answer, or too few requests got answers.                                       |
+| `TargetBlockedError`          | `TARGET_BLOCKED`          | The site answered with a block, a bot challenge, or a consent or login page on another site.        |
+| `BudgetExceededError`         | `BUDGET_EXCEEDED`         | The request or byte budget left too little to score.                                                |
+| `DeadlineExceededError`       | `DEADLINE_EXCEEDED`       | The scan does not throw it. At the deadline, the scan gives unmeasured checks or `BUDGET_EXCEEDED`. |
+| `AbortedError`                | `ABORTED`                 | The caller aborted the scan with `signal`.                                                          |
+| `UnsupportedEnvironmentError` | `UNSUPPORTED_ENVIRONMENT` | The runtime has no DNS lookup or no pinned transport.                                               |
 
 `UrlRefusedError` also carries `reason`, a stable slug such as `non-public-address` or
-`local-hostname`. `TargetUnreachableError` gives the cause in `details.kind`, and
-`details.access` is `unreachable`:
+`local-hostname`. When the homepage gave no answer, `TargetUnreachableError` gives the
+cause in `details.kind`, and `details.access` is `unreachable`:
 
 | `details.kind` | Cause                                                     |
 | -------------- | --------------------------------------------------------- |
@@ -181,9 +184,9 @@ A block page is not the site, so the scanner does not score it. A report has
 When the homepage is `challenged` or `forbidden`, the scanner makes no other request
 and throws `TargetBlockedError`, with `access`, `status` and `vendor`. The CLI prints
 "could not scan" and no score, and exits with code 21. One blocked page of a site that
-answers (`scanPage`) throws the same error, and the message names the page. The origin
-checks alone pass the two-thirds rule above, so a report would give a score to a page
-that the scanner did not read.
+answers (`scanPage`) throws the same error, and the message names the page. Without this
+error, the origin checks alone pass the two-thirds rule, and the report gives a score to a
+page that the scanner did not read.
 
 The scanner reads a block from the first response only: the status code, a challenge
 header (`cf-mitigated: challenge`, `x-amzn-waf-action`), and the text of a known
@@ -199,7 +202,7 @@ text "the site does not answer automated requests".
 ## Scoring model
 
 The score has three parts. The maintainers chose each weight and each threshold below.
-Each tool of this kind makes such choices. Honeyguide publishes its choices and gives
+Honeyguide publishes its choices and gives
 them a version. If you do not agree with a weight, open an issue.
 
 | Part     | Points   | Meaning                                                                                                                                                         |
@@ -209,7 +212,7 @@ them a version. If you do not agree with a weight, open an issue.
 | Emerging | up to +5 | Use of standards that are too new to require. No site needs these points.                                                                                       |
 
 Two checks are in the `emerging` bucket with weight 0: `a2a-agent-card` and `agents-json`.
-Almost no site has these documents. The report has the result of each check, and the score
+None of the 26 recorded sites in `test/fixtures/site-list/` has these documents. The report has the result of each check, and the score
 and the audience scores do not count it.
 
 Each check returns `pass` (the full weight), `partial` (half the weight), `fail` (0) or
@@ -218,18 +221,19 @@ Each check returns `pass` (the full weight), `partial` (half the weight), `fail`
 
 The score gives a tier. A tier describes what agents can do on the site:
 
-| Score     | Tier                                                                          |
-| --------- | ----------------------------------------------------------------------------- |
-| 85 to 100 | `agent-ready`: an agent can find, read and operate the site                   |
-| 65 to 84  | `operable`: agents complete their tasks, with friction that costs conversions |
-| 40 to 64  | `struggling`: agents complete some tasks and fail others                      |
-| 0 to 39   | `not-ready`: agents have almost nothing that they can use                     |
+| Score              | Tier                                                                          |
+| ------------------ | ----------------------------------------------------------------------------- |
+| 85 or more         | `agent-ready`: an agent can find, read and operate the site                   |
+| 65 to less than 85 | `operable`: agents complete their tasks, with friction that costs conversions |
+| 40 to less than 65 | `struggling`: agents complete some tasks and fail others                      |
+| less than 40       | `not-ready`: agents have almost nothing that they can use                     |
 
 **The readable floor.** An agent can use a site that it can reach and read. Thus the
 tier is never below `operable` when a site passes `http-accessibility`,
 `agent-ua-reachability` and `redirect-hygiene`, and serves real text from the server. The
 score does not change, and the report has a `tierNote` that says so. A site of plain HTML,
-such as Hacker News, gets a low score for the newer surfaces, and each agent can use it.
+such as Hacker News, gets a low score for the newer surfaces, and an agent that reads HTML
+can use it.
 The floor makes the tier agree with that fact.
 
 **The scoring version.** Each report has `scoringVersion`, and `honeyguide/readiness`
@@ -324,13 +328,13 @@ foundational: they count in the full score, and they apply to each audience. Sho
 | ------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `http-accessibility`      | 7      | The homepage answers 200 with `text/html` to a generic client, and the answer is not a bot-challenge page.                                                                                                                             |
 | `meta-robots-indexable`   | 3      | No `noindex` in meta robots or in `X-Robots-Tag`, for all crawlers, for a search crawler or for an assistant agent.                                                                                                                    |
-| `agent-ua-reachability`   | 7      | Measured behavior. The scanner fetches the homepage as ChatGPT-User, Claude-User, Perplexity-User, Google-Agent and Meta-ExternalFetcher and compares each answer with the baseline. It finds a WAF block that robots.txt cannot show. |
+| `agent-ua-reachability`   | 7      | Measured behavior. The scanner fetches the homepage as ChatGPT-User, Claude-User, Perplexity-User, Google-Agent and meta-externalfetcher and compares each answer with the baseline. It finds a WAF block that robots.txt cannot show. |
 | `ai-crawler-access`       | 5      | Declared policy. robots.txt lets search crawlers and assistant agents reach `/`. Training crawlers are not in the score. A group for one crawler has precedence.                                                                       |
 | `sitemap`                 | 4      | An XML sitemap that robots.txt declares parses, the scanner reads two index levels, and 3 listed URLs answer. An HTML page at `/sitemap.xml` fails.                                                                                    |
 | `agent-friendly-404`      | 4      | A path that does not exist returns a real 404. A soft 404 (status 200) fails. The evidence names links that help the agent to continue.                                                                                                |
 | `redirect-hygiene`        | 3      | No meta-refresh page, and no page that is almost empty and redirects with JavaScript.                                                                                                                                                  |
 | `server-rendered-content` | 13     | The raw HTML has an H1 and 500 or more characters of visible text. The shell of a single-page app fails.                                                                                                                               |
-| `document-metadata`       | 5      | Six identity signals: title, lang, description, canonical, og:image, og:type.                                                                                                                                                          |
+| `document-metadata`       | 5      | 5 or more of six identity signals: title, lang, description, canonical, og:image, og:type. 3 or 4 give `partial`.                                                                                                                      |
 | `heading-hierarchy`       | 4      | One H1, and no level that is skipped.                                                                                                                                                                                                  |
 | `semantic-landmarks`      | 4      | 3 or more of main, nav, header and footer (or their ARIA roles).                                                                                                                                                                       |
 | `link-text-quality`       | 4      | 5% or less of the links have generic text ("click here", "read more").                                                                                                                                                                 |
@@ -349,7 +353,7 @@ foundational: they count in the full score, and they apply to each audience. Sho
 | `json-ld`                 | 3      | Valid JSON-LD that includes Organization or WebSite.                                                                                                                               | always                             |
 | `high-value-schema`       | 2      | A type such as Product, Offer, Article, FAQPage, BreadcrumbList or HowTo.                                                                                                          | always                             |
 | `org-schema-completeness` | 2      | The Organization node has contactPoint, address and sameAs.                                                                                                                        | always                             |
-| `trust-pages`             | 2      | `/about`, `/contact` and `/privacy` (a link on the homepage, a fixed path or a locale path), each with 500 or more characters.                                                     | always                             |
+| `trust-pages`             | 2      | `/about`, `/contact` and `/privacy` (a link on the homepage, a fixed path or a locale path), each with 200 or more characters.                                                     | always                             |
 | `content-freshness`       | 1      | Last-Modified, a modified-time meta tag, `dateModified`, or `<time datetime>`.                                                                                                     | always                             |
 | `context-budget`          | 1      | The text of each measured page is 100K characters or less (approximately 25K tokens).                                                                                              | always                             |
 | `interior-pages-render`   | 2      | The scanner samples up to 4 pages on the same origin that the homepage links to, follows redirects, and verifies that the server renders each page.                                | only if interior links exist       |
@@ -359,17 +363,37 @@ foundational: they count in the full score, and they apply to each audience. Sho
 | `scoped-permissions`      | 2      | Named OAuth scopes in the security schemes of the spec, or `scopes_supported` in the discovery metadata.                                                                           | only if an API surface is detected |
 | `json-error-responses`    | 1      | An unknown `/api/…` path returns an HTTP error with a JSON body, not an HTML page.                                                                                                 | only if an API surface is detected |
 | `mcp-discovery`           | 2      | `/.well-known/mcp.json`, an MCP server card, or a reference in llms.txt.                                                                                                           | always                             |
-| `a2a-agent-card`          | 0      | `/.well-known/agent-card.json`. Emerging: the score does not count it.                                                                                                             | always                             |
-| `agents-json`             | 0      | `/.well-known/agents.json`. Emerging: the score does not count it.                                                                                                                 | always                             |
 | `pricing-discoverable`    | 1      | A `/pricing` page or Offer structured data.                                                                                                                                        | only if an API or commerce surface |
 | `cart-reachable`          | 2      | `/cart` answers 200 with content that the server renders.                                                                                                                          | only if a commerce surface         |
 | `commerce-protocol`       | 2      | UCP (`/.well-known/ucp`) or ACP (`/.well-known/acp.json`).                                                                                                                         | only if a commerce surface         |
 
 ## Emerging signals (+1 each, +5 maximum)
 
-`llms-full-txt` · `web-bot-auth` (RFC 9421) · `oauth-protected-resource` (RFC 9728) ·
-`content-signals` · `ai-preferences` · `api-catalog` (RFC 9727) · `agent-skills` · `webmcp` · `ucp` beyond detected surfaces · `explicit-ai-policy` ·
-`x402-payments` or MPP · `ap2-payments` · `mcp-quality` (probe mode only).
+Each signal that the scanner detects adds 1 point:
+
+| id                         | The scanner detects                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| `llms-full-txt`            | An `llms-full.txt` text file.                                                        |
+| `web-bot-auth`             | A Web Bot Auth key directory (RFC 9421).                                             |
+| `oauth-protected-resource` | Protected-resource metadata (RFC 9728).                                              |
+| `content-signals`          | `Content-Signal` lines in robots.txt.                                                |
+| `ai-preferences`           | AI usage preferences of the IETF AIPREF drafts. See below.                           |
+| `api-catalog`              | An API catalog (RFC 9727).                                                           |
+| `agent-skills`             | An Agent Skills index.                                                               |
+| `webmcp`                   | WebMCP tools. See below.                                                             |
+| `ucp`                      | A UCP profile on a site where the scanner found no shop.                             |
+| `explicit-ai-policy`       | robots.txt rules that name AI agents.                                                |
+| `x402-payments`            | An x402 payment descriptor, or an `x-payment-info` header on the homepage (MPP).     |
+| `ap2-payments`             | An agent card that names a payments capability (AP2).                                |
+| `mcp-quality`              | An MCP server that passes 4 or more of 5 or more graded checks. Only with `--probe`. |
+
+Two checks are also in the `emerging` bucket, with weight 0. The score does not count
+them:
+
+| id               | What it verifies                | Applies |
+| ---------------- | ------------------------------- | ------- |
+| `a2a-agent-card` | `/.well-known/agent-card.json`. | always  |
+| `agents-json`    | `/.well-known/agents.json`.     | always  |
 
 The registry is in [src/readiness/emerging.ts](../src/readiness/emerging.ts). A new
 signal is one entry.
@@ -405,7 +429,7 @@ evidence string does not have that note:
 
 ```js
 const report = await checkReadiness(url, {
-  probePage: async (u) => ({ tools: await myBrowser.listWebMcpTools(u) }),
+  probePage: async (url) => ({ tools: await myBrowser.listWebMcpTools(url) }),
 });
 ```
 
@@ -441,14 +465,15 @@ llms.txt, at `/api/mcp` and `/mcp`, and at the host `mcp.<domain>`.
 By the convention of the protocol, each probe request only reads. An OAuth 401 challenge
 is a good result ("properly protected"). The results are in the `mcp` block of the
 report, and they do **not** change the score from 0 to 100. There is one exception: a
-server that passes most of the checks gets the emerging signal `mcp-quality`.
+server that passes 4 or more of the graded MCP checks, with 5 or more graded, gets the
+emerging signal `mcp-quality`.
 
 ## Audience profiles
 
 Each report has `profiles`: a sub-score for each audience, calculated from the same check
 results with no more requests. The keys are `ai_search_visibility`,
-`browser_agent_usability`, `api_tool_readiness` and `agentic_commerce`. A profile is
-`null` when each of its checks is `na`. The CLI prints the profiles as "Readiness by
+`browser_agent_usability`, `api_tool_readiness` and `agentic_commerce`.
+`profiles.<key>.score` is `null` when no check of the profile applies. The CLI prints the profiles as "Readiness by
 audience".
 
 ## Limitations
