@@ -274,9 +274,9 @@ for (const check of CHECKS)
   console.log(check.id, check.bucket, check.weight, GUIDANCE[check.id].problem);
 ```
 
-`CHECKS` and `EMERGING_SIGNALS` give the metadata of each check and each emerging signal:
-the id, the name, the bucket, the weight and the other plain fields. They do not contain the
-code of the checks. To run one check on a site, call `verifyCheck(site, checkId)`.
+`CHECKS` gives the metadata of each check: the id, the name, the category, the bucket, the
+weight, the audiences, the remediation, and `probesOrigin` when it is set. `EMERGING_SIGNALS` gives the id
+of each emerging signal. The two lists do not contain the code of the checks. To run one check on a site, call `verifyCheck(site, checkId)`.
 
 ## Severity: two scales
 

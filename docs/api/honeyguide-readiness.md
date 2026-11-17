@@ -447,7 +447,10 @@ interface OriginScan {
     'pagesSampled' | 'requestsMade' | 'bytesRead' | 'elapsedMs'
   >;
   readonly warnings: readonly string[];
-  /** The material that `scanPage` reads. A caller can keep it and pass it on, but not read it. */
+  /**
+   * The data that `scanPage` reads. A caller can store it and give it to `scanPage`, but cannot
+   * read it.
+   */
   readonly state: OriginState;
 }
 ```

@@ -37,7 +37,7 @@ export async function runChecks(context: ScanContext): Promise<ReadinessCheck[]>
   return results;
 }
 
-/** Report the progress of a check, `position` being its index in `CHECK_DEFINITIONS`, then run it. */
+/** Report the progress of a check, then run it. `position` is its index in `CHECK_DEFINITIONS`. */
 export async function runCheckAt(
   context: ScanContext,
   definition: CheckDefinition,

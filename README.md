@@ -359,8 +359,9 @@ for (const violation of results.violations) {
 ```
 
 A rule that throws on a node does not stop the scan. The node is in no result list, and
-`results.errors` has one entry with the `ruleId`, the `target` and the `errorName`. An empty
-`errors` list means that each rule ran on each node.
+`results.errors` has one entry with the `ruleId`, the `target` and the `errorName`. A rule
+whose selector or `matches` throws gets one entry with `target: null`. An empty `errors`
+list means that no rule threw.
 
 | Rule                                     | Agent impact | What it finds                                                                       |
 | ---------------------------------------- | ------------ | ----------------------------------------------------------------------------------- |
