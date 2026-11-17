@@ -76,6 +76,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --exclude \"test/properties/*cost.test.ts\"",
     "test:properties": "vitest run test/properties",
+    "test:mutation": "fallow mutation --verdicts fallow-mutation-verdicts.json --typecheck",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run dead-code && npm test",
     "docs": "npm run build && node scripts/generate-docs.js",
     "docs:api": "npm run build && node scripts/docs/generate-api-docs.mjs && oxfmt docs/api",

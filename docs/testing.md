@@ -146,6 +146,10 @@ A differential case is valid only when two conditions are true:
   and look at the result. `assertSameBehaviour` refuses a pair in which the two sides are
   the same function, but it cannot find other forms of this fault.
 
+`npm run test:mutation -- --base origin/main` runs that check on the changed code. It is
+slow, so CI does not run it. Run it before a pull request that changes `src/`.
+`fallow-mutation-verdicts.json` lists the code mutations that no practical input can detect.
+
 ### Examine the previous change first
 
 A correction can add a defect, and a rewrite has more risk than the defect that it

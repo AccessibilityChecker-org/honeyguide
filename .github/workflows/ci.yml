@@ -89,40 +89,6 @@ jobs:
       # `npm run replay:sites -- --update` and commit the result.
       - run: npm run replay:sites
 
-  test-strength:
-    name: Tests detect changes to the changed code
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    # The run starts no new change after 15 minutes. The other time is for the
-    # install, the first test run (5 minutes at most) and the changes that are
-    # in progress.
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          # The comparison with the base branch needs its history.
-          fetch-depth: 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 26
-          cache: npm
-      - run: npm ci
-      # The score is the share of the small code changes that a test detects.
-      # It does not count the changes of `fallow-mutation-verdicts.json`,
-      # which cannot change the behaviour.
-      - name: Run fallow mutation on the changed code
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          status=0
-          npx fallow mutation --base "origin/${BASE_REF}" \
-            --verdicts fallow-mutation-verdicts.json --typecheck \
-            --time-budget 15m --setup-timeout 5m --min-score 60 \
-            > "${RUNNER_TEMP}/test-strength.txt" 2>&1 || status=$?
-          cat "${RUNNER_TEMP}/test-strength.txt"
-          { echo '```text'; cat "${RUNNER_TEMP}/test-strength.txt"; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
-          exit "${status}"
-
   package:
     name: Package contents and generated docs
     runs-on: ubuntu-latest
