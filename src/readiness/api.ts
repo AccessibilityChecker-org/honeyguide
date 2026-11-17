@@ -1,6 +1,5 @@
 import { InvalidArgumentError, TargetUnreachableError } from '../errors.js';
 import { assertNonEmptyString } from '../validate.js';
-import { nowIso } from './analysis/time.js';
 import { CHECKS } from './checks/registry.js';
 import { buildPageContext } from './context.js';
 import type { OriginContext } from './context.js';
@@ -72,7 +71,7 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
     return {
       origin: context.origin,
       finalOrigin: context.finalOrigin,
-      checkedAt: nowIso(),
+      checkedAt: new Date().toISOString(),
       coverage: {
         pagesSampled: 1 + context.readable.length,
         requestsMade: snapshot.requestsMade,
