@@ -9,7 +9,7 @@ import { checkReadiness } from '../../src/readiness/index.js';
 import type { ReadinessOptions } from '../../src/readiness/index.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ReadinessCheck, ReadinessReport, ScanContext } from '../../src/readiness/types.js';
-import type { StubResponseSpec } from './net.js';
+import type { RecordedRequest, StubResponseSpec } from './net.js';
 import { fetchWith, stubFetch, stubResolver } from './net.js';
 
 export interface RequestFacts {
@@ -31,38 +31,20 @@ export type Routes = Readonly<Record<string, Route>>;
  */
 export function routedFetch(routes: Routes): {
   fetch: typeof fetch;
-  requests: { url: string; method: string; headers: Record<string, string> }[];
+  requests: RecordedRequest[];
 } {
-  const recorded: { url: string; method: string; headers: Record<string, string> }[] = [];
-  let current: RequestFacts = { method: 'GET', headers: {}, body: undefined };
-
-  const stub = stubFetch((url) => {
+  const stub = stubFetch((url, request) => {
     const path = new URL(url).pathname;
-    const accept = current.headers['accept'] ?? '';
+    const accept = request.headers['accept'] ?? '';
     let route =
       path === '/' && accept.includes('markdown') && routes['/#md'] !== undefined
         ? routes['/#md']
         : routes[path];
     if (route === undefined && path.startsWith('/api/')) route = routes['/api/*'];
     if (route === undefined) return undefined;
-    return typeof route === 'function' ? route(current) : route;
+    return typeof route === 'function' ? route(request) : route;
   });
-
-  const wrapped = fetchWith(async (input, init) => {
-    const headers: Record<string, string> = {};
-    for (const [name, value] of Object.entries(init.headers ?? {})) {
-      headers[name.toLowerCase()] = value;
-    }
-    current = {
-      method: init.method ?? 'GET',
-      headers,
-      body: typeof init.body === 'string' ? init.body : undefined,
-    };
-    recorded.push({ url: input, method: current.method, headers });
-    return stub.fetch(input, init);
-  });
-
-  return { fetch: wrapped, requests: recorded };
+  return { fetch: fetchWith(stub.fetch), requests: stub.requests };
 }
 
 /**
