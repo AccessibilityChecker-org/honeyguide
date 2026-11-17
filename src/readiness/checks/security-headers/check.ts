@@ -1,12 +1,24 @@
 import parsePolicy from 'content-security-policy-parser';
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
-import { finalUrl } from '../shared.js';
 
 /** Duplicate headers arrive joined as `"value, value"`. Browsers apply an identical duplicate. */
 const VALID_XCTO = /^\s*nosniff\s*(?:,\s*nosniff\s*)*$/i;
 
-const VALID_REFERRER_POLICY =
-  /^\s*(?:no-referrer|no-referrer-when-downgrade|origin|origin-when-cross-origin|same-origin|strict-origin|strict-origin-when-cross-origin|unsafe-url)\s*(?:,\s*(?:no-referrer|no-referrer-when-downgrade|origin|origin-when-cross-origin|same-origin|strict-origin|strict-origin-when-cross-origin|unsafe-url)\s*)*$/i;
+const REFERRER_POLICIES: ReadonlySet<string> = new Set([
+  'no-referrer',
+  'no-referrer-when-downgrade',
+  'origin',
+  'origin-when-cross-origin',
+  'same-origin',
+  'strict-origin',
+  'strict-origin-when-cross-origin',
+  'unsafe-url',
+]);
+
+/** Each comma-separated token must be a policy. */
+function isValidReferrerPolicy(value: string): boolean {
+  return value.split(',').every((token) => REFERRER_POLICIES.has(token.trim().toLowerCase()));
+}
 
 const VALID_FRAME_OPTIONS = /^\s*(deny|sameorigin)\s*(?:,\s*\1\s*)*$/i;
 
@@ -116,7 +128,7 @@ function tallySecurityHeaders(context: ScanContext): HeaderTally {
   }
 
   const referrerPolicy = headers.text('referrer-policy');
-  if (VALID_REFERRER_POLICY.test(referrerPolicy)) present.push('Referrer-Policy');
+  if (isValidReferrerPolicy(referrerPolicy)) present.push('Referrer-Policy');
   else if (referrerPolicy !== '') weak.push(`Referrer-Policy is "${referrerPolicy.slice(0, 30)}"`);
 
   return { present, weak };
@@ -125,7 +137,7 @@ function tallySecurityHeaders(context: ScanContext): HeaderTally {
 function securityHeaders(context: ScanContext): CheckResult {
   const { present, weak } = tallySecurityHeaders(context);
   const note = weak.length === 0 ? '' : `. Without effect: ${weak.join(', ')}`;
-  const url = finalUrl(context);
+  const { url } = context.page;
   if (present.length >= 1) {
     return {
       status: present.length >= 3 ? 'pass' : 'partial',

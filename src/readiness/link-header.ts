@@ -150,12 +150,8 @@ export function apiDescriptionLinks(
 }
 
 function resolveHttpUrl(target: string, base: string): string | null {
-  try {
-    const url = new URL(target, base);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    url.hash = '';
-    return url.toString();
-  } catch {
-    return null;
-  }
+  const url = URL.parse(target, base);
+  if (url === null || (url.protocol !== 'https:' && url.protocol !== 'http:')) return null;
+  url.hash = '';
+  return url.toString();
 }

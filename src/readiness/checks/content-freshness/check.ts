@@ -1,31 +1,14 @@
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import { isPlausibleDate } from '../../analysis/json-ld.js';
 
-/**
- * A freshness value must parse and be a plausible date: a template can write `dateModified:
- * "0000"`. A date before the web, or more than one year ahead, does not count.
- */
 function isDateLike(value: string | undefined): boolean {
-  if (value === undefined) return false;
-  const trimmed = value.trim();
-  if (trimmed === '' || !/\d{4}/.test(trimmed)) return false;
-  const parsed = Date.parse(normaliseDate(trimmed));
-  if (Number.isNaN(parsed)) return false;
-  const year = new Date(parsed).getUTCFullYear();
-  return year >= 1995 && year <= new Date().getUTCFullYear() + 1;
-}
-
-/** HTML allows a year or a year and month alone, which `Date.parse` rejects. */
-function normaliseDate(value: string): string {
-  if (/^\d{4}$/.test(value)) return `${value}-01-01`;
-  if (/^\d{4}-\d{2}$/.test(value)) return `${value}-01`;
-  return value;
+  return value !== undefined && isPlausibleDate(value);
 }
 
 function contentFreshness(context: ScanContext): CheckResult {
   const { document } = context;
   const modifiedMeta =
     document.metaByProperty('article:modified_time') ?? document.metaByProperty('og:updated_time');
-  // A header or meta tag with an empty or invalid value is not a freshness signal.
   const signals = [
     isDateLike(context.page.headers.text('last-modified')) ? 'a Last-Modified header' : null,
     isDateLike(modifiedMeta) ? 'a modified-time meta tag' : null,

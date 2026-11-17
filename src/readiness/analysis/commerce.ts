@@ -36,12 +36,8 @@ export function looksLikeCommerce(context: ScanContext): boolean {
 
 function hasRootPurchaseLink(context: ScanContext): boolean {
   return context.document.links().some((link) => {
-    try {
-      const url = new URL(link.href, `${context.finalOrigin}/`);
-      return PURCHASE_PATHS.has(url.pathname.replace(/\/+$/, '').toLowerCase());
-    } catch {
-      return false;
-    }
+    const url = URL.parse(link.href, `${context.finalOrigin}/`);
+    return url !== null && PURCHASE_PATHS.has(url.pathname.replace(/\/+$/, '').toLowerCase());
   });
 }
 

@@ -1,4 +1,5 @@
 import type { HtmlDocument } from '../../html/document.js';
+import type { HttpResponse } from '../../net/http-client.js';
 import type { ScanContext } from '../types.js';
 import { REQUIRED_FIELDS } from '../required-fields.js';
 import { isUsefulJsonDocument } from './json.js';
@@ -47,8 +48,9 @@ function mentionsApiSurface(body: string): boolean {
 export function hasApiSurface(context: ScanContext): boolean {
   if (context.openapi !== null) return true;
   const { resources } = context;
-  if (openApiCandidates(context).some(looksLikeOpenApi)) return true;
-  if (openApiCandidates(context).some(isCutOpenApiDocument)) return true;
+  const isOpenApi = (response: HttpResponse): boolean =>
+    looksLikeOpenApi(response) || isCutOpenApiDocument(response);
+  if (openApiCandidates(context).some(isOpenApi)) return true;
   // `{}` at a well-known path is a catch-all that answers JSON, not an API.
   if (
     isUsefulJsonDocument(resources.apiCatalog, REQUIRED_FIELDS.apiCatalog) ||
@@ -82,13 +84,9 @@ function linksShowApi(context: ScanContext): boolean {
   const hrefs = context.document.links();
   if (hrefs.length === 0) return false;
   // Relative links resolve against the page itself, which can be the target of a redirect.
-  const links = hrefs.flatMap((link) => {
-    try {
-      return [new URL(link.href, context.page.url)];
-    } catch {
-      return [];
-    }
-  });
+  const links = hrefs
+    .map((link) => URL.parse(link.href, context.page.url))
+    .filter((url): url is URL => url !== null);
   // A `developer.` or `api.` host counts only below the host of the final homepage URL. Without a
   // public-suffix list, a parent such as `co.uk` is not safe.
   const site = siteDomain(new URL(context.finalOrigin).hostname);
