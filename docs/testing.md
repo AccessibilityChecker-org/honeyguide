@@ -134,6 +134,11 @@ function it protects and watch it go red. `assertSameBehaviour` refuses a pair
 whose two sides are the same function, but that catches only the literal
 shape; mutation is the check.
 
+`npm run test:mutation -- --base origin/main` runs that check on the changed code.
+It is slow, so CI does not run it. Run it before a pull request that changes
+`src/`. `fallow-mutation-verdicts.json` lists the code mutations that no
+practical input can detect.
+
 ### Review the previous change first
 
 Fixes introduce bugs at a measurable rate here, and a rewrite is riskier than
