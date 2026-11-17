@@ -1,5 +1,7 @@
 /** The helpers that two or more checks use. */
 
+import { carriesNoEvidence } from '../../net/http-client.js';
+import type { HttpResponse } from '../../net/http-client.js';
 import type { CheckResult, OpenApiSummary, ScanContext } from '../types.js';
 import { isCutOpenApi, openApiCandidates } from '../analysis/openapi.js';
 import { PROTOCOL_PROBE_BYTES } from '../limits.js';
@@ -11,6 +13,11 @@ export function finalUrl(context: ScanContext): string {
 /** The read limit of an active probe: sufficient bytes to tell an answer from an error page. */
 export function probeBytes(context: ScanContext): number {
   return Math.min(PROTOCOL_PROBE_BYTES, context.options.maxResponseBytes);
+}
+
+/** Records a probe that the budget or the rate limit refused, so that the check is unmeasured. */
+export function noteIfNoEvidence(context: ScanContext, response: HttpResponse): void {
+  if (carriesNoEvidence(response.failure)) context.access.note(response.failure?.message);
 }
 
 export function byteLength(text: string): number {

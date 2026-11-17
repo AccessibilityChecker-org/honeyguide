@@ -1,8 +1,7 @@
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
 import { pageDocument } from '../../analysis/pages.js';
 import { looksLikeText } from '../../analysis/responses.js';
-import { carriesNoEvidence } from '../../../net/http-client.js';
-import { probeBytes } from '../shared.js';
+import { noteIfNoEvidence, probeBytes } from '../shared.js';
 
 const LLMS_MAX_CHARS = 30_000;
 
@@ -127,7 +126,7 @@ async function probeLinks(context: ScanContext, links: readonly string[]): Promi
       }
       const probe = await pending;
       // A probe that the budget of an earlier scan refused is not evidence here.
-      if (carriesNoEvidence(probe.failure)) context.access.note(probe.failure?.message);
+      noteIfNoEvidence(context, probe);
       if (!probe.ok || probe.body === '') return href;
       const readable = pageDocument(probe).text.length >= LINKED_PAGE_MIN_CHARS;
       return readable ? null : href;
