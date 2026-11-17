@@ -42,4 +42,27 @@ describe('readiness: robots directives', () => {
     // A directive argument is still not a directive.
     assert.equal(await status('max-snippet:-1, max-image-preview:none'), 'pass');
   });
+
+  it('names the meta tag and the header in the evidence when both have a value', async () => {
+    const home = `<html lang="en"><head><title>S</title><meta name="robots" content="index, follow">
+      </head><body><main><h1>S</h1><p>${'Copy. '.repeat(40)}</p></main></body></html>`;
+    const report = await scanRoutes(
+      'https://r.example',
+      {
+        '/': {
+          headers: { 'content-type': 'text/html', 'x-robots-tag': 'noindex' },
+          chunks: [home],
+        },
+      },
+      { uaProbes: false },
+    );
+    const check = report.checks.find((entry) => entry.id === 'meta-robots-indexable');
+    assert.deepEqual(
+      [check?.status, check?.evidence],
+      [
+        'fail',
+        'https://r.example has a noindex directive (meta robots "index, follow"; X-Robots-Tag "noindex")',
+      ],
+    );
+  });
 });
