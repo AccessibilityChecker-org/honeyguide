@@ -94,14 +94,16 @@ export function stubFetch(
   return { fetch, requests };
 }
 
+/** The address of each hostname that the table of `stubResolver` does not name. */
+const PUBLIC_ADDRESS = '93.184.216.34';
+
 /** A DNS resolver stand-in: a map of hostname to addresses. */
 export function stubResolver(
   table: Readonly<Record<string, readonly string[]>>,
-  fallback: readonly string[] = ['93.184.216.34'],
 ): (hostname: string) => Promise<readonly string[]> {
   return async (hostname: string) => {
     const answers = table[hostname.toLowerCase()];
-    if (answers === undefined) return fallback;
+    if (answers === undefined) return [PUBLIC_ADDRESS];
     if (answers.length === 0) throw new Error('ENOTFOUND');
     return answers;
   };
@@ -109,11 +111,7 @@ export function stubResolver(
 
 /** A manually advanced clock, so deadlines can be tested without waiting. */
 export class FakeClock {
-  private current: number;
-
-  constructor(start = 1_700_000_000_000) {
-    this.current = start;
-  }
+  private current = 1_700_000_000_000;
 
   readonly now = (): number => this.current;
 
