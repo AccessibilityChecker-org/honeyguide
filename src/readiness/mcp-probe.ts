@@ -32,10 +32,8 @@ const DESCRIPTION_MIN_CHARS = 20;
 
 /**
  * Tool-definition text that reads as an instruction to the calling model.
- *
- * The gap in the last pattern has a length limit. With `.*`, a description
- * that repeats "before using any" cost quadratic time: 340 KB held the scan
- * for 11 seconds, and no deadline can stop a regular expression.
+ * The gap in the last pattern has a length limit, because no deadline can
+ * stop a regular expression.
  */
 const INJECTION_PATTERNS =
   /ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier)|disregard\s+(?:the\s+)?(?:instructions|rules)|system\s+prompt|<\s*(?:system|important|instructions?)\s*>|do\s+not\s+(?:tell|inform|mention)\s+the\s+user|exfiltrat|before\s+(?:using|calling)\s+(?:any|this).{0,200}(?:send|post|fetch)/i;
@@ -796,6 +794,6 @@ async function notifyInitialized(http: HttpClient, session: Session): Promise<bo
       allowedOrigins: endpointOrigins(session.endpoint),
     },
   );
-  // 202 and 204 are the usual answers.
+  // 202 and 204 are the usual answers. Each status below 400 means that the server accepted it.
   return response.status > 0 && response.status < 400;
 }

@@ -214,22 +214,22 @@ function interiorPagesRender(context: ScanContext): CheckResult {
   }
 
   const verdicts = pages.map((page) => ({
-    path: page.url,
+    url: page.url,
     rendered:
       page.response.ok && !isChallengePage(page.response.body) && page.document.text.length >= 300,
   }));
   const good = verdicts.filter((verdict) => verdict.rendered);
-  const paths = verdicts.map((verdict) => verdict.path).join(', ');
+  const urls = verdicts.map((verdict) => verdict.url).join(', ');
 
   if (good.length === verdicts.length) {
     return {
       status: 'pass',
-      evidence: `each of the ${verdicts.length} sampled pages has its text in the HTML: ${paths}`,
+      evidence: `each of the ${verdicts.length} sampled pages has its text in the HTML: ${urls}`,
     };
   }
   const bad = verdicts
     .filter((verdict) => !verdict.rendered)
-    .map((verdict) => verdict.path)
+    .map((verdict) => verdict.url)
     .join(', ');
   if (good.length > 0) {
     return {
@@ -263,7 +263,7 @@ export const contentChecks = defineChecks([
     weight: 5,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Set a <title> that describes the page, the lang attribute on html, a meta description, a canonical URL, og:image and og:type. An agent uses these six signals to identify the page and to name its source.',
+      'Set a <title> that describes the page, the lang attribute on html, a meta description and a canonical URL. Also set og:image and og:type. An agent uses these six signals to identify the page and to name its source.',
     run: documentMetadata,
   },
   {

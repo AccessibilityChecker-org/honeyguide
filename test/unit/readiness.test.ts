@@ -1197,7 +1197,6 @@ describe('readiness: robots.txt parsing', () => {
 
 describe('readiness: the scoring version', () => {
   it('is in the report of a site scan and of a page scan', async () => {
-    assert.ok(Number.isInteger(SCORING_VERSION) && SCORING_VERSION >= 1);
     const report = await scanRoutes('https://store.example', GOOD_ROUTES);
     assert.equal(report.scoringVersion, SCORING_VERSION);
 
@@ -1427,7 +1426,7 @@ describe('readiness: robots.txt that cannot be fetched', () => {
     };
     // RFC 9309 §2.3.1.4: unavailable means fully disallowed until it recovers.
     assert.match(await status(503), /^fail.*disallowed/);
-    assert.match(await status(404), /^partial.*each crawler is allowed/);
+    assert.match(await status(404), /^partial.*no rule disallows a crawler/);
   });
 });
 

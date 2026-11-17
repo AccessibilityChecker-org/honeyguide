@@ -39,7 +39,8 @@ export async function pageReport(http: HttpClient, scan: PageScan): Promise<Read
     ? originContext.home
     : await http.get(pageUrl, { maxBytes: resolved.maxResponseBytes });
   const context = buildPageContext(http, originContext, { url: pageUrl, response }, resolved);
-  // The origin checks alone pass the two-thirds rule, so a blocked page would get a score.
+  // The origin checks alone pass the two-thirds rule, so a blocked page would get a score. Before
+  // the checks, because some of them send requests.
   assertReadable(response, classifyAccess(response, context.document.text.length), {
     origin: originContext.origin,
     ...(isHomepage ? {} : { page: pageUrl }),

@@ -92,6 +92,7 @@ function opensAsHtml(body: string): boolean {
     while (at < body.length && WHITESPACE_CHAR.test(body.charAt(at))) at += 1;
     if (!body.startsWith('<!--', at)) break;
     const close = body.indexOf('-->', at + 4);
+    // A comment without an end at the top of a document is not text.
     if (close === -1) return true;
     at = close + 3;
   }
@@ -275,7 +276,8 @@ const YAML_VERSION_KEY = /^["']?(?:openapi|swagger)["']?[ \t]*:/m;
 
 /**
  * True when a body looks like an OpenAPI or Swagger document. A document with sorted keys has
- * megabytes of `components` before the version key.
+ * megabytes of `components` before the version key. An HTML page that answers each path can name
+ * the key.
  */
 export function looksLikeOpenApi(response: HttpResponse): boolean {
   if (!response.ok) return false;
@@ -301,12 +303,8 @@ export function isCutOpenApiDocument(response: HttpResponse): boolean {
 
 /**
  * The time that the library has to resolve the references of one document.
- *
- * The library reads a value again for each `$ref` that reaches it. A chain of
- * 20 schemas with two references each to the next schema held the scan for 7
- * seconds, and each schema more doubles that time. No deadline can stop
- * synchronous code. Of 8 public documents, the largest (14 MB) resolves in
- * 1.6 seconds, and the largest below 2 MiB in 0.3 seconds.
+ * The library is synchronous, so no deadline can stop it. Of 8 public
+ * documents, the largest (14 MB) resolves in 1.6 seconds.
  */
 const RESOLVE_TIMEOUT_MS = 3_000;
 
@@ -320,18 +318,13 @@ const OFFLINE_PARSE = {
   timeoutMs: RESOLVE_TIMEOUT_MS,
 } as const;
 
-/** True for the error of the library when `timeoutMs` ends the resolution. */
-function isResolveTimeout(error: unknown): boolean {
-  return error instanceof Error && error.name === 'TimeoutError';
-}
-
 const TOO_MANY_VALUES = 'its references resolve to more values than the scanner validates';
 
 /** A 3.x version after 3.1, for which the library has no schema. */
 const LATER_MINOR_VERSION = /^3\.(?:[2-9]|\d{2,})\.\d+$/;
 const RESOLVABLE_VERSION = '3.1.2';
 
-/** Selects the YAML parser of the library by its extension. No code reads the URL. */
+/** The extension of each URL selects a parser of the library. No code reads the URLs. */
 const YAML_DOCUMENT_URL = 'https://document.invalid/openapi.yaml';
 const JSON_DOCUMENT_URL = 'https://document.invalid/openapi.json';
 
@@ -349,7 +342,8 @@ function offlineParseOf(document: Readonly<Record<string, unknown>>): SwaggerPar
 
 /**
  * Parse a YAML document with the parser of swagger-parser, which takes a URL. A document with more
- * values than characters is refused: a validator walks an aliased value for each alias.
+ * values than characters is refused: a validator walks an aliased value for each alias, and only
+ * aliases can make such a document.
  */
 async function parseYamlObject(body: string): Promise<Readonly<Record<string, unknown>> | null> {
   const parser = new SwaggerParser();
@@ -381,10 +375,8 @@ function hasMoreValuesThan(root: object, limit: number): boolean {
 
 /**
  * Where the schema says that the items of a list are unique, the validator
- * compares each object of the list with each other object. A list of 16,000
- * parameters held the scan for 12 seconds, and a document of 2 MiB has room
- * for a longer list. The limit is one list of 3,162 objects. Of 8 public
- * documents, the largest count is 85,000.
+ * compares each object of the list with each other object. The limit is one
+ * list of 3,162 objects. Of 8 public documents, the largest count is 85,000.
  */
 const MAX_OBJECT_PAIRS = 10_000_000;
 
@@ -401,8 +393,8 @@ async function costProblem(source: Readonly<Record<string, unknown>>): Promise<s
   try {
     resolved = await SwaggerParser.dereference(structuredClone(source) as never, OFFLINE_PARSE);
   } catch (error) {
-    // `validateDocument` names each other problem of the document.
-    return isResolveTimeout(error) ? TOO_MANY_VALUES : null;
+    // The library ended at `timeoutMs`. `validateDocument` names each other problem.
+    return error instanceof Error && error.name === 'TimeoutError' ? TOO_MANY_VALUES : null;
   }
   let pairs = 0;
   const pending: unknown[] = [resolved];
@@ -611,7 +603,10 @@ export function isCatchAllPage(context: ScanContext, response: HttpResponse): bo
   return body === normalisedText(context.originHome);
 }
 
-/** The least `mainText` that a trust page needs. A shared menu makes all pages look alike. */
+/**
+ * The least `mainText` that a trust page needs. A shared menu makes all pages look alike, and a
+ * real contact page has a few hundred characters of address, hours and email.
+ */
 export const TRUST_PAGE_MIN_CHARS = 200;
 
 /** What a storefront platform declares inline about its MCP and WebMCP support. */
@@ -806,7 +801,10 @@ const PURCHASE_PATHS: ReadonlySet<string> = new Set(['/cart', '/checkout']);
 const ADD_TO_CART = /add to (?:cart|bag)/i;
 const PURCHASE_INTENT = /\b(?:add to cart|buy now|shop now)\b/i;
 
-/** Does this site sell something? A purchase path must be at the root of the site. */
+/**
+ * Does this site sell something? A purchase path must be at the root of the site: a link to
+ * `/payments/checkout` is a marketing page.
+ */
 export function looksLikeCommerce(context: ScanContext): boolean {
   const { resources } = context;
   if (

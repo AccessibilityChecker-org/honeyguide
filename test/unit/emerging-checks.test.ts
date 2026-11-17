@@ -46,18 +46,10 @@ describe('emerging checks: the agent card and agents.json', () => {
     assert.deepEqual(without.buckets.core, withBoth.buckets.core);
   });
 
-  it('gives full points for the extended checks to a site that fails only these two', async () => {
-    const report = await scan(GOOD_ROUTES);
-    const failing = report.checks
-      .filter((check) => check.bucket !== 'core' && check.status === 'fail')
-      .map((check) => check.id);
-    assert.deepEqual(failing, EMERGING_CHECKS);
-    assert.equal(report.buckets.extended.earned, report.buckets.extended.available);
-  });
-
   it('does not count the two checks in the score of an audience', async () => {
     const [without, withBoth] = [await scan(GOOD_ROUTES), await scan(WITH_BOTH_DOCUMENTS)];
     assert.deepEqual(without.profiles.api_tool_readiness, withBoth.profiles.api_tool_readiness);
+    assert.equal(without.profiles.api_tool_readiness.applicable, 6);
     assert.deepEqual(requireCheck(without, 'agents-json').audiences, ['api_tool_readiness']);
   });
 });

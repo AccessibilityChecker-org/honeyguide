@@ -55,7 +55,7 @@ These examples did not run on the platform:
 - Frame protection: `X-Frame-Options`, or `frame-ancestors` in the policy.
 - `Referrer-Policy`.
 
-Two cautions:
+Read these cautions before you send the headers:
 
 - A browser remembers `Strict-Transport-Security` for the `max-age` time. Send it only
   when each page of the site, and each subdomain if you use `includeSubDomains`, works
@@ -214,7 +214,7 @@ or the platform publishes as the root of the site:
 | `openapi-spec`      | `/openapi.json`, `/openapi.yaml` or another path of `docs/readiness.md` |
 | `oauth-discovery`   | `/.well-known/oauth-authorization-server` and the other OAuth paths     |
 
-Three faults are common:
+These faults are common:
 
 - The server refuses each path that starts with a dot, so `/.well-known/` gives 403 or 404. Remove that rule for `/.well-known/`.
 - A file with no extension, such as `/.well-known/ucp`, gets no JSON content type. The

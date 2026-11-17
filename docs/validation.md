@@ -30,15 +30,15 @@ for a finding of axe-core, or a finding of axe-core counts as a gap of Honeyguid
 
 ## First run
 
-The first corpus was small. On agent-specific barriers, Honeyguide confirmed each
-non-semantic control (F1) that the agent reported, and the comparison showed no gap.
+On the first corpus, for agent-specific barriers, Honeyguide confirmed each non-semantic
+control (F1) that the agent reported, and the comparison showed no gap.
 
 One result looked like a gap in F2. The cause was the axe-core rule
 `aria-required-children` on marketing carousels. The split by source removed it from the
 count.
 
 The first run also showed that the stage where the agent stopped is better evidence than
-the findings of a scanner. Later agent runs record the element at that stage.
+the findings of a scanner. Later agent runs must record the element at that stage.
 
 ## Corpus scan of homepages
 
@@ -46,9 +46,9 @@ the findings of a scanner. Later agent runs record the element at that stage.
 purpose is to find a rule that reports too many findings before a user sees that rule.
 
 The first corpus had 108 stores. The scan fetched 85 homepages, and 23 stores blocked the
-fetch. Before this scan, the maintainers removed the rule `duplicate-accessible-name`,
-which reported more than 1,000 findings on one page. After the removal, no rule reported
-an extreme count for one store.
+fetch. The maintainers removed the rule `duplicate-accessible-name`, which reported more
+than 1,000 findings on one page. After the removal, no rule reported an extreme count for
+one store.
 
 The table gives the share of stores with one finding or more, for homepages only:
 
@@ -64,7 +64,7 @@ The table gives the share of stores with one finding or more, for homepages only
 
 The table shows two things:
 
-1. No rule reports an extreme count for one store.
+1. No rule reports an extreme count for one store. The removed rule had such a count.
 2. The canvas, pointer and CAPTCHA rules report almost nothing on homepages. Their
    barriers are on product pages and checkout pages, so the next scan had to go deeper.
 
