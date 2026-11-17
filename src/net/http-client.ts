@@ -5,7 +5,7 @@
  */
 
 import { UrlRefusedError, errorMessage, isHoneyguideError } from '../errors.js';
-import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from '../readiness/limits.js';
+import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from './defaults.js';
 import { SCAN_CANCELLED } from './budget.js';
 import type { ScanBudget } from './budget.js';
 import type { UrlPolicy } from './url-policy.js';

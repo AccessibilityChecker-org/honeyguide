@@ -3,9 +3,8 @@ import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
 import { looksLikeCommerce } from '../../analysis/commerce.js';
 import { isCatchAllPage, pageDocument } from '../../analysis/pages.js';
 import { describeResponse } from '../../analysis/responses.js';
+import { CONTENT_PAGE_MIN_CHARS } from '../../limits.js';
 import { NO_SHOP } from '../shared.js';
-
-const CART_RENDERED_MIN_CHARS = 200;
 
 function cartReachable(context: ScanContext): CheckResult {
   if (!looksLikeCommerce(context)) {
@@ -30,7 +29,7 @@ function cartReachable(context: ScanContext): CheckResult {
   }
 
   const length = pageDocument(cartPage).text.length;
-  if (length >= CART_RENDERED_MIN_CHARS) {
+  if (length >= CONTENT_PAGE_MIN_CHARS) {
     return { status: 'pass', evidence: `${cart} has ${length} characters of text in its HTML` };
   }
   return {

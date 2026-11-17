@@ -1,6 +1,7 @@
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
 import { pageDocument } from '../../analysis/pages.js';
 import { looksLikeText } from '../../analysis/responses.js';
+import { CONTENT_PAGE_MIN_CHARS } from '../../limits.js';
 import { noteIfNoEvidence, probeBytes } from '../shared.js';
 
 const LLMS_MAX_CHARS = 30_000;
@@ -101,9 +102,6 @@ function formatProblems(body: string, links: readonly string[]): string[] {
   return problems;
 }
 
-/** The rendered text that a linked page needs before an agent without rendering can use it. */
-const LINKED_PAGE_MIN_CHARS = 200;
-
 /**
  * Probe the linked documents and report those that an agent cannot read. A 200 with a JavaScript
  * shell is not the linked content. The probes run in parallel: the HTTP gate limits the requests
@@ -124,7 +122,7 @@ async function probeLinks(context: ScanContext, links: readonly string[]): Promi
       // A probe that the budget of an earlier scan refused is not evidence here.
       noteIfNoEvidence(context, probe);
       if (!probe.ok || probe.body === '') return href;
-      const readable = pageDocument(probe).text.length >= LINKED_PAGE_MIN_CHARS;
+      const readable = pageDocument(probe).text.length >= CONTENT_PAGE_MIN_CHARS;
       return readable ? null : href;
     }),
   );

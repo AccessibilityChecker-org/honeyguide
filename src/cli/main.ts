@@ -17,7 +17,8 @@ import {
 import type { HoneyguideError, HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness, verifyCheck } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
-import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS } from '../readiness/limits.js';
+import { DEFAULT_TIMEOUT_MS } from '../net/defaults.js';
+import { DEFAULT_DEADLINE_MS } from '../readiness/limits.js';
 import type {
   CheckCategory,
   CheckStatus,

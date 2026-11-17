@@ -11,7 +11,8 @@ import {
   assertStringArray,
   optionsObject,
 } from '../validate.js';
-import { DEFAULT_DEADLINE_MS, DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from './limits.js';
+import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from '../net/defaults.js';
+import { DEFAULT_DEADLINE_MS } from './limits.js';
 import type { ResolvedReadinessOptions, ScanProgress } from './types.js';
 
 /** The User-Agent of the requests of the scanner. */
