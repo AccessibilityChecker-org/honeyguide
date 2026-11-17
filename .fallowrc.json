@@ -3,7 +3,6 @@
   "entry": ["scripts/*.{js,mjs}", "examples/*.js", "test/**/*.test.ts"],
   "ignoreDependencies": ["playwright"],
   "typeAware": {
-    "enabled": true,
-    "projects": ["tsconfig.json"]
+    "enabled": true
   }
 }
