@@ -11,8 +11,8 @@ we treat each other, too. Contributors and users with disabilities are especiall
 
 ## Reporting
 
-Report unacceptable behavior to the maintainers via a private issue or the contact address
-in the repository. Reports are handled confidentially and in good faith.
+Report unacceptable behavior to the maintainers by e-mail at `REPLACE-WITH-CONDUCT-ADDRESS`.
+The maintainers handle each report confidentially and in good faith.
 
 The full text of the Contributor Covenant 2.1 governs enforcement:
 https://www.contributor-covenant.org/version/2/1/code_of_conduct/

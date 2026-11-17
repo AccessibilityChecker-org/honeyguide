@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question
+    url: https://github.com/AccessibilityChecker-org/honeyguide/discussions
+    about: Ask questions and share ideas in Discussions.
+  - name: Security report
+    url: https://github.com/AccessibilityChecker-org/honeyguide/blob/main/SECURITY.md
+    about: Do not open a public issue for a vulnerability. Follow the steps in SECURITY.md.
