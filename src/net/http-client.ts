@@ -4,11 +4,11 @@
  * is a value, not an exception.
  */
 
-import { errorMessage, isHoneyguideError } from '../errors.js';
+import { UrlRefusedError, errorMessage, isHoneyguideError } from '../errors.js';
 import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from '../readiness/limits.js';
+import { SCAN_CANCELLED } from './budget.js';
 import type { ScanBudget } from './budget.js';
 import type { UrlPolicy } from './url-policy.js';
-import { UrlRefusedError } from '../errors.js';
 
 /**
  * The request of the client. Narrower than `RequestInit`, so the `fetch` of the platform and the
@@ -81,10 +81,6 @@ class ResponseHeaders {
   /** The value of a header, or the empty string. */
   text(name: string): string {
     return this.get(name) ?? '';
-  }
-
-  toObject(): Record<string, string> {
-    return Object.fromEntries(this.entries);
   }
 }
 
@@ -235,16 +231,26 @@ export class HttpClient {
   }
 
   async request(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
-    if (this.options.budget.aborted) {
-      this.options.budget.noteRefusal();
-      return failed(url, { kind: 'aborted', message: 'the scan was cancelled' });
-    }
-    if (this.options.budget.exhausted) {
-      this.options.budget.noteRefusal();
-      const reason = this.options.budget.exhaustionReason ?? 'the scan budget was spent';
-      return failed(url, { kind: 'budget', message: `not requested: ${reason}` });
-    }
+    if (this.options.budget.aborted) return this.abortedResponse(url);
+    if (this.options.budget.exhausted) return this.budgetRefusal(url);
     return this.attemptWithRetries(url, options);
+  }
+
+  /** A request that the client did not send, because the scan was cancelled. */
+  private abortedResponse(url: string): HttpResponse {
+    this.options.budget.noteRefusal();
+    return failed(url, { kind: 'aborted', message: SCAN_CANCELLED });
+  }
+
+  /** A request that the client did not send, because the budget is spent. */
+  private budgetRefusal(url: string): HttpResponse {
+    this.options.budget.noteRefusal();
+    return failed(url, { kind: 'budget', message: `not requested: ${this.spentReason()}` });
+  }
+
+  /** Why the spent budget stopped the scan. Call it only when the budget is exhausted. */
+  private spentReason(): string {
+    return this.options.budget.exhaustionReason ?? 'the scan budget was spent';
   }
 
   private async attemptWithRetries(url: string, options: RequestOptions): Promise<HttpResponse> {
@@ -314,17 +320,12 @@ export class HttpClient {
     delayMs: number,
   ): Promise<HttpResponse | null> {
     const budget = this.options.budget;
-    if (budget.exhausted) {
-      const spent = budget.exhaustionReason ?? 'the scan budget was spent';
-      return this.settleRateLimit(last, `no retry: ${spent}`);
-    }
+    if (budget.exhausted) return this.settleRateLimit(last, `no retry: ${this.spentReason()}`);
     if (delayMs > 0) {
       using request = budget.signalForRequest(delayMs);
       await this.options.sleep(delayMs, request.signal);
     }
-    if (!budget.aborted) return null;
-    budget.noteRefusal();
-    return failed(url, { kind: 'aborted', message: 'the scan was cancelled' });
+    return budget.aborted ? this.abortedResponse(url) : null;
   }
 
   /** Change a final 429 into a `rate-limited` failure, so no check grades it. */
@@ -423,11 +424,7 @@ export class HttpClient {
         }),
       );
     }
-    if (!this.options.budget.tryConsumeRequest()) {
-      this.options.budget.noteRefusal();
-      const reason = this.options.budget.exhaustionReason ?? 'the scan budget was spent';
-      return done(failed(hop.url, { kind: 'budget', message: `not requested: ${reason}` }));
-    }
+    if (!this.options.budget.tryConsumeRequest()) return done(this.budgetRefusal(hop.url));
 
     const response = await this.send(hop, options);
     if (response.failure !== null) {
@@ -590,7 +587,7 @@ function classifyThrow(error: unknown): RequestFailure {
   }
   if (error instanceof Error && error.name === 'AbortError') {
     // The AbortError can wrap the reason of the scan.
-    const reason: unknown = (error as { cause?: unknown }).cause;
+    const reason = error.cause;
     if (isHoneyguideError(reason) && reason.code === 'ABORTED') {
       return { kind: 'aborted', message: reason.message };
     }
@@ -650,7 +647,7 @@ async function readBodyCapped(
   response: FetchResponse,
   allowance: ByteAllowance,
   headers: ResponseHeaders,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<{ text: string; bytes: number; truncated: boolean }> {
   let maxBytes = allowance.granted;
   if (maxBytes <= 0) {
@@ -705,8 +702,7 @@ async function readBodyCapped(
   }
 }
 
-async function readChunk(reader: BodyReader, signal: AbortSignal | undefined): Promise<BodyChunk> {
-  if (signal === undefined) return reader.read();
+async function readChunk(reader: BodyReader, signal: AbortSignal): Promise<BodyChunk> {
   if (signal.aborted) throw abortReason(signal);
 
   // A list: the compiler cannot see an assignment in a callback, and narrows one binding to null.
