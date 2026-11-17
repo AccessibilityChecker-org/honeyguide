@@ -24,16 +24,16 @@ A standard that is too new to require is not a check. It is one entry in
 A check has one folder, `src/readiness/checks/<id>/`. The name of the folder is the id of
 the check.
 
-| Part                    | File                                                                                                                                                                                                  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The definition          | `check.ts` in the folder                                                                                                                                                                              |
-| The guidance            | `guidance.ts` in the folder                                                                                                                                                                           |
-| The tests               | `check.test.ts` in the folder                                                                                                                                                                         |
-| The fixtures            | `test/support/fixtures.ts`, when the tests serve long documents                                                                                                                                       |
-| The audience            | `audiences` in the definition                                                                                                                                                                         |
-| The entry in the lists  | The id in `CheckId` in `src/readiness/report.ts`, and one import and one entry each in `CHECK_DEFINITIONS` in `src/readiness/checks/registry.ts` and `GUIDANCE` in `src/readiness/checks/guidance.ts` |
-| A document to fetch     | `RESOURCE_PATHS` in `src/readiness/scan-types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts`                                                                                                 |
-| The description in docs | The check table in `docs/readiness.md`, and `docs/requests.md`                                                                                                                                        |
+| Part                    | File                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| The definition          | `check.ts` in the folder                                                                                                                        |
+| The guidance            | `guidance.ts` in the folder                                                                                                                     |
+| The tests               | `check.test.ts` in the folder                                                                                                                   |
+| The fixtures            | `test/support/fixtures.ts`, when the tests serve long documents                                                                                 |
+| The audience            | `audiences` in the definition                                                                                                                   |
+| The entry in the lists  | One import and one entry each in `CHECK_DEFINITIONS` in `src/readiness/checks/registry.ts` and `GUIDANCE` in `src/readiness/checks/guidance.ts` |
+| A document to fetch     | `RESOURCE_PATHS` in `src/readiness/scan-types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts`                                           |
+| The description in docs | The check table in `docs/readiness.md`, and `docs/requests.md`                                                                                  |
 
 `src/readiness/checks/openapi-spec/` has each file. A helper that two or more checks use is in `src/readiness/checks/shared.ts`.
 
@@ -132,9 +132,8 @@ export const myCheckCheck: CheckDefinition<'my-check'> = {
 };
 ```
 
-Then add the id to `CheckId` in `src/readiness/report.ts`, and the definition to
-`CHECK_DEFINITIONS` in `src/readiness/checks/registry.ts`. Both lists use the position
-that the check must have in the report.
+Then add the definition to `CHECK_DEFINITIONS` in `src/readiness/checks/registry.ts`, at
+the position that the check must have in the report.
 
 Rules for the result:
 

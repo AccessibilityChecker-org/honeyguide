@@ -196,9 +196,9 @@ function applies it, and a comment in that function gives the reason.
 `test/unit/rules.test.ts`. Then run `npm run docs` to generate the docs again.
 
 **A readiness check**: one folder, `src/readiness/checks/<id>/`, with the definition, the
-guidance and the tests. Add its id to `CheckId` in `report.ts`. Add one import and one
-entry to `CHECK_DEFINITIONS` in `checks/registry.ts`, and to `GUIDANCE` in
-`checks/guidance.ts`. If the check needs a document that the scanner does not
+guidance and the tests. Add one import and one entry to `CHECK_DEFINITIONS` in
+`checks/registry.ts`, and to `GUIDANCE` in `checks/guidance.ts`. The keys of `GUIDANCE`
+are the `CheckId` union. If the check needs a document that the scanner does not
 fetch yet, add one line to `RESOURCE_PATHS` in `scan-types.ts` and one line to
 `RESOURCE_KINDS` in `context.ts`. Then update [requests.md](./requests.md).
 

@@ -1,7 +1,9 @@
 /**
  * The types that a caller of `honeyguide/readiness` sees: the options, the report and its parts.
- * This module imports no internal type, so the published declarations stay closed.
+ * Its one import is the type of `GUIDANCE`, which is also public, so no internal type is published.
  */
+
+import type { GUIDANCE } from './checks/guidance.js';
 
 /** The outcome of a check. The score does not count a `na` check, unless it is also unmeasured. */
 export type CheckStatus = 'pass' | 'partial' | 'fail' | 'na';
@@ -32,47 +34,10 @@ export type AudienceKey =
   | 'agentic_commerce';
 
 /**
- * The id of a check, in the order of the report. The check registry does not compile with an id
- * outside this union, and a test fails when an id here has no check.
+ * The id of a check: a key of `GUIDANCE`. The check registry does not compile with an id outside
+ * this union, and a test fails when an id here has no check.
  */
-export type CheckId =
-  | 'http-accessibility'
-  | 'meta-robots-indexable'
-  | 'agent-ua-reachability'
-  | 'ai-crawler-access'
-  | 'sitemap'
-  | 'agent-friendly-404'
-  | 'redirect-hygiene'
-  | 'server-rendered-content'
-  | 'document-metadata'
-  | 'heading-hierarchy'
-  | 'semantic-landmarks'
-  | 'link-text-quality'
-  | 'img-alt-coverage'
-  | 'interior-pages-render'
-  | 'https-transport'
-  | 'security-headers'
-  | 'llms-txt'
-  | 'llms-quality'
-  | 'agents-md'
-  | 'markdown-negotiation'
-  | 'json-ld'
-  | 'high-value-schema'
-  | 'org-schema-completeness'
-  | 'trust-pages'
-  | 'content-freshness'
-  | 'context-budget'
-  | 'openapi-spec'
-  | 'openapi-quality'
-  | 'oauth-discovery'
-  | 'scoped-permissions'
-  | 'json-error-responses'
-  | 'mcp-discovery'
-  | 'a2a-agent-card'
-  | 'agents-json'
-  | 'pricing-discoverable'
-  | 'cart-reachable'
-  | 'commerce-protocol';
+export type CheckId = keyof typeof GUIDANCE;
 
 /** The plain metadata of a check, as `CHECKS` publishes it. */
 export interface CheckMeta {

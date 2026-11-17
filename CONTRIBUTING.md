@@ -110,10 +110,10 @@ short:
 
 A readiness check is one folder, `src/readiness/checks/<id>/`, with three files: the
 definition in `check.ts`, the guidance in `guidance.ts`, and the tests in `check.test.ts`.
-To add the check to the scanner, add its id to `CheckId` in `src/readiness/report.ts`.
-Then add one import and one entry to `CHECK_DEFINITIONS` in `src/readiness/checks/registry.ts`,
-and one import and one entry to `GUIDANCE` in `src/readiness/checks/guidance.ts`. The type
-check fails without the `GUIDANCE` entry. The core weights must sum to 75. A new core check thus needs a lower
+To add the check to the scanner, add one import and one entry to `CHECK_DEFINITIONS` in
+`src/readiness/checks/registry.ts`, and one import and one entry to `GUIDANCE` in
+`src/readiness/checks/guidance.ts`. The keys of `GUIDANCE` are the `CheckId` union, so the
+type check fails without the `GUIDANCE` entry. The core weights must sum to 75. A new core check thus needs a lower
 weight on another core check. If your check needs a document that the scanner does not
 fetch yet, add one line to `RESOURCE_PATHS` in `src/readiness/scan-types.ts` and one line to
 `RESOURCE_KINDS` in `src/readiness/context.ts`. Then update

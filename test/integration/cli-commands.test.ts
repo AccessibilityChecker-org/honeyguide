@@ -27,7 +27,7 @@ describe('CLI: explain', () => {
     assert.equal(run.code, 0, run.err.join('\n'));
     assert.deepEqual(run.requests, []);
     const text = run.out.join('\n');
-    const guidance = GUIDANCE['sitemap'];
+    const guidance = GUIDANCE.sitemap;
     assert.ok(guidance !== undefined);
     assert.match(text, /XML sitemap discoverable {2}sitemap/);
     assert.match(text, /discovery · core · weight 4 · medium impact/);
@@ -91,7 +91,7 @@ describe('CLI: explain', () => {
       impact: 'medium',
       audiences: ['ai_search_visibility'],
       remediation: definition?.remediation,
-      guidance: GUIDANCE['sitemap'],
+      guidance: GUIDANCE.sitemap,
     });
   });
 

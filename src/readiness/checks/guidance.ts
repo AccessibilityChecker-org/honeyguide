@@ -5,7 +5,7 @@
  * figures of speech, so that a translation keeps the meaning.
  */
 
-import type { CheckId, GuidanceEntry } from '../report.js';
+import type { GuidanceEntry } from '../report.js';
 import { httpAccessibilityGuidance } from './http-accessibility/guidance.js';
 import { metaRobotsIndexableGuidance } from './meta-robots-indexable/guidance.js';
 import { agentUaReachabilityGuidance } from './agent-ua-reachability/guidance.js';
@@ -44,8 +44,8 @@ import { pricingDiscoverableGuidance } from './pricing-discoverable/guidance.js'
 import { cartReachableGuidance } from './cart-reachable/guidance.js';
 import { commerceProtocolGuidance } from './commerce-protocol/guidance.js';
 
-/** The fix guidance of each check, by check id. */
-export const GUIDANCE: Readonly<Record<CheckId, GuidanceEntry>> = {
+/** The fix guidance of each check, by check id. Its keys are the `CheckId` union. */
+export const GUIDANCE = {
   'http-accessibility': httpAccessibilityGuidance,
   'agent-ua-reachability': agentUaReachabilityGuidance,
   'ai-crawler-access': aiCrawlerAccessGuidance,
@@ -83,4 +83,4 @@ export const GUIDANCE: Readonly<Record<CheckId, GuidanceEntry>> = {
   'cart-reachable': cartReachableGuidance,
   'commerce-protocol': commerceProtocolGuidance,
   'pricing-discoverable': pricingDiscoverableGuidance,
-};
+} as const satisfies Readonly<Record<string, GuidanceEntry>>;

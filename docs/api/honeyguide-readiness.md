@@ -191,10 +191,48 @@ const EXTENDED_POINTS = 25;
 
 ### `GUIDANCE`
 
-The fix guidance of each check, by check id.
+The fix guidance of each check, by check id. Its keys are the `CheckId` union.
 
 ```ts
-const GUIDANCE: Readonly<Record<CheckId, GuidanceEntry>>;
+const GUIDANCE: {
+    readonly 'http-accessibility': GuidanceEntry;
+    readonly 'agent-ua-reachability': GuidanceEntry;
+    readonly 'ai-crawler-access': GuidanceEntry;
+    readonly sitemap: GuidanceEntry;
+    readonly 'agent-friendly-404': GuidanceEntry;
+    readonly 'meta-robots-indexable': GuidanceEntry;
+    readonly 'redirect-hygiene': GuidanceEntry;
+    readonly 'server-rendered-content': GuidanceEntry;
+    readonly 'document-metadata': GuidanceEntry;
+    readonly 'heading-hierarchy': GuidanceEntry;
+    readonly 'semantic-landmarks': GuidanceEntry;
+    readonly 'link-text-quality': GuidanceEntry;
+    readonly 'img-alt-coverage': GuidanceEntry;
+    readonly 'interior-pages-render': GuidanceEntry;
+    readonly 'https-transport': GuidanceEntry;
+    readonly 'security-headers': GuidanceEntry;
+    readonly 'llms-txt': GuidanceEntry;
+    readonly 'json-ld': GuidanceEntry;
+    readonly 'llms-quality': GuidanceEntry;
+    readonly 'agents-md': GuidanceEntry;
+    readonly 'markdown-negotiation': GuidanceEntry;
+    readonly 'high-value-schema': GuidanceEntry;
+    readonly 'org-schema-completeness': GuidanceEntry;
+    readonly 'trust-pages': GuidanceEntry;
+    readonly 'content-freshness': GuidanceEntry;
+    readonly 'context-budget': GuidanceEntry;
+    readonly 'openapi-spec': GuidanceEntry;
+    readonly 'openapi-quality': GuidanceEntry;
+    readonly 'oauth-discovery': GuidanceEntry;
+    readonly 'scoped-permissions': GuidanceEntry;
+    readonly 'mcp-discovery': GuidanceEntry;
+    readonly 'json-error-responses': GuidanceEntry;
+    readonly 'a2a-agent-card': GuidanceEntry;
+    readonly 'agents-json': GuidanceEntry;
+    readonly 'cart-reachable': GuidanceEntry;
+    readonly 'commerce-protocol': GuidanceEntry;
+    readonly 'pricing-discoverable': GuidanceEntry;
+};
 ```
 
 ### `IMPACT_LEVELS`
@@ -672,48 +710,11 @@ type CheckCategory =
 
 ### `CheckId`
 
-The id of a check, in the order of the report. The check registry does not compile with an id
-outside this union, and a test fails when an id here has no check.
+The id of a check: a key of `GUIDANCE`. The check registry does not compile with an id outside
+this union, and a test fails when an id here has no check.
 
 ```ts
-type CheckId =
-  | 'http-accessibility'
-  | 'meta-robots-indexable'
-  | 'agent-ua-reachability'
-  | 'ai-crawler-access'
-  | 'sitemap'
-  | 'agent-friendly-404'
-  | 'redirect-hygiene'
-  | 'server-rendered-content'
-  | 'document-metadata'
-  | 'heading-hierarchy'
-  | 'semantic-landmarks'
-  | 'link-text-quality'
-  | 'img-alt-coverage'
-  | 'interior-pages-render'
-  | 'https-transport'
-  | 'security-headers'
-  | 'llms-txt'
-  | 'llms-quality'
-  | 'agents-md'
-  | 'markdown-negotiation'
-  | 'json-ld'
-  | 'high-value-schema'
-  | 'org-schema-completeness'
-  | 'trust-pages'
-  | 'content-freshness'
-  | 'context-budget'
-  | 'openapi-spec'
-  | 'openapi-quality'
-  | 'oauth-discovery'
-  | 'scoped-permissions'
-  | 'json-error-responses'
-  | 'mcp-discovery'
-  | 'a2a-agent-card'
-  | 'agents-json'
-  | 'pricing-discoverable'
-  | 'cart-reachable'
-  | 'commerce-protocol';
+type CheckId = keyof typeof GUIDANCE;
 ```
 
 ### `CheckStatus`

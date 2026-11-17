@@ -43,8 +43,8 @@ import { cartReachableCheck } from './cart-reachable/check.js';
 import { commerceProtocolCheck } from './commerce-protocol/check.js';
 
 /**
- * The full check registry, in the order of the report. To add a check, add its folder, its id to
- * `CheckId`, then one line here and one line in `guidance.ts`.
+ * The full check registry, in the order of the report. To add a check, add its folder, then one
+ * line here and one line in `guidance.ts`.
  */
 export const CHECK_DEFINITIONS: readonly CheckDefinition[] = [
   httpAccessibilityCheck,
