@@ -209,8 +209,8 @@ describe('readiness: sites that fail the fundamentals', () => {
       '/robots.txt': { chunks: ['User-agent: *\nAllow: /\n'] },
     });
     const wafFetch = (blocks: RegExp) =>
-      fetchWith(async (url: string, init: RequestInit) => {
-        const headers = (init.headers ?? {}) as Record<string, string>;
+      fetchWith(async (url: string, init) => {
+        const headers = init.headers ?? {};
         const userAgent = headers['user-agent'] ?? '';
         if (blocks.test(userAgent)) {
           return new Response('Forbidden', { status: 403 });
@@ -892,7 +892,7 @@ describe('readiness: interior page sampling', () => {
 describe('readiness: politeness and opt-ins', () => {
   it('sends no POST unless probing is asked for', async () => {
     let posted = false;
-    const watchFetch = fetchWith(async (_url: string, init: RequestInit) => {
+    const watchFetch = fetchWith(async (_url: string, init) => {
       if (init.method === 'POST') posted = true;
       return new Response('', { status: 404 });
     });
@@ -906,8 +906,8 @@ describe('readiness: politeness and opt-ins', () => {
 
   it('skips the AI-user-agent fetches entirely under uaProbes: false', async () => {
     const seen: string[] = [];
-    const watchFetch = fetchWith(async (_url: string, init: RequestInit) => {
-      const headers = (init.headers ?? {}) as Record<string, string>;
+    const watchFetch = fetchWith(async (_url: string, init) => {
+      const headers = init.headers ?? {};
       const userAgent = headers['user-agent'] ?? '';
       if (PROBE_NAMES.test(userAgent)) seen.push(userAgent);
       return new Response('not found', { status: 404 });
@@ -1187,8 +1187,8 @@ describe('readiness: HTTP 429 across the split API and the probes', () => {
   /** A fetch that answers HTTP 429 to the AI user agents and serves the routes to all else. */
   function throttleAiAgents(routes: Routes): typeof fetch {
     const { fetch: routed } = routedFetch(routes);
-    return fetchWith(async (url: string, init: RequestInit) => {
-      const headers = (init.headers ?? {}) as Record<string, string>;
+    return fetchWith(async (url: string, init) => {
+      const headers = init.headers ?? {};
       if (PROBE_NAMES.test(headers['user-agent'] ?? '')) {
         return new Response('Too many', { status: 429, headers: { 'retry-after': '0' } });
       }

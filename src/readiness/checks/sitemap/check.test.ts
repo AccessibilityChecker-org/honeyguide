@@ -251,7 +251,7 @@ describe('sitemap: what the listed URLs say', () => {
       '/one': PAGE('One'),
       '/two': PAGE('Two'),
     });
-    const redirecting = fetchWith(async (input: string, init: RequestInit) => {
+    const redirecting = fetchWith(async (input: string, init) => {
       if (new URL(input).href === `${SITE}/`) {
         return new Response(null, { status: 301, headers: { location: `${www}/` } });
       }
@@ -542,7 +542,7 @@ describe('sitemap: what robots.txt declares', () => {
       release = resolve;
     });
     const started = new Set<string>();
-    const gated = fetchWith(async (input: string, init: RequestInit) => {
+    const gated = fetchWith(async (input: string, init) => {
       if (!declared.includes(input)) return routed.fetch(input, init);
       started.add(input);
       if (started.size === declared.length) release();

@@ -61,7 +61,7 @@ export function originRoutedFetch(sites: Readonly<Record<string, Routes>>): {
   const routed = new Map(
     Object.entries(sites).map(([origin, routes]) => [origin, routedFetch(routes).fetch]),
   );
-  const dispatch = fetchWith(async (input: string, init: RequestInit) => {
+  const dispatch = fetchWith(async (input: string, init) => {
     requests.push(input);
     return (routed.get(new URL(input).origin) ?? fallback)(input, init);
   });

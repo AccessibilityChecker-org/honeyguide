@@ -288,8 +288,8 @@ describe('property: evidence strings are readable and honest', () => {
 
     for (const maxRequests of [12, 18, 20, 25, 250]) {
       let probesSent = 0;
-      const counting = fetchWith(async (url: string, init: RequestInit) => {
-        const headers = (init.headers ?? {}) as Record<string, string>;
+      const counting = fetchWith(async (url: string, init) => {
+        const headers = init.headers ?? {};
         const agent = headers['user-agent'] ?? '';
         if (PROBE_USER_AGENTS.some(([name]) => agent.includes(name))) probesSent += 1;
         return new URL(url).pathname === '/'

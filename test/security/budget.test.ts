@@ -283,7 +283,7 @@ describe('scan deadline', () => {
 
 /** A transport that waits for the request signal and rejects with its reason, as fetch does. */
 const fetchUntilAborted = fetchWith(
-  async (_url: string, init: RequestInit) =>
+  async (_url: string, init) =>
     new Promise<Response>((_resolve, reject) => {
       const signal = init.signal;
       if (signal === null || signal === undefined) return;

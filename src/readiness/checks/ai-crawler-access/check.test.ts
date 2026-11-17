@@ -85,8 +85,8 @@ describe('readiness: robots.txt bot groups', () => {
   it('sends the user-agent probe as assistant agents, not as training crawlers', async () => {
     const seen: string[] = [];
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
-    const watchFetch = fetchWith(async (url: string, init: RequestInit) => {
-      const headers = (init.headers ?? {}) as Record<string, string>;
+    const watchFetch = fetchWith(async (url: string, init) => {
+      const headers = init.headers ?? {};
       const userAgent = headers['user-agent'] ?? '';
       if (userAgent.includes('compatible;')) seen.push(userAgent);
       return routed(url, init);

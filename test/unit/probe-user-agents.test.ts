@@ -21,8 +21,8 @@ async function scanBehindWaf(
   robots = 'User-agent: *\nAllow: /\n',
 ): Promise<{ report: Awaited<ReturnType<typeof scanWithFetch>>; userAgents: string[] }> {
   const routed = routedFetch({ '/': HOME, '/robots.txt': { chunks: [robots] } });
-  const waf = fetchWith(async (url: string, init: RequestInit) => {
-    const headers = (init.headers ?? {}) as Record<string, string>;
+  const waf = fetchWith(async (url: string, init) => {
+    const headers = init.headers ?? {};
     if (blocks.test(headers['user-agent'] ?? '')) return new Response('Forbidden', { status: 403 });
     return routed.fetch(url, init);
   });

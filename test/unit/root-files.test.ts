@@ -101,7 +101,7 @@ describe('root files: a homepage that redirects from the apex to www', () => {
   it('grades the soft-404 probe on www and names that host', async () => {
     const routed = originRoutedFetch({ [APEX]: APEX_ROUTES, [WWW]: WWW_ROUTES });
     // The apex answers an unknown path with 200, www with 403.
-    const probing = fetchWith(async (input: string, init: RequestInit) => {
+    const probing = fetchWith(async (input: string, init) => {
       if (!input.includes('/honeyguide-probe-')) return routed.fetch(input, init);
       return new Response('unknown', { status: input.startsWith(WWW) ? 403 : 200 });
     });

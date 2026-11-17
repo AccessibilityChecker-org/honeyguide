@@ -203,8 +203,8 @@ describe('terminal output: the text report', () => {
 
   it('prints the failure of the DOM phase in a visible form', async () => {
     const routed = routedFetch(GOOD_ROUTES).fetch;
-    const failsForDom = fetchWith(async (url: string, init: RequestInit) => {
-      const agent = (init.headers as Record<string, string>)['user-agent'] ?? '';
+    const failsForDom = fetchWith(async (url: string, init) => {
+      const agent = init.headers?.['user-agent'] ?? '';
       if (agent.startsWith('Honeyguide-DOM')) throw new Error(`certificate of ${HOSTILE}`);
       return routed(url, init);
     });
