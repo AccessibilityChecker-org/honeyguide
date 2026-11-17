@@ -88,15 +88,24 @@ export function summarizeJsonLd(document: HtmlDocument): JsonLdSummary {
   return { blocks: blocks.length, types, invalid, organization, hasDateModified };
 }
 
+/**
+ * Can the text be the date of a change? It must parse, and its year must be from 1995 to the next
+ * year: a template can write `dateModified: "0000"`.
+ */
+export function isPlausibleDate(value: string): boolean {
+  const trimmed = value.trim();
+  if (!/\d{4}/.test(trimmed)) return false;
+  const parsed = Date.parse(trimmed);
+  if (Number.isNaN(parsed)) return false;
+  const year = new Date(parsed).getUTCFullYear();
+  return year >= 1995 && year <= new Date().getUTCFullYear() + 1;
+}
+
 /** Does a node have `key` with a value that can be a date? `""`, `null` and `"TBD"` cannot. */
 export function hasPlausibleDateDeep(node: unknown, key: string): boolean {
   for (const record of walkJson(node)) {
     const value = record[key];
-    if (typeof value !== 'string' || !/\d{4}/.test(value)) continue;
-    const parsed = Date.parse(value);
-    if (Number.isNaN(parsed)) continue;
-    const year = new Date(parsed).getUTCFullYear();
-    if (year >= 1995 && year <= new Date().getUTCFullYear() + 1) return true;
+    if (typeof value === 'string' && isPlausibleDate(value)) return true;
   }
   return false;
 }
