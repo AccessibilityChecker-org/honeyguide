@@ -77,8 +77,8 @@ set `LEFTHOOK=0`.
 ### Validation tools
 
 `tools/` holds the tools that check Honeyguide against real sites. They are not part of the
-package. `npm run scan:corpus -- <sites.csv>` and `npm run validate -- [agent-output-dir]`
-compile them to `build/tools/` first, so they run on every supported Node version.
+package. Each `npm run` script of a tool, for example `npm run scan:corpus -- <sites.csv>`,
+compiles them to `build/tools/` first, so they run on every supported Node version.
 [docs/validation.md](docs/validation.md) describes what they measure.
 
 The site list in `test/fixtures/site-list/sites.json` has 30 real sites. `recordings/`

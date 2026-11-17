@@ -16,8 +16,8 @@ sites. This document describes the method and the results.
      completed the task.
 4. The maintainers add or change rules for the gaps, and run the loop again.
 
-Run the comparison with `npm run validate -- [path-to-agent-output]`. The command writes
-`validation/validation.md`.
+The recorded agent runs are not public. This repository does not contain them or the
+comparison tool.
 
 ## Findings are split by source
 

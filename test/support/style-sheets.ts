@@ -12,11 +12,10 @@ import { loadStyleSheets, requestSheet } from '../../src/cli/style-sheets.js';
 import type { StyleSheetLoad } from '../../src/cli/style-sheets.js';
 import { scanDom } from '../../src/index.js';
 import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient } from '../../src/net/http-client.js';
 import type { FetchLike } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import type { RecordedRequest, StubResponseSpec } from './net.js';
-import { stubFetch, stubResolver } from './net.js';
+import { stubFetch, stubResolver, testClient } from './net.js';
 
 const PAGE_URL = 'https://shop.example/';
 
@@ -61,7 +60,7 @@ export async function loadPage(
   options: LoadOptions = {},
 ): Promise<LoadResult> {
   const stub = stubFetch((url) => routes[url]);
-  const client = new HttpClient({
+  const client = testClient({
     fetchImpl: options.fetch ?? stub.fetch,
     policy: new UrlPolicy({ resolve: stubResolver(options.dns ?? {}) }),
     budget: new ScanBudget({
@@ -69,7 +68,6 @@ export async function loadPage(
       maxTotalBytes: options.maxTotalBytes ?? 64 * 1024 * 1024,
       maxRequests: options.maxRequests ?? 1_000,
     }),
-    userAgent: 'honeyguide-test',
     ...(options.requestTimeoutMs === undefined
       ? {}
       : { requestTimeoutMs: options.requestTimeoutMs }),

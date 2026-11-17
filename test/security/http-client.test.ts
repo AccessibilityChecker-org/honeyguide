@@ -9,11 +9,11 @@ import { describe, it } from 'vitest';
 
 import { AbortedError } from '../../src/errors.js';
 import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient, originOf } from '../../src/net/http-client.js';
+import { originOf } from '../../src/net/http-client.js';
+import type { HttpClient } from '../../src/net/http-client.js';
 import type { FetchLike } from '../../src/net/http-client.js';
 import type { StubResponseSpec } from '../support/net.js';
-import { FakeClock, stubFetch, stubResolver } from '../support/net.js';
-import { UrlPolicy } from '../../src/net/url-policy.js';
+import { FakeClock, stubFetch, testClient } from '../support/net.js';
 
 const MEGABYTE = 1024 * 1024;
 
@@ -46,15 +46,12 @@ function harness(
     ...(overrides.signal === undefined ? {} : { signal: overrides.signal }),
   });
   const stub = stubFetch(route);
-  const client = new HttpClient({
+  const client = testClient({
     fetchImpl: stub.fetch,
-    policy: new UrlPolicy({ resolve: stubResolver({}) }),
     budget,
-    userAgent: 'honeyguide-test',
     defaultMaxBytes: overrides.defaultMaxBytes ?? MEGABYTE,
     maxRetries: overrides.maxRetries ?? 1,
     circuitBreakerThreshold: overrides.circuitBreakerThreshold ?? 5,
-    random: () => 0,
     sleep: overrides.sleep ?? (async () => undefined),
     ...(overrides.maxConcurrent === undefined ? {} : { maxConcurrent: overrides.maxConcurrent }),
     ...(overrides.now === undefined ? {} : { now: overrides.now }),
@@ -67,11 +64,9 @@ describe('HTTP client: response headers', () => {
     const headers = new Headers({ 'x-other': 'kept' });
     headers.append('set-cookie', 'first=1; Path=/');
     headers.append('set-cookie', 'second=2; Path=/');
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: async () => new Response('ok', { headers }),
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 5 }),
-      userAgent: 'honeyguide-test',
     });
     const response = await client.get('https://example.com/');
     assert.equal(response.headers.text('set-cookie'), 'first=1; Path=/\nsecond=2; Path=/');
@@ -236,15 +231,11 @@ describe('HTTP client: response size limits', () => {
       maxTotalBytes: 32 * 1024 * 1024,
       maxRequests: 10,
     });
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: textOnly,
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget,
-      userAgent: 'honeyguide-test',
       defaultMaxBytes: 2 * 1024 * 1024,
       maxRetries: 0,
-      random: () => 0,
-      sleep: async () => undefined,
     });
 
     const response = await client.get('https://example.com/');
@@ -303,15 +294,11 @@ describe('HTTP client: a body read error', () => {
         throw reset();
       },
     });
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: textOnly,
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 10 }),
-      userAgent: 'honeyguide-test',
       defaultMaxBytes: MEGABYTE,
       maxRetries: 0,
-      random: () => 0,
-      sleep: async () => undefined,
     });
     const response = await client.get('https://example.com/');
     assert.equal(response.ok, false);
@@ -336,15 +323,11 @@ describe('HTTP client: a body read error', () => {
       },
       text: async () => '',
     });
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: brokenStream,
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 10 }),
-      userAgent: 'honeyguide-test',
       defaultMaxBytes: MEGABYTE,
       maxRetries: 0,
-      random: () => 0,
-      sleep: async () => undefined,
     });
     const response = await client.get('https://example.com/');
     assert.equal(response.ok, false);
@@ -654,11 +637,9 @@ describe('HTTP client: the method of the request after a redirect', () => {
     const stub = stubFetch((url) =>
       url === TARGET ? { chunks: ['done'] } : { status, headers: { location: '/target' } },
     );
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: stub.fetch,
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 10 }),
-      userAgent: 'honeyguide-test',
     });
     await send(client);
     return stub.requests.map(({ method, body }) => ({ method, body }));
@@ -823,16 +804,13 @@ describe('HTTP client: when a request gets another attempt', () => {
     const server = failing({ throws: new Error('ECONNRESET') });
     const stub = stubFetch(server.route);
     const defaults = (fetchImpl: typeof stub.fetch): HttpClient =>
-      new HttpClient({
+      testClient({
         fetchImpl,
-        policy: new UrlPolicy({ resolve: stubResolver({}) }),
         budget: new ScanBudget({
           deadlineMs: 60_000,
           maxTotalBytes: 8 * MEGABYTE,
           maxRequests: 10,
         }),
-        userAgent: 'honeyguide-test',
-        sleep: async () => undefined,
       });
     await defaults(stub.fetch).get('https://example.com/');
     assert.equal(server.calls(), 2);

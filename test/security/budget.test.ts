@@ -10,9 +10,9 @@ import { describe, it } from 'vitest';
 
 import { AbortedError, BudgetExceededError, DeadlineExceededError } from '../../src/errors.js';
 import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient } from '../../src/net/http-client.js';
+import type { HttpClient } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
-import { FakeClock, fetchWith, stubResolver } from '../support/net.js';
+import { FakeClock, fetchWith, stubResolver, testClient } from '../support/net.js';
 import { runOnFakeClock } from '../support/time.js';
 
 const KILOBYTE = 1024;
@@ -46,16 +46,12 @@ function clientWith(options: {
     maxTotalBytes: options.maxTotalBytes,
     maxRequests: 100,
   });
-  const client = new HttpClient({
+  const client = testClient({
     fetchImpl: options.fetchImpl,
-    policy: new UrlPolicy({ resolve: stubResolver({}) }),
     budget,
-    userAgent: 'honeyguide-test',
     defaultMaxBytes: options.maxResponseBytes,
     maxConcurrent: options.maxConcurrent,
     maxRetries: 0,
-    random: () => 0,
-    sleep: async () => undefined,
   });
   return { client, budget };
 }
@@ -173,7 +169,7 @@ describe('scan deadline', () => {
       maxRequests: 10,
       now: clock.now,
     });
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: async () => new Response('never reached'),
       policy: new UrlPolicy({
         resolve: async () =>
@@ -182,11 +178,8 @@ describe('scan deadline', () => {
           }),
       }),
       budget,
-      userAgent: 'honeyguide-test',
       requestTimeoutMs: 120,
       maxRetries: 0,
-      random: () => 0,
-      sleep: async () => undefined,
     });
 
     const { elapsedMs, value: response } = await runOnFakeClock(async () =>
@@ -210,7 +203,7 @@ describe('scan deadline', () => {
       maxRequests: 10,
       signal: controller.signal,
     });
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: async (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => {
@@ -219,13 +212,9 @@ describe('scan deadline', () => {
             reject(error);
           });
         }),
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget,
-      userAgent: 'honeyguide-test',
       requestTimeoutMs: 30_000,
       maxRetries: 0,
-      random: () => 0,
-      sleep: async () => undefined,
     });
 
     // Abort only after the request is genuinely under way.
@@ -258,15 +247,11 @@ describe('scan deadline', () => {
       maxTotalBytes: 1024 * KILOBYTE,
       maxRequests: 10,
     });
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl,
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget,
-      userAgent: 'honeyguide-test',
       requestTimeoutMs: 150,
       maxRetries: 0,
-      random: () => 0,
-      sleep: async () => undefined,
     });
 
     const { elapsedMs, value: response } = await runOnFakeClock(async () =>
@@ -302,15 +287,12 @@ function abortableClient(
   requestTimeoutMs: number,
   resolve: (hostname: string) => Promise<readonly string[]> = stubResolver({}),
 ): HttpClient {
-  return new HttpClient({
+  return testClient({
     fetchImpl: fetchUntilAborted,
     policy: new UrlPolicy({ resolve }),
     budget,
-    userAgent: 'honeyguide-test',
     requestTimeoutMs,
     maxRetries: 0,
-    random: () => 0,
-    sleep: async () => undefined,
   });
 }
 

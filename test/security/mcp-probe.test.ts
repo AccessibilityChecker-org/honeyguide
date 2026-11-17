@@ -8,9 +8,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient } from '../../src/net/http-client.js';
 import type { FetchLike } from '../../src/net/http-client.js';
-import { UrlPolicy } from '../../src/net/url-policy.js';
 import { allowedEndpoints } from '../../src/readiness/mcp/discovery.js';
 import { probeMcpQuality } from '../../src/readiness/mcp/probe.js';
 import type { EndpointCandidate } from '../../src/readiness/mcp/discovery.js';
@@ -22,7 +20,7 @@ import type {
 } from '../../src/readiness/types.js';
 import { assertLinearCost } from '../support/cost.js';
 import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
-import { stubResolver } from '../support/net.js';
+import { testClient } from '../support/net.js';
 import { routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
 import type { StubResponseSpec } from '../support/net.js';
 import type { RequestFacts, Route, Routes } from '../support/readiness.js';
@@ -126,11 +124,9 @@ function mcpServer(options: ServerOptions): Route {
 /** The parts of a scan context that the probe reads, for a site with these routes and no documents. */
 function probeContext(routes: Routes): ScanContext {
   const missing = { ok: false, body: '' };
-  const http = new HttpClient({
+  const http = testClient({
     fetchImpl: routedFetch(routes).fetch as unknown as FetchLike,
-    policy: new UrlPolicy({ resolve: stubResolver({}) }),
     budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: 2 ** 25, maxRequests: 250 }),
-    userAgent: 'honeyguide-test',
   });
   return {
     origin: 'https://store.example',

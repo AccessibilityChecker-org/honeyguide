@@ -449,8 +449,8 @@ The final test is a real agent that does the tasks of your site.
 - [docs/rules/](./docs/rules/README.md): the reference of the DOM rules.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md): the layout of the code and the design
   choices.
-- [docs/BENCHMARK.md](./docs/BENCHMARK.md): a comparison with the Agentic Browsing
-  category of Lighthouse, and what Honeyguide does not test.
+- [docs/comparison.md](./docs/comparison.md): sample scores, a comparison with the
+  Agentic Browsing category of Lighthouse, and what Honeyguide does not test.
 - [SPEC.md](./SPEC.md): the specification of the rules.
 - [docs/adding-a-check.md](./docs/adding-a-check.md): the steps for a new readiness
   check.
