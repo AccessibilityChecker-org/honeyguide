@@ -17,9 +17,7 @@ import { JSDOM } from 'jsdom';
 import { loadStyleSheets, requestSheet } from '../../src/cli/style-sheets.js';
 import { scanDom } from '../../src/index.js';
 import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient } from '../../src/net/http-client.js';
-import { UrlPolicy } from '../../src/net/url-policy.js';
-import { stubFetch, stubResolver } from '../support/net.js';
+import { stubFetch, testClient } from '../support/net.js';
 
 const SMALL = 25_000;
 const LARGE = 4 * SMALL;
@@ -38,12 +36,10 @@ const PAGE = `<!doctype html><html lang="en"><head><link rel="stylesheet" href="
 async function cost(sheet: string): Promise<number> {
   let best = Number.POSITIVE_INFINITY;
   for (let run = 0; run < RUNS; run += 1) {
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: stubFetch(() => ({ headers: { 'content-type': 'text/css' }, chunks: [sheet] }))
         .fetch,
-      policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget: new ScanBudget({ deadlineMs: 600_000, maxTotalBytes: 2 ** 30, maxRequests: 10 }),
-      userAgent: 'honeyguide-test',
     });
     const dom = new JSDOM(PAGE, { url: 'https://shop.example/' });
     try {
