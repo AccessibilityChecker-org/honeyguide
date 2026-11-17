@@ -497,7 +497,7 @@ export const machineContentChecks = defineChecks([
     weight: 2,
     audiences: [],
     remediation:
-      'Publish /AGENTS.md with instructions for agents on your site: what they can do, when to use your site, the request rate that you accept, and the important entry points.',
+      'Publish /AGENTS.md with instructions for agents on your site. State what they can do, when to use the site, the accepted request rate and the main entry points.',
     run: agentsMd,
   },
   {
@@ -519,7 +519,7 @@ export const machineContentChecks = defineChecks([
     weight: 3,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Add JSON-LD with the Organization and WebSite types to each page, and the Product, Article or FAQPage type where it applies. Of the signals that a machine can read, JSON-LD has the most effect on AI search.',
+      'Add JSON-LD with the Organization and WebSite types to each page. Add the Product, Article or FAQPage type where it applies. Of the signals that a machine can read, JSON-LD has the most effect on AI search.',
     run: jsonLd,
   },
   {
@@ -530,7 +530,7 @@ export const machineContentChecks = defineChecks([
     weight: 2,
     audiences: ['ai_search_visibility'],
     remediation:
-      'Add markup for your main entities: Product and Offer for a shop, Article and Author for content, FAQPage for support, and BreadcrumbList for navigation.',
+      'Add markup for your main entities. Use Product and Offer for a shop, and Article and Author for content. Use FAQPage for support, and BreadcrumbList for navigation.',
     run: highValueSchema,
   },
   {
@@ -552,7 +552,7 @@ export const machineContentChecks = defineChecks([
     weight: 2,
     audiences: [],
     remediation:
-      'Publish an about page, a contact page and a privacy page, each with content of its own, and link to them from the homepage. A machine follows those links, or requests /about, /contact and /privacy, when it decides if a business is real.',
+      'Publish an about page, a contact page and a privacy page, each with content of its own. Link to them from the homepage. A machine follows those links, or requests /about, /contact and /privacy, when it decides if a business is real.',
     run: trustPages,
   },
   {

@@ -104,7 +104,7 @@ statuses of a scan of those responses. Three commands use them:
   `validation/site-list/`.
 - `npm run record:sites` records the responses again and saves the new results. Before it
   writes a file, it replaces the text, the paths, the cookies and the tokens of each
-  response (`tools/site-sanitise.ts`), so a recording holds no personal data. It prints
+  response (`tools/site-sanitise.ts`). A recording thus holds no personal data. It prints
   each result of a recording that is not equal to the result of the real site.
 
 The tests are TypeScript and run on the sources, so they test the code that the package
