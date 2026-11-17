@@ -69,9 +69,7 @@ export function probeOrigin(context: ScanContext): string {
   const { origin, finalOrigin, options } = context;
   if (isSameSite(origin, finalOrigin) || options.probeAllowCrossOrigin) return finalOrigin;
   const landed = new URL(finalOrigin).hostname;
-  return options.probeEndpointHosts.some((host) => host.toLowerCase().trim() === landed)
-    ? finalOrigin
-    : origin;
+  return options.probeEndpointHosts.includes(landed) ? finalOrigin : origin;
 }
 
 /** Collect the candidate endpoints, each with its provenance. `allowedEndpoints` filters them. */
@@ -139,7 +137,7 @@ function endpointsInManifest(response: HttpResponse): string[] {
 export interface EndpointTrust {
   /** Permit each cross-origin endpoint that the target named. Default false. */
   readonly allowCrossOrigin: boolean;
-  /** The exact hostnames whose cross-origin endpoints the probe may contact. */
+  /** The exact hostnames, in lower case, whose cross-origin endpoints the probe may contact. */
   readonly allowedHosts: readonly string[];
 }
 
@@ -148,8 +146,6 @@ export function allowedEndpoints(
   origin: string,
   trust: EndpointTrust,
 ): EndpointCandidate[] {
-  const allowlist = trust.allowedHosts.map((host) => host.toLowerCase().trim());
-
   return candidates
     .filter((candidate) => {
       if (candidate.provenance === 'origin-derived') return true;
@@ -158,7 +154,7 @@ export function allowedEndpoints(
       // destination.
       if (originOf(candidate.url) === origin) return true;
       const host = URL.parse(candidate.url)?.hostname.toLowerCase();
-      return host !== undefined && allowlist.includes(host);
+      return host !== undefined && trust.allowedHosts.includes(host);
     })
     .slice(0, MAX_ENDPOINTS);
 }

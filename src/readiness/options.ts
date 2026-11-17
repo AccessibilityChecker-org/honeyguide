@@ -253,7 +253,7 @@ export function validateOptions(input: unknown): ValidatedOptions {
     resolved: {
       probe: readBoolean(options, 'probe', false),
       probeAllowCrossOrigin: readBoolean(options, 'probeAllowCrossOrigin', false),
-      probeEndpointHosts: probeEndpointHosts ?? [],
+      probeEndpointHosts: (probeEndpointHosts ?? []).map((host) => host.toLowerCase().trim()),
       probeCallUnknownTool: readBoolean(options, 'probeCallUnknownTool', false),
       uaProbes: readBoolean(options, 'uaProbes', true),
       timeoutMs: readNumber(options, 'timeoutMs', LIMITS.timeoutMs),
