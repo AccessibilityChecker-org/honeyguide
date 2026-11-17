@@ -42,7 +42,8 @@ These checks read the page: `document-metadata`, `heading-hierarchy`,
 `high-value-schema`, `org-schema-completeness`, `server-rendered-content`,
 `meta-robots-indexable`, `redirect-hygiene`, `security-headers`, `https-transport`,
 `http-accessibility`, `content-freshness`, `context-budget` and `pricing-discoverable`.
-All other checks read the origin scan. The page also decides if the API checks and the
+`mcp-discovery` also reads the inline scripts of the page, and `agent-ua-reachability`
+gives `na` when the page did not load. All other checks read the origin scan. The page also decides if the API checks and the
 commerce checks apply.
 
 `probe`, `uaProbes` and `interiorPageLimit` are options of the origin scan. They apply to
@@ -212,7 +213,8 @@ them a version. If you do not agree with a weight, open an issue.
 | Emerging | up to +5 | Use of standards that are too new to require. No site needs these points.                                                                                       |
 
 Two checks are in the `emerging` bucket with weight 0: `a2a-agent-card` and `agents-json`.
-None of the 26 recorded sites in `test/fixtures/site-list/` has these documents. The report has the result of each check, and the score
+The scanner has a result for 26 of the 30 recorded sites in `test/fixtures/site-list/`, and
+none of the 26 has these documents. The report has the result of each check, and the score
 and the audience scores do not count it.
 
 Each check returns `pass` (the full weight), `partial` (half the weight), `fail` (0) or
@@ -383,7 +385,7 @@ Each signal that the scanner detects adds 1 point:
 | `webmcp`                   | WebMCP tools. See below.                                                             |
 | `ucp`                      | A UCP profile on a site where the scanner found no shop.                             |
 | `explicit-ai-policy`       | robots.txt rules that name AI agents.                                                |
-| `x402-payments`            | An x402 payment descriptor, or an `x-payment-info` header on the homepage (MPP).     |
+| `x402-payments`            | An x402 payment descriptor, or an `x-payment-info` header on the scanned page (MPP). |
 | `ap2-payments`             | An agent card that names a payments capability (AP2).                                |
 | `mcp-quality`              | An MCP server that passes 4 or more of 5 or more graded checks. Only with `--probe`. |
 

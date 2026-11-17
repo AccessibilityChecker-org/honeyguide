@@ -39,8 +39,8 @@ when the wait is 5 seconds or less. The requests are:
 The scanner reads at most 256 KiB of a failed response, because no check grades the
 content of a 404 page. The homepage request goes first and alone. After it, the scanner
 sends the other requests, 6 at a time. Some requests wait for an earlier answer: the
-sitemap waits for robots.txt, and the trust pages and the sitemap files go one after
-another.
+sitemap waits for robots.txt. The candidate paths of one trust page, and the child sitemaps
+of a sitemap index, go one after another.
 
 ## When the homepage redirects
 
