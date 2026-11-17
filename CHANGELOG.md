@@ -72,6 +72,8 @@ change increases the `scoringVersion` of the report.
   `TargetUnreachableError`, `BudgetExceededError`, `DeadlineExceededError`,
   `AbortedError` and `UnsupportedEnvironmentError`, next to `HoneyguideError` and
   `InvalidArgumentError`. A caller can use `instanceof` to tell the failures apart.
+  The entry point also exports the type `HoneyguideErrorOptions`, which is the type of
+  the options argument of each constructor.
 
 - `scanOrigin(site)` and `scanPage(url, origin)` in `honeyguide/readiness`. The origin
   scan makes the requests that are about the site; a page scan makes one. A scanner that
