@@ -39,23 +39,21 @@ import { PROBE_USER_AGENTS } from './bots.js';
 export const DEFAULT_USER_AGENT =
   'Honeyguide-Readiness/1.0 (+https://github.com/AccessibilityChecker-org/honeyguide)';
 
-/** The byte cap for each kind of document. Each cap derives from `maxResponseBytes`. */
 type DocumentKind = 'html' | 'text' | 'json' | 'openapi';
 
-const KIND_CEILINGS: Readonly<Record<DocumentKind, number>> = {
-  html: Number.POSITIVE_INFINITY,
-  text: 1024 * 1024,
-  json: 512 * 1024,
-  // The OpenAPI document of a public API can be megabytes.
-  openapi: Number.POSITIVE_INFINITY,
-};
+const TEXT_CEILING_BYTES = 1024 * 1024;
+const JSON_CEILING_BYTES = 512 * 1024;
 
+/**
+ * The byte cap for each kind of document. Each cap derives from `maxResponseBytes`. `openapi` uses
+ * the page cap: the document of a public API can be megabytes.
+ */
 function capsFor(options: ResolvedReadinessOptions): Readonly<Record<DocumentKind, number>> {
   const pageCap = options.maxResponseBytes;
   return {
     html: pageCap,
-    text: Math.min(pageCap, KIND_CEILINGS.text),
-    json: Math.min(pageCap, KIND_CEILINGS.json),
+    text: Math.min(pageCap, TEXT_CEILING_BYTES),
+    json: Math.min(pageCap, JSON_CEILING_BYTES),
     openapi: pageCap,
   };
 }
@@ -91,18 +89,6 @@ const NON_CONTENT_EXTENSION =
   /\.(?:png|jpe?g|gif|svg|webp|avif|css|js|mjs|ico|woff2?|ttf|pdf|zip|gz|mp4|mp3|xml|json)(?:\?|#|$)/i;
 const NON_HTTP_SCHEME = /^(?:mailto:|tel:|javascript:|sms:|data:)/i;
 
-/**
- * Without the user-agent probes, `agent-ua-reachability` (weight 7) leaves the core denominator.
- * The report says so, because the score does not compare with a normal score.
- */
-export function noteDisabledProbes(context: ScanContext): void {
-  if (context.uaProbes !== null) return;
-  context.warnings.push(
-    'user-agent probes were disabled, so whether AI crawlers are blocked was not measured: ' +
-      'the score is not comparable to a scan with them on',
-  );
-}
-
 function createResourceAccess(): ResourceAccess {
   let touchedUnfetched = false;
   let firstReason: string | null = null;
@@ -124,6 +110,23 @@ function createResourceAccess(): ResourceAccess {
   };
 }
 
+interface ReadNote {
+  readonly access: ResourceAccess;
+  readonly reason?: string | undefined;
+}
+
+/** Replace `target[key]` with a getter that gives `value` and records the read. */
+function recordRead(target: object, key: PropertyKey, value: unknown, note: ReadNote): void {
+  Object.defineProperty(target, key, {
+    enumerable: true,
+    configurable: true,
+    get: (): unknown => {
+      note.access.note(note.reason);
+      return value;
+    },
+  });
+}
+
 /**
  * Put a recording getter on the refused responses only. The getters go on the object that a check
  * reads: a copy of that object calls each getter and records nothing.
@@ -136,14 +139,7 @@ function recordReadsOn<T extends Readonly<Record<keyof T, HttpResponse>>>(
   for (const key of Object.keys(responses) as (keyof T)[]) {
     const response = responses[key];
     if (!carriesNoEvidence(response.failure)) continue;
-    Object.defineProperty(target, key, {
-      enumerable: true,
-      configurable: true,
-      get: (): HttpResponse => {
-        access.note(response.failure?.message);
-        return response;
-      },
-    });
+    recordRead(target, key, response, { access, reason: response.failure?.message });
   }
 }
 
@@ -166,26 +162,14 @@ function recordGroupReads(
 
   const starvedPage = sampled.find((page) => carriesNoEvidence(page.response.failure));
   if (starvedPage !== undefined) {
-    Object.defineProperty(context, 'interiorPages', {
-      enumerable: true,
-      configurable: true,
-      get: (): readonly InteriorPage[] => {
-        access.note(starvedPage.response.failure?.message);
-        return readable;
-      },
-    });
+    const reason = starvedPage.response.failure?.message;
+    recordRead(context, 'interiorPages', readable, { access, reason });
   }
 
   const starvedProbe = uaProbes?.find((probe) => carriesNoEvidence(probe.response.failure));
   if (starvedProbe !== undefined) {
-    Object.defineProperty(context, 'uaProbes', {
-      enumerable: true,
-      configurable: true,
-      get: (): readonly UaProbe[] | null => {
-        access.note(starvedProbe.response.failure?.message);
-        return uaProbes;
-      },
-    });
+    const reason = starvedProbe.response.failure?.message;
+    recordRead(context, 'uaProbes', uaProbes, { access, reason });
   }
 }
 
@@ -210,10 +194,6 @@ export interface OriginContext {
   rateLimited: number;
   mcpReport: McpReport | null;
   readonly probes: OriginProbes;
-}
-
-function freshProbes(): OriginProbes {
-  return { links: new Map(), apiError: null, jsonRpc: null };
 }
 
 /** The bytes of an AI user-agent probe: sufficient to recognise a challenge page. */
@@ -310,7 +290,7 @@ export async function buildOriginContext(
     warnings,
     rateLimited: graded.rateLimited,
     mcpReport: null,
-    probes: freshProbes(),
+    probes: { links: new Map(), apiError: null, jsonRpc: null },
   };
 }
 
@@ -465,14 +445,7 @@ function recordLinkedReads(
   linked: readonly HttpResponse[],
 ): void {
   if (!linked.some((response) => wasRefusedByScanner(response))) return;
-  Object.defineProperty(context, 'linkedApiDescriptions', {
-    enumerable: true,
-    configurable: true,
-    get: (): readonly HttpResponse[] => {
-      access.note();
-      return linked;
-    },
-  });
+  recordRead(context, 'linkedApiDescriptions', linked, { access });
 }
 
 export interface FixedPages {

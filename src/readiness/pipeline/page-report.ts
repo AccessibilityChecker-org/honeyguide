@@ -3,7 +3,7 @@ import type { HttpClient } from '../../net/http-client.js';
 import { isRecord } from '../../validate.js';
 import { classifyAccess } from '../bot-protection.js';
 import { CHECKS } from '../checks/registry.js';
-import { buildPageContext, noteDisabledProbes } from '../context.js';
+import { buildPageContext } from '../context.js';
 import type { OriginContext } from '../context.js';
 import { collectEmerging } from '../emerging.js';
 import { roundToTenth, scoreBuckets } from '../scoring/buckets.js';
@@ -110,7 +110,6 @@ async function runPageProbe(context: ScanContext, pageUrl: string): Promise<void
     context.pageProbe = asPageProbe(probed, context.warnings);
   } catch (error) {
     context.warnings.push(`the supplied probePage hook failed: ${errorMessage(error)}`);
-    context.pageProbe = null;
   }
 }
 
@@ -142,6 +141,18 @@ function noteExhaustedBudget(context: ScanContext): void {
   if (reason === null) return;
   context.warnings.push(
     `the scan stopped early because ${reason}: some evidence may be incomplete`,
+  );
+}
+
+/**
+ * Without the user-agent probes, `agent-ua-reachability` leaves the core denominator. The report
+ * says so, because the score does not compare with a normal score.
+ */
+function noteDisabledProbes(context: ScanContext): void {
+  if (context.uaProbes !== null) return;
+  context.warnings.push(
+    'user-agent probes were disabled, so whether AI crawlers are blocked was not measured: ' +
+      'the score is not comparable to a scan with them on',
   );
 }
 
