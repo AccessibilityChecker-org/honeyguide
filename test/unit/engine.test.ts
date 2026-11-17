@@ -190,6 +190,30 @@ describe('scan input validation', () => {
     }
   });
 
+  it('finishes a scan when a page getter throws in the serializer of the engine', () => {
+    const dom = new JSDOM('<!doctype html><body><div onclick="buy()">Buy</div></body>');
+    try {
+      const control = dom.window.document.querySelector('div');
+      assert.ok(control);
+      Object.defineProperty(control, 'textContent', {
+        get() {
+          throw new TypeError('x');
+        },
+      });
+      const results = scanDom(dom.window.document);
+      const nodes = [...results.violations, ...results.incomplete, ...results.passes].flatMap(
+        (finding) => finding.nodes,
+      );
+      assert.ok(nodes.length > 0, 'the scan reported no node');
+      for (const node of nodes) {
+        assert.ok(node.target.length > 0 && node.target.every((part) => part !== ''));
+        assert.equal(typeof node.html, 'string');
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
+
   it('records a throwing rule as inconclusive and keeps going', () => {
     // An assertion that `violations` is an array holds with and without exception isolation. This
     // test runs a rule that throws, proves that the engine called it, and proves that the next rule

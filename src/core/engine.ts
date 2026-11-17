@@ -313,11 +313,42 @@ interface PathMemo {
 
 function serializeNode(context: CollectingRuleContext, node: Element, memo: PathMemo): NodeResult {
   return {
-    target: [cssPath(node, memo)],
-    html: shallowMarkup(node),
+    target: [safeCssPath(node, memo)],
+    html: safeMarkup(node),
     data: context.attachedData,
-    relatedTargets: context.related.map((related) => cssPath(related, memo)),
+    relatedTargets: context.related.map((related) => safeCssPath(related, memo)),
   };
+}
+
+/**
+ * The page owns the DOM, so a getter such as `textContent` or `id` can throw. A node that the
+ * engine cannot describe gets a fallback, and the scan goes on.
+ */
+function safeCssPath(node: Element, memo: PathMemo): string {
+  try {
+    return cssPath(node, memo);
+  } catch {
+    return fallbackTag(node);
+  }
+}
+
+function safeMarkup(node: Element): string {
+  try {
+    return shallowMarkup(node);
+  } catch {
+    const tag = fallbackTag(node);
+    return `<${tag}>...</${tag}>`;
+  }
+}
+
+/** The tag name as a selector, or `*` when the page also broke `localName`. */
+function fallbackTag(node: Element): string {
+  try {
+    const tag = node.localName;
+    return typeof tag === 'string' && /^[a-z][a-z0-9-]*$/.test(tag) ? tag : '*';
+  } catch {
+    return '*';
+  }
 }
 
 /** The start tag of the element. `outerHTML` throws `RangeError` on a deep DOM. */
