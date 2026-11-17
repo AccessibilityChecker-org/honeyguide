@@ -412,11 +412,15 @@ function safeMarkup(node: Element): string {
   }
 }
 
-/** The tag name as a selector, or `*` when the page also broke `localName`. */
+/**
+ * The local name as a type selector, with its case kept (`foreignObject`) and its other characters
+ * escaped (`x-a\.b`). `*` when the page also broke `localName`, or when the value is not an element
+ * name, which starts with an ASCII letter.
+ */
 function fallbackTag(node: Element): string {
   try {
     const tag = node.localName;
-    return typeof tag === 'string' && /^[a-z][a-z0-9-]*$/.test(tag) ? tag : '*';
+    return typeof tag === 'string' && /^[A-Za-z]/.test(tag) ? escapeIdentifier(tag) : '*';
   } catch {
     return '*';
   }

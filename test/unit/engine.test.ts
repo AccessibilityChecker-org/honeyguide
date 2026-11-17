@@ -238,6 +238,47 @@ describe('scan input validation', () => {
     }
   });
 
+  it('gives a camelCase SVG name or a custom element name as the fallback target', () => {
+    const dom = new JSDOM(
+      '<!doctype html><body><svg><foreignObject></foreignObject></svg><x-a.b></x-a.b></body>',
+    );
+    try {
+      const { document } = dom.window;
+      const nodes = [...document.querySelectorAll('svg > *, body > :not(svg)')];
+      assert.equal(nodes.length, 2);
+      for (const node of nodes) {
+        Object.defineProperty(node, 'id', {
+          get(): never {
+            throw new TypeError('page getter');
+          },
+        });
+      }
+      const rule = defineRule({
+        id: 'test-fails-odd-names',
+        name: 'Fails odd names',
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: 'svg > *, body > :not(svg)',
+        includeHidden: true,
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate: (): boolean => false,
+      });
+
+      const results = runRules(document, [rule]);
+
+      const targets = results.violations.flatMap((finding) =>
+        finding.nodes.map((node) => node.target[0] ?? ''),
+      );
+      assert.deepEqual(targets, ['foreignObject', 'x-a\\.b']);
+      for (const [index, target] of targets.entries()) {
+        assert.equal(document.querySelector(target), nodes[index], target);
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
+
   for (const getter of ['tagName', 'parentElement', 'hasAttribute']) {
     it(`records a candidate with a throwing \`${getter}\` as an error of the rule`, () => {
       const dom = new JSDOM('<!doctype html><body><canvas id="c"></canvas></body>');
