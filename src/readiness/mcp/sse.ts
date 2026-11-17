@@ -1,25 +1,4 @@
-import type { HttpResponse } from '../../net/http-client.js';
-import { asRecord, asString, parseJsonValue } from '../../validate.js';
-import type { RpcOutcome } from './rpc.js';
-
-export function readOutcome(
-  response: HttpResponse,
-  message: Readonly<Record<string, unknown>>,
-  sse: boolean,
-): RpcOutcome {
-  const error = asRecord(message['error']);
-  const result = asRecord(message['result']) ?? null;
-  const code = error?.['code'];
-  return {
-    ok: response.ok && result !== null,
-    status: response.status,
-    headers: response.headers,
-    result,
-    errorCode: typeof code === 'number' ? code : null,
-    errorMessage: asString(error?.['message']) ?? null,
-    sse,
-  };
-}
+import { asRecord, parseJsonValue } from '../../validate.js';
 
 export function readSseMessage(
   body: string,
