@@ -243,10 +243,8 @@ async function validateDocument(
  * Parse an OpenAPI document into the quality stats that the checks report. A document that fails
  * validation is still a published spec: the summary covers it and carries the first problem.
  */
-export async function parseOpenApi(
-  response: HttpResponse | undefined,
-): Promise<OpenApiSummary | null> {
-  if (response === undefined || !looksLikeOpenApi(response)) return null;
+export async function parseOpenApi(response: HttpResponse): Promise<OpenApiSummary | null> {
+  if (!looksLikeOpenApi(response)) return null;
   const spec = startsAsJsonObject(response.body)
     ? parseJsonObject(response.body)
     : await parseYamlObject(response.body);
@@ -343,7 +341,7 @@ function collectOAuthScopes(spec: Readonly<Record<string, unknown>>): string[] {
   return [...scopes];
 }
 
-export function scopesFromDiscovery(response: HttpResponse | undefined): string[] {
+export function scopesFromDiscovery(response: HttpResponse): string[] {
   const parsed = parseJsonBody(response);
   return isRecord(parsed) ? stringsOf(parsed['scopes_supported']) : [];
 }
