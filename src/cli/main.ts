@@ -17,6 +17,7 @@ import {
 import type { HoneyguideError, HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness, verifyCheck } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
+import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS } from '../readiness/limits.js';
 import type {
   CheckCategory,
   CheckStatus,
@@ -69,10 +70,6 @@ const MAX_LISTED_FIXES = 5;
 const DOM_HTML_CAP = 2 * 1024 * 1024;
 /** The home page and its redirect hops. */
 const DOM_PAGE_REQUESTS = 4;
-
-// The defaults of the library, so the banner, the audit and `--dom` use the same values.
-const DEFAULT_DEADLINE_MS = 60_000;
-const DEFAULT_TIMEOUT_MS = 12_000;
 
 /** The request estimate that README.md and docs/readiness.md also state. */
 export const ESTIMATED_REQUESTS = 47;

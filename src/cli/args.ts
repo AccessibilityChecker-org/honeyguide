@@ -5,6 +5,7 @@
 
 import { InvalidArgumentError } from '../errors.js';
 import { CHECKS, TIER_ORDER, tierRank } from '../readiness/index.js';
+import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS } from '../readiness/limits.js';
 import type { ReadinessReport, Tier } from '../readiness/types.js';
 
 export type Gate =
@@ -112,8 +113,8 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
                             handling (off by default)
   --no-ua-probes            skip the five AI-user-agent homepage fetches
   --allow-private-addresses scan a host on a private network you control
-  --timeout=<ms>            per-request timeout (default 12000)
-  --deadline=<ms>           wall-clock limit for the whole scan (default 60000)
+  --timeout=<ms>            per-request timeout (default ${DEFAULT_TIMEOUT_MS})
+  --deadline=<ms>           wall-clock limit for the whole scan (default ${DEFAULT_DEADLINE_MS})
   --fail-on=<tier|score>    exit 1 when the result lands in <tier> or worse, or
                             below a numeric score. Tiers: ${GATEABLE_TIERS}
                             (default: not-ready)

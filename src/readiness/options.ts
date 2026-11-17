@@ -12,7 +12,7 @@ import {
   optionsObject,
 } from '../validate.js';
 import { DEFAULT_USER_AGENT } from './context.js';
-import { DEFAULT_MAX_RESPONSE_BYTES } from './limits.js';
+import { DEFAULT_DEADLINE_MS, DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from './limits.js';
 import type { ResolvedReadinessOptions, ScanProgress } from './types.js';
 
 /** The options of `checkReadiness`, `scanOrigin` and `scanPage`. */
@@ -110,8 +110,8 @@ const KNOWN_OPTIONS = [
 ] as const;
 
 const LIMITS = {
-  timeoutMs: { fallback: 12_000, min: 100, max: 120_000 },
-  deadlineMs: { fallback: 60_000, min: 1_000, max: 600_000 },
+  timeoutMs: { fallback: DEFAULT_TIMEOUT_MS, min: 100, max: 120_000 },
+  deadlineMs: { fallback: DEFAULT_DEADLINE_MS, min: 1_000, max: 600_000 },
   maxTotalBytes: { fallback: 32 * 1024 * 1024, min: 64 * 1024, max: 512 * 1024 * 1024 },
   maxRequests: { fallback: 250, min: 1, max: 5_000 },
   maxConcurrent: { fallback: 6, min: 1, max: 32 },

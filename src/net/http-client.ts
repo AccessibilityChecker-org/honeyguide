@@ -5,7 +5,7 @@
  */
 
 import { errorMessage, isHoneyguideError } from '../errors.js';
-import { DEFAULT_MAX_RESPONSE_BYTES } from '../readiness/limits.js';
+import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from '../readiness/limits.js';
 import type { ScanBudget } from './budget.js';
 import type { UrlPolicy } from './url-policy.js';
 import { UrlRefusedError } from '../errors.js';
@@ -191,7 +191,7 @@ export class HttpClient {
   constructor(options: HttpClientOptions) {
     this.options = {
       ...options,
-      requestTimeoutMs: options.requestTimeoutMs ?? 12_000,
+      requestTimeoutMs: options.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS,
       maxConcurrent: options.maxConcurrent ?? 6,
       maxRedirects: options.maxRedirects ?? 5,
       maxRetries: options.maxRetries ?? 1,
