@@ -128,6 +128,11 @@ describe('JSON documents are typed, not merely present', () => {
     for (const bad of ['', 'TBD', '0000', '1970-01-01', '9999-01-01', 42, null]) {
       assert.equal(hasPlausibleDateDeep({ dateModified: bad }, 'dateModified'), false, String(bad));
     }
+    // Date.parse refuses a JSON-LD date with whitespace around it, so the scan does too.
+    assert.equal(
+      hasPlausibleDateDeep({ dateModified: '\n2024-05-01T10:00:00Z\n' }, 'dateModified'),
+      false,
+    );
   });
 
   it('reads structured data to a depth of 64 levels and to 20 000 nodes', () => {

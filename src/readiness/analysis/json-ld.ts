@@ -105,7 +105,8 @@ export function isPlausibleDate(value: string): boolean {
 export function hasPlausibleDateDeep(node: unknown, key: string): boolean {
   for (const record of walkJson(node)) {
     const value = record[key];
-    if (typeof value === 'string' && isPlausibleDate(value)) return true;
+    // A JSON-LD value is read as it is. Date.parse refuses a date with whitespace around it.
+    if (typeof value === 'string' && value === value.trim() && isPlausibleDate(value)) return true;
   }
   return false;
 }
