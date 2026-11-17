@@ -69,7 +69,7 @@ describe('browser bundle', () => {
   beforeAll(() => {
     assert.ok(
       existsSync(BUNDLE_PATH),
-      'dist/browser/honeyguide.js is missing. Run `npm run build` before the tests.',
+      'dist/browser/honeyguide.js is missing. test/support/global-setup.ts builds it.',
     );
     bundle = readFileSync(BUNDLE_PATH, 'utf8');
   });
@@ -181,7 +181,7 @@ describe('browser bundle', () => {
 });
 
 describe('the browser entry point as a module', () => {
-  it('can be imported from the compiled package, and knows its version', async () => {
+  it('can be imported as a module, and knows its version', async () => {
     // `import "honeyguide/browser"` must load from the TypeScript build, where no bundler
     // substitutes `VERSION`.
     const entry = await import('../../src/browser.js');

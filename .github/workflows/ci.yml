@@ -46,7 +46,7 @@ jobs:
       - if: matrix.node-version != 24
         run: npm test
       # One Node version measures the coverage and shows it on the run summary.
-      # The coverage run skips the wall-clock cost tests, because the coverage
+      # The coverage run skips the cost property tests, because the coverage
       # code makes the scan slower. The other Node versions run those tests.
       - if: matrix.node-version == 24
         run: npm run test:coverage
