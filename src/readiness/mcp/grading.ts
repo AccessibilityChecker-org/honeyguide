@@ -266,21 +266,30 @@ async function gradeErrorContract(
     params: { name: 'honeyguide_nonexistent_tool', arguments: {} },
     sessionId: session.sessionId,
   });
-  const structured = attempt.errorCode !== null && attempt.errorMessage !== null;
-  const toolError = attempt.ok && attempt.result?.['isError'] === true;
-  const evidence = structured
-    ? `unknown tool rejected with JSON-RPC error ${attempt.errorCode}: ${attempt.errorMessage.slice(0, 60)}`
-    : toolError
-      ? 'unknown tool rejected with a structured tool error'
-      : `unknown tool call returned ${attempt.status === 0 ? 'an unstructured response' : `HTTP ${attempt.status}`}`;
+  const { passed, evidence } = describeErrorAttempt(attempt);
   add({
     id: 'mcp-error-handling',
     name: 'Error handling',
-    status: structured || toolError ? 'pass' : 'fail',
+    status: passed ? 'pass' : 'fail',
     evidence,
     remediation:
       'Invalid calls should come back as proper JSON-RPC errors. A crash or an empty response leaves the caller with nothing to handle.',
   });
+}
+
+/** A JSON-RPC error and a tool error both tell the caller what went wrong. */
+function describeErrorAttempt(attempt: RpcOutcome): { passed: boolean; evidence: string } {
+  if (attempt.errorCode !== null && attempt.errorMessage !== null) {
+    return {
+      passed: true,
+      evidence: `unknown tool rejected with JSON-RPC error ${attempt.errorCode}: ${attempt.errorMessage.slice(0, 60)}`,
+    };
+  }
+  if (attempt.ok && attempt.result?.['isError'] === true) {
+    return { passed: true, evidence: 'unknown tool rejected with a structured tool error' };
+  }
+  const answer = attempt.status === 0 ? 'an unstructured response' : `HTTP ${attempt.status}`;
+  return { passed: false, evidence: `unknown tool call returned ${answer}` };
 }
 
 async function gradeResources(
