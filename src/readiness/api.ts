@@ -6,7 +6,7 @@ import { buildPageContext } from './context.js';
 import type { OriginContext } from './context.js';
 import { validateOptions } from './options.js';
 import type { ReadinessOptions } from './options.js';
-import { runOneCheck, unreadPage } from './pipeline/check-runner.js';
+import { runCheckAt } from './pipeline/check-runner.js';
 import { originPhase } from './pipeline/origin-step.js';
 import { pageReport, rateLimitWarnings } from './pipeline/page-report.js';
 import { withTransport } from './pipeline/transport.js';
@@ -150,17 +150,10 @@ export async function verifyCheck(
       const originContext = await originPhase(http, origin, resolved);
       const page = { url: origin, response: originContext.home };
       const context = buildPageContext(http, originContext, page, resolved);
-      resolved.onProgress({
-        phase: 'check',
-        id: definition.id,
-        name: definition.name,
-        index: position + 1,
-        total: CHECKS.length,
-      });
       return {
         site: origin,
         finalUrl: new URL(originContext.home.url).href,
-        check: unreadPage(context, definition) ?? (await runOneCheck(context, definition)),
+        check: await runCheckAt(context, definition, position),
         requestsMade: http.budget.snapshot().requestsMade,
       };
     });
