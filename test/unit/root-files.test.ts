@@ -119,6 +119,24 @@ describe('root files: a homepage that redirects from the apex to www', () => {
     assert.equal(check.status, 'fail', check.evidence);
     assert.match(check.evidence, /^no Sitemap: line in www\.s\.example\/robots\.txt: /);
   });
+
+  it('reads a relative Sitemap: line on www', async () => {
+    const { report } = await scan(APEX, {
+      [APEX]: APEX_ROUTES,
+      [WWW]: { ...WWW_ROUTES, '/robots.txt': text('User-agent: *\nSitemap: /sitemap.xml\n') },
+    });
+    const check = requireCheck(report, 'sitemap');
+    assert.equal(check.status, 'pass', check.evidence);
+  });
+
+  it('falls back to /sitemap.xml on www', async () => {
+    const { report } = await scan(APEX, {
+      [APEX]: APEX_ROUTES,
+      [WWW]: { ...WWW_ROUTES, '/robots.txt': text('User-agent: *\nAllow: /\n') },
+    });
+    const check = requireCheck(report, 'sitemap');
+    assert.equal(check.status, 'partial', check.evidence);
+  });
 });
 
 describe('root files: a homepage without a redirect to another host', () => {
