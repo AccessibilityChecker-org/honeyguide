@@ -2,19 +2,19 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/). Semantic Versioning.
 
-Scoring weights and tier thresholds may be recalibrated in minor versions. The report
-carries its own format version, and any calibration change is listed here. Such a
+Scoring weights and tier thresholds may be recalibrated in minor versions. The report has a
+format version (`version`), and this file lists each calibration change. Such a
 change increases the `scoringVersion` of the report.
 
 ## 1.0.0
 
-First public release. Two layers over one idea: can an AI agent find, read and use this
-website?
+First public release. Honeyguide has two layers. Both test if an AI agent can find, read
+and use a website.
 
 ### The readiness audit
 
 `honeyguide/readiness` and the `honeyguide` command. 37 site-level checks over up to five
-pages by default, scored 0-100 and mapped to a named tier: `agent-ready`, `operable`,
+pages by default, scored from 0 to 100 and mapped to a named tier: `agent-ready`, `operable`,
 `struggling`, `not-ready`.
 
 - **Scoring.** Core checks (75 points) are what every public site needs for agents to
@@ -22,18 +22,19 @@ pages by default, scored 0-100 and mapped to a named tier: `agent-ready`, `opera
   (25 points) cover agent-specific surfaces and are normalised over applicable checks
   only, so a check that does not apply is `na` and never penalises. Emerging signals add
   up to +5 for standards too new to require.
-- **The readable floor.** A site that is reachable and server-rendered never rates below
-  `operable`, whatever its score, and the report says when the floor was applied. Tiers
+- **The readable floor.** A site never rates below `operable` when it passes
+  `http-accessibility`, `agent-ua-reachability` and `redirect-hygiene`, and the server
+  renders its text. The report says when the floor applies. Tiers
   describe behaviour, and an agent can use a site it can read.
 - **Behavioural reachability.** The scanner fetches the homepage with the user agents of
   five agents that fetch for a person (ChatGPT-User, Claude-User, Perplexity-User,
   Google-Agent and meta-externalfetcher). It compares each answer with a baseline fetch,
   because a robots.txt allow has no effect if the WAF returns 403 to the same user agents.
   The requests do not come from the IP addresses of those providers.
-- **Interior-page sampling**, redirect-aware, so a site that server-renders only its front
-  door is caught.
-- **llms.txt quality**, not just presence: index format, balanced code fences, and whether
-  the links resolve to content.
+- **Interior-page sampling** that follows redirects, so the scanner finds a site that
+  server-renders only its homepage.
+- **llms.txt quality**: the index format, code fences in pairs, and links that give
+  content.
 - **API surface checks**: OpenAPI presence and function-calling quality, OAuth and OIDC
   discovery, machine-readable scopes, JSON error contracts. Applied only when an API
   surface is detected.
@@ -42,8 +43,8 @@ pages by default, scored 0-100 and mapped to a named tier: `agent-ready`, `opera
   applies to a site with an API.
 - **Live MCP quality suite** behind `--probe`: opens a real session and grades transport,
   tool listing, descriptions, parameter schemas, naming, error handling and the resources
-  contract, plus a prompt-injection scan of the tool definitions. Score-neutral except one
-  emerging signal.
+  contract, plus a prompt-injection scan of the tool definitions. The suite does not change the
+  score, except for the emerging signal `mcp-quality`.
 - **Audience sub-scores** in every report: AI search, browser agents, tool agents,
   shopping agents.
 - **Fix guidance on every finding**: an `impact` level, the standards the check measures
@@ -54,35 +55,37 @@ pages by default, scored 0-100 and mapped to a named tier: `agent-ready`, `opera
 ### The DOM rules
 
 `import { scanDom } from 'honeyguide'`. Eight element-level rules that run against a real
-document and name the exact node that will strand an agent, each with an `agentImpact`
-severity (blocker, serious, moderate, advisory). Synchronous, no network. The rules use
+document and name the node that stops an agent, each with an `agentImpact` severity
+(blocker, serious, moderate, advisory). `scanDom` is synchronous and sends no request. The rules use
 one library, `dom-accessibility-api`, for accessible names. An optional one-line adapter
 (`honeyguide/axe`) registers them on an existing axe-core setup; axe-core is an optional
 peer dependency and is never bundled.
 
-Every rule was tested against a corpus of real browser-agent runs on 100+ live
-e-commerce sites, documented in [docs/validation.md](./docs/validation.md). After that
-test, the maintainers removed one rule that reported more than 1,000 findings on one
-page, scoped `input-missing-autocomplete` to checkout and address forms, and downgraded
-`disclosure-missing-expanded` to needs-review.
+[docs/validation.md](./docs/validation.md) gives the corpus results that set the rule
+set and its severities. The corpus has real browser-agent runs on more than 100 live
+e-commerce sites.
 
 ### Safety
 
-The audit is a network client acting on your behalf, so it is bounded and it will not go
-where you did not send it. Full detail in [SECURITY.md](./SECURITY.md).
+The audit has limits, and it sends requests only to the site that you name.
+[SECURITY.md](./SECURITY.md) gives the full detail.
 
-- Every destination is resolved and classified before connecting. Loopback, private,
-  link-local, carrier-grade NAT, multicast, reserved, documentation and cloud-metadata
-  addresses are refused, across IPv4, IPv6, IPv4-mapped IPv6 and NAT64.
-- Redirects are followed manually and revalidated hop by hop, so a public origin cannot
-  redirect the scanner into a private network.
-- Response bodies are read as a stream against a byte counter and the reader is cancelled
-  at the cap. `Content-Length` is a hint and is never trusted.
-- A scan has a wall-clock deadline, a byte budget and a request budget, all configurable,
-  plus an `AbortSignal` for cancellation and a per-origin circuit breaker.
-- Nothing is POSTed unless you pass `--probe`. Under `--probe`, MCP endpoints named by the
-  target's own documents are contacted only when same-origin; calling a nonexistent tool
-  to grade the error contract is a second opt-in.
+- The scanner resolves each destination and checks the address before it connects. It
+  refuses loopback, private, link-local, carrier-grade NAT, multicast, reserved,
+  documentation and cloud-metadata addresses, in IPv4, IPv6, IPv4-mapped IPv6 and NAT64
+  form.
+- The scanner follows each redirect itself and checks each hop, so a public origin cannot
+  send the scanner into a private network.
+- The scanner reads each response body as a stream, counts the bytes and cancels the read
+  at the limit. It does not trust `Content-Length`.
+- A scan has a wall-clock deadline, a byte budget and a request budget. You can set each
+  limit. An `AbortSignal` stops a scan, and a circuit breaker stops requests to an origin
+  that fails.
+- The scanner sends no POST request unless you pass `--probe`. Under `--probe`, the
+  scanner sends a request to an MCP endpoint that the documents of the target name only
+  when the endpoint has the same origin, when you name its host (`probeEndpointHosts`), or
+  when you pass `--probe-cross-origin`. A call to a tool that does not exist grades the
+  error contract, and it needs a second option.
 
 ### Engineering
 
@@ -91,10 +94,10 @@ where you did not send it. Full detail in [SECURITY.md](./SECURITY.md).
   the source, so they cannot drift from it.
 - Six runtime dependencies: parse5, robots-parser, dom-accessibility-api,
   content-security-policy-parser, undici and `@apidevtools/swagger-parser`.
-  `scripts/check-package.mjs` fails the build if the list changes.
+  `scripts/check-package.mjs` fails CI and the release when the list changes.
 - parse5 parses the server HTML, so the checks do not pattern-match it.
-- Public entry points validate their arguments and throw typed errors carrying stable
-  codes. Unknown options are an error rather than a silent no-op.
+- Public entry points validate their arguments and throw typed errors with stable codes.
+  An unknown option is an error.
 - A check that cannot run reports `na` with `unmeasured: true` and an evidence string
   saying why, never a failure. An unmeasured check gets no points, so a scan that
   measured less never scores higher.
@@ -109,8 +112,8 @@ where you did not send it. Full detail in [SECURITY.md](./SECURITY.md).
 `--no-ua-probes`, `--allow-private-addresses`, `--timeout`, `--deadline`,
 `--fail-on=<tier|score>` and `--baseline`. `honeyguide explain <check-id>` prints the
 guidance of one check, and `honeyguide verify <domain> <check-id>` runs one check. The CI
-gate compares the tier the report actually shows, so it can never fail a result the tool
-itself called `operable`.
+gate compares the tier that the report shows, so `--fail-on=struggling` passes a report
+that shows `operable`. Without `--fail-on`, the gate is `not-ready`.
 
 ### Changes before the first release
 
