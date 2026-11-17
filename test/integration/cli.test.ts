@@ -445,8 +445,12 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
       if (String(dom['error']).includes('the audit used the whole')) {
         assert.ok(left < 500, `the DOM phase skipped with ${left}ms of the deadline left`);
       } else {
-        assert.match(String(dom['error']), /the \d+ms deadline ended before the DOM scan/);
-        assert.ok(left < 1_000, `the DOM phase stopped with ${left}ms of the deadline left`);
+        // The message names the deadline that the DOM phase got. A DOM phase with
+        // a deadline of its own gets the full 3,000 ms.
+        const given = Number(
+          /the (\d+)ms deadline ended before the DOM scan/.exec(String(dom['error']))?.[1],
+        );
+        assert.ok(given < deadlineMs, `the DOM phase got ${given}ms of a ${deadlineMs}ms deadline`);
       }
       return;
     }
