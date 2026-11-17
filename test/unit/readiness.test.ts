@@ -18,9 +18,11 @@ import {
   SCORING_VERSION,
   TIERS,
   checkReadiness,
+  normaliseSite,
   scanOrigin,
   scanPage,
   tierForScore,
+  verifyCheck,
 } from '../../src/readiness/index.js';
 import { isChallengePage } from '../../src/readiness/bot-protection.js';
 import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
@@ -967,6 +969,22 @@ describe('readiness: option validation', () => {
     await assert.rejects(
       () => checkReadiness('   ', { fetch: validFetch }),
       honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: undefined }),
+    );
+  });
+
+  it('names the function that the caller called in the path of an argument error', async () => {
+    await assert.rejects(
+      // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+      () => scanOrigin('example.com', { fetch: validFetch, probe: 'yes' }),
+      honeyguideError('INVALID_ARGUMENT', { path: 'scanOrigin(options).probe' }),
+    );
+    await assert.rejects(
+      () => verifyCheck('   ', 'llms-txt', { fetch: validFetch }),
+      honeyguideError('INVALID_ARGUMENT', { path: 'verifyCheck(site)' }),
+    );
+    assert.throws(
+      () => normaliseSite(42),
+      honeyguideError('INVALID_ARGUMENT', { path: 'normaliseSite(site)' }),
     );
   });
 });
