@@ -6,11 +6,25 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { meta } from '../dist/registry.js';
+import { meta, rules } from '../dist/registry.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const rulesDir = path.join(root, 'docs', 'rules');
 fs.mkdirSync(rulesDir, { recursive: true });
+
+/**
+ * The rules that only report needs-review. A rule that can report a violation defines its own `fail`
+ * message; a rule without one has the default `fail` text, which is its `help`.
+ */
+const reviewOnly = new Set(
+  rules.filter((rule) => rule.messages.fail === rule.help).map((rule) => rule.id),
+);
+
+/** The result type of a rule, for the "Result type" section of its page. */
+const resultKind = (m) =>
+  reviewOnly.has(m.id)
+    ? 'needs review (incomplete)'
+    : 'violations (and needs-review on ambiguous cases)';
 
 /** The text of a table cell for a rule without a taxonomy code or a related WCAG criterion. */
 const EMPTY_CELL = 'none';
@@ -67,16 +81,3 @@ Impact legend: 🛑 blocker · 🟠 serious · 🟡 moderate · 🔵 advisory (s
 fs.writeFileSync(path.join(rulesDir, 'README.md'), table);
 
 console.log(`Generated ${meta.length} rule docs + index in docs/rules/`);
-
-function resultKind(m) {
-  // Rules that only ever return undefined are needs-review; the rest are violations
-  // (they may also surface needs-review on ambiguous nodes).
-  const reviewOnly = [
-    'honeyguide-canvas-no-fallback',
-    'honeyguide-pointer-only-interaction',
-    'honeyguide-client-rendered-shell',
-  ];
-  return reviewOnly.includes(m.id)
-    ? 'needs review (incomplete)'
-    : 'violations (and needs-review on ambiguous cases)';
-}
