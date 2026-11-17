@@ -62,46 +62,48 @@ export interface StubFetch {
 }
 
 /**
- * A fetch stand-in driven by a routing function. The route receives the URL and
- * returns a response spec; returning `undefined` produces a 404.
+ * A fetch stand-in driven by a routing function. The route receives the URL and the recorded
+ * request, and returns a response spec; returning `undefined` produces a 404.
  */
-export function stubFetch(route: (url: string) => StubResponseSpec | undefined): StubFetch {
+export function stubFetch(
+  route: (url: string, request: RecordedRequest) => StubResponseSpec | undefined,
+): StubFetch {
   const requests: RecordedRequest[] = [];
   const fetch: StubFetch['fetch'] = async (input, init) => {
     const headers: Record<string, string> = {};
-    const rawHeaders = init.headers;
-    if (rawHeaders !== undefined && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)) {
-      for (const [name, value] of Object.entries(rawHeaders as Record<string, string>)) {
-        headers[name.toLowerCase()] = value;
-      }
+    for (const [name, value] of Object.entries(init.headers ?? {})) {
+      headers[name.toLowerCase()] = value;
     }
-    requests.push({
+    const request: RecordedRequest = {
       url: input,
       method: init.method ?? 'GET',
       headers,
-      body: typeof init.body === 'string' ? init.body : undefined,
+      body: init.body,
       redirect: init.redirect,
-    });
+    };
+    requests.push(request);
     if (init.signal?.aborted === true) {
       const error = new Error('aborted');
       error.name = 'AbortError';
       throw error;
     }
-    const spec = route(input) ?? { status: 404, chunks: ['not found'] };
+    const spec = route(input, request) ?? { status: 404, chunks: ['not found'] };
     if (spec.throws !== undefined) throw spec.throws;
     return stubResponse(spec, input);
   };
   return { fetch, requests };
 }
 
+/** The address of each hostname that the table of `stubResolver` does not name. */
+const PUBLIC_ADDRESS = '93.184.216.34';
+
 /** A DNS resolver stand-in: a map of hostname to addresses. */
 export function stubResolver(
   table: Readonly<Record<string, readonly string[]>>,
-  fallback: readonly string[] = ['93.184.216.34'],
 ): (hostname: string) => Promise<readonly string[]> {
   return async (hostname: string) => {
     const answers = table[hostname.toLowerCase()];
-    if (answers === undefined) return fallback;
+    if (answers === undefined) return [PUBLIC_ADDRESS];
     if (answers.length === 0) throw new Error('ENOTFOUND');
     return answers;
   };
@@ -109,11 +111,7 @@ export function stubResolver(
 
 /** A manually advanced clock, so deadlines can be tested without waiting. */
 export class FakeClock {
-  private current: number;
-
-  constructor(start = 1_700_000_000_000) {
-    this.current = start;
-  }
+  private current = 1_700_000_000_000;
 
   readonly now = (): number => this.current;
 

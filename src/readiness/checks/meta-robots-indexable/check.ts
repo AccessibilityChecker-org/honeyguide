@@ -80,7 +80,12 @@ function metaRobotsIndexable(context: ScanContext): CheckResult {
   ]
     .filter(bearsOnAgents)
     .map((entry) => entry.name);
-  const declared = metaRobots || headerRobots;
+  const declared = [
+    metaRobots === '' ? '' : `meta robots "${metaRobots}"`,
+    headerRobots === '' ? '' : `X-Robots-Tag "${headerRobots}"`,
+  ]
+    .filter((source) => source !== '')
+    .join('; ');
 
   const url = context.page.url;
   if (directives.includes('noindex') || directives.includes('none')) {
@@ -94,7 +99,7 @@ function metaRobotsIndexable(context: ScanContext): CheckResult {
     evidence:
       declared === ''
         ? `${url} has no robots directive`
-        : `${url} has the robots directives "${declared}", and none of them restricts a crawler`,
+        : `${url} has robots directives (${declared}), and none of them restricts a crawler`,
   };
 }
 

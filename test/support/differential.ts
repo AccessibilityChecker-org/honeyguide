@@ -15,10 +15,6 @@ export interface DifferentialOptions<TInput, TOutput> {
   readonly inputs: Iterable<TInput>;
   readonly before: (input: TInput) => TOutput;
   readonly after: (input: TInput) => TOutput;
-  /** How to render an output for comparison. Defaults to stable JSON. */
-  readonly compare?: (output: TOutput) => string;
-  /** How to render an input in a failure message. Defaults to a short preview. */
-  readonly describe?: (input: TInput) => string;
 }
 
 function preview(value: unknown): string {
@@ -31,9 +27,7 @@ function preview(value: unknown): string {
 export function assertSameBehaviour<TInput, TOutput>(
   options: DifferentialOptions<TInput, TOutput>,
 ): number {
-  const render =
-    options.compare ?? ((output: TOutput): string => JSON.stringify(output) ?? 'undefined');
-  const describe = options.describe ?? preview;
+  const render = (output: TOutput): string => JSON.stringify(output) ?? 'undefined';
 
   // A differential test whose two sides are the same code asserts `f(x) === f(x)` and cannot fail.
   //
@@ -59,7 +53,7 @@ export function assertSameBehaviour<TInput, TOutput>(
     assert.equal(
       actual,
       expected,
-      `${options.what} diverged on ${describe(input)}\n  before: ${preview(expected)}\n  after:  ${preview(actual)}`,
+      `${options.what} diverged on ${preview(input)}\n  before: ${preview(expected)}\n  after:  ${preview(actual)}`,
     );
     checked += 1;
   }

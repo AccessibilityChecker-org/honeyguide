@@ -22,7 +22,7 @@ function untilAborted(init: RequestInit, reject: (reason: unknown) => void): voi
 }
 
 const neverConnects = fetchWith(
-  async (_url: string, init: RequestInit) =>
+  async (_url: string, init) =>
     new Promise<Response>((_resolve, reject) => {
       untilAborted(init, reject);
     }),
@@ -99,7 +99,7 @@ describe('aborted: the scan rejects with ABORTED', () => {
 
   it('during the connect, when the transport hides the abort reason', async () => {
     const reasonless = fetchWith(
-      async (_url: string, init: RequestInit) =>
+      async (_url: string, init) =>
         new Promise<Response>((_resolve, reject) => {
           untilAborted(init, () => {
             reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));

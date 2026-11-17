@@ -191,10 +191,10 @@ export function accessibleName(node: Element): string {
 }
 
 function contentName(node: Element): string {
-  const text = (node.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const text = node.textContent.replace(/\s+/g, ' ').trim();
   if (text !== '') return text;
-  const image = node.querySelector?.('img[alt]');
-  const alt = image === null || image === undefined ? '' : attribute(image, 'alt').trim();
+  const image = node.querySelector('img[alt]');
+  const alt = image === null ? '' : attribute(image, 'alt').trim();
   return alt !== '' ? alt : attribute(node, 'title').trim();
 }
 
@@ -226,9 +226,7 @@ export function isHiddenFromAccessibility(node: Element, cache: HiddenCache): bo
     chain.push(current);
     current = current.parentElement;
   }
-  for (let index = chain.length - 1; index >= 0; index -= 1) {
-    const element = chain[index];
-    if (element === undefined) break;
+  for (let element = chain.pop(); element !== undefined; element = chain.pop()) {
     inherited = inherited || subtreeInaccessible(element);
     cache.set(element, inherited);
   }
@@ -339,10 +337,10 @@ const EMPTY_STYLE: Pick<CSSStyleDeclaration, 'display' | 'visibility'> = {
 /** Whether the element has a pointer cursor. `undefined` (unknown, not "no") for no cursor. */
 export function looksClickableByCursor(node: Element): boolean | undefined {
   try {
-    const view = node.ownerDocument?.defaultView;
+    const view = node.ownerDocument.defaultView;
     if (view == null || typeof view.getComputedStyle !== 'function') return undefined;
     const cursor = view.getComputedStyle(node).cursor;
-    if (cursor === '' || cursor == null) return undefined;
+    if (cursor === '') return undefined;
     return cursor === 'pointer';
   } catch {
     return undefined;

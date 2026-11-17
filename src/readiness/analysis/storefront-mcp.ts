@@ -23,13 +23,13 @@ export function storefrontMcp(context: ScanContext): StorefrontMcp | null {
   for (const body of context.document.inlineScriptBodies()) {
     if (!SHOPIFY_MCP_ENABLED.test(body)) continue;
     const endpointMatch = SHOPIFY_MCP_ENDPOINT.exec(body);
-    const endpoint = endpointMatch === null ? null : unescapeJsonString(endpointMatch[1] ?? '');
+    const endpoint = endpointMatch === null ? null : httpUrlFromJsonString(endpointMatch[1] ?? '');
     return { platform: 'Shopify', endpoint, tools: declaredToolNames(body) };
   }
   return null;
 }
 
-function unescapeJsonString(escaped: string): string | null {
+function httpUrlFromJsonString(escaped: string): string | null {
   try {
     const value: unknown = JSON.parse(`"${escaped}"`);
     if (typeof value !== 'string') return null;

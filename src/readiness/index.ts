@@ -10,7 +10,7 @@
 export type * from './types.js';
 export { GUIDANCE } from './checks/registry.js';
 export { EMERGING_CAP, EMERGING_SIGNALS } from './emerging.js';
-export { DEFAULT_USER_AGENT } from './context.js';
+export { DEFAULT_USER_AGENT } from './options.js';
 export { PROBE_USER_AGENTS } from './bots.js';
 export { CHECKS } from './checks/registry.js';
 export { SCORING_VERSION } from './scoring/version.js';

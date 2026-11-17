@@ -17,12 +17,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { REPO_ROOT } from './site-list-files.js';
 import { add, agentOutputDir, parseScanOutput } from './validate-support.js';
 import type { Counts } from './validate-support.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-/** The compiled file runs from `build/tools/`, two levels below the repository. */
-const REPO_ROOT = path.resolve(here, '../..');
 const AGENT_OUT = agentOutputDir(process.argv[2], REPO_ROOT);
 const OUT_DIR = path.resolve(REPO_ROOT, 'validation');
 const NAV_DEADEND = new Set(['CHECKOUT_UNAVAILABLE', 'BLOCKED_A11Y']);

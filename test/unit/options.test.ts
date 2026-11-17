@@ -13,6 +13,7 @@ import { fetchWith, stubResolver } from '../support/net.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { honeyguideError } from '../support/errors.js';
 import { routedFetch, scanRoutes } from '../support/readiness.js';
+import type { Route } from '../support/readiness.js';
 import { runOnFakeClock } from '../support/time.js';
 
 const LINKED_HOME = `<html lang="en"><head><title>Many pages</title></head><body><main>
@@ -255,11 +256,30 @@ describe('options change what the scan does', () => {
     assert.ok(small.coverage.bytesRead < large.coverage.bytesRead);
   });
 
+  it('maxResponseBytes also limits the JSON-RPC probe of mcp-discovery', async () => {
+    // Only the `tools/list` request of the discovery probe gets the large answer. The session of
+    // the quality probe stops at its refused `initialize`.
+    const large = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { pad: 'x'.repeat(200_000) } });
+    const rpc: Route = (request) =>
+      request.method === 'POST' && (request.body ?? '').includes('tools/list')
+        ? { headers: { 'content-type': 'application/json' }, chunks: [large] }
+        : { status: 400, chunks: ['no'] };
+    const report = await scanRoutes(
+      'https://rpc.example',
+      { '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] }, '/api/mcp': rpc },
+      { maxResponseBytes: 4_096, probe: true, uaProbes: false },
+    );
+    assert.ok(
+      report.coverage.bytesRead < 100_000,
+      `the scan read ${report.coverage.bytesRead} bytes with a cap of 4096 for each response`,
+    );
+  });
+
   it('maxConcurrent bounds requests in flight', async () => {
     let inFlight = 0;
     let peak = 0;
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
-    const counting = fetchWith(async (url: string, init: RequestInit) => {
+    const counting = fetchWith(async (url: string, init) => {
       inFlight += 1;
       peak = Math.max(peak, inFlight);
       try {
@@ -281,8 +301,8 @@ describe('options change what the scan does', () => {
   it('userAgent is the one sent', async () => {
     const seen = new Set<string>();
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
-    const spying = fetchWith(async (url: string, init: RequestInit) => {
-      const headers = (init.headers ?? {}) as Record<string, string>;
+    const spying = fetchWith(async (url: string, init) => {
+      const headers = init.headers ?? {};
       const agent = headers['user-agent'];
       if (agent !== undefined) seen.add(agent);
       return routed(url, init);
@@ -319,7 +339,7 @@ describe('options change what the scan does', () => {
     const controller = new AbortController();
     let requestsSeen = 0;
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
-    const slowFetch = fetchWith(async (url: string, init: RequestInit) => {
+    const slowFetch = fetchWith(async (url: string, init) => {
       requestsSeen += 1;
       if (requestsSeen === 2) controller.abort();
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -352,7 +372,7 @@ describe('options change what the scan does', () => {
     // for each request lets a scan of forty 300ms requests run for many times its stated limit.
     const { fetch: routed } = routedFetch(GOOD_ROUTES);
     // Like a real transport, the request ends when its signal fires.
-    const slowFetch = fetchWith(async (url: string, init: RequestInit) => {
+    const slowFetch = fetchWith(async (url: string, init) => {
       await new Promise<void>((resolve, reject) => {
         setTimeout(resolve, 300);
         init.signal?.addEventListener('abort', () => {
@@ -387,7 +407,7 @@ describe('options change what the scan does', () => {
 
   it('timeoutMs is applied per request', async () => {
     const waits: number[] = [];
-    const slowFetch = fetchWith(async (_url: string, init: RequestInit) => {
+    const slowFetch = fetchWith(async (_url: string, init) => {
       const requested = Date.now();
       return new Promise<Response>((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => {

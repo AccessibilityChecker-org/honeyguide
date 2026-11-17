@@ -8,13 +8,13 @@
 import { CHECKS, GUIDANCE, audiencesFor, checkImpact } from '../readiness/index.js';
 import type {
   CheckDefinition,
-  CheckStatus,
   CheckVerification,
   CodeSample,
   ReadinessCheck,
 } from '../readiness/types.js';
-import { BOLD, DIM, GREEN, RED, YELLOW } from './ansi.js';
+import { BOLD, DIM } from './ansi.js';
 import { EXIT } from './args.js';
+import { STATUS_STYLE, statusWord, wasRedirected } from './status.js';
 
 export type Paint = (code: string, text: string) => string;
 
@@ -68,24 +68,12 @@ export function explainLines(checkId: string, paint: Paint): string[] {
   return [...lines, ''];
 }
 
-const STATUS_STYLE: Readonly<Record<CheckStatus, readonly [colour: string, icon: string]>> = {
-  pass: [GREEN, '✓'],
-  partial: [YELLOW, '~'],
-  fail: [RED, '✗'],
-  na: [DIM, '·'],
-};
-
-function statusWord(check: ReadinessCheck): string {
-  if (check.unmeasured === true) return 'not measured';
-  return check.status === 'na' ? 'does not apply' : check.status;
-}
-
 /** The text of `honeyguide verify`. The strings of `result` must be printable. */
 export function verificationLines(result: CheckVerification, paint: Paint): string[] {
   const { check, site, finalUrl, requestsMade } = result;
   const [colour, icon] = STATUS_STYLE[check.status];
   const lines = ['', `  ${paint(BOLD, site)}`];
-  if (finalUrl !== new URL(site).href) lines.push(`  ${paint(DIM, `redirected to ${finalUrl}`)}`);
+  if (wasRedirected(site, finalUrl)) lines.push(`  ${paint(DIM, `redirected to ${finalUrl}`)}`);
   lines.push(
     `  ${paint(colour, `${icon} ${check.name}: ${statusWord(check)}`)}  ${paint(DIM, check.id)}`,
     `    ${paint(DIM, check.evidence)}`,

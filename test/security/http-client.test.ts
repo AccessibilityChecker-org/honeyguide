@@ -1008,10 +1008,11 @@ describe('HTTP client: small rules of one request', () => {
     assert.equal((await client.get('https://example.com/')).body, 'café');
   });
 
-  it('gives the response headers as one object', async () => {
+  it('reads a response header by each case of its name', async () => {
     const { client } = harness(() => ({ headers: { 'X-Robots-Tag': 'noindex' }, chunks: ['ok'] }));
     const { headers } = await client.get('https://example.com/');
-    assert.deepEqual(headers.toObject(), { 'x-robots-tag': 'noindex' });
+    assert.equal(headers.get('x-robots-tag'), 'noindex');
+    assert.equal(headers.get('X-ROBOTS-TAG'), 'noindex');
   });
 
   it('gives the origin of a URL, and null for a text that is no URL', () => {

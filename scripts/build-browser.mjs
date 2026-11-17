@@ -11,7 +11,7 @@
  * carries dom-accessibility-api (accessible names) and nothing else, and the
  * check below refuses a bundle that reaches for Node.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { build } from 'esbuild';
@@ -62,16 +62,19 @@ if (leaks.length > 0) {
   process.exit(1);
 }
 
-// Keep a record of what went in, so an accidental import of the readiness audit
-// (which makes network requests) shows up as a size jump in review.
+// Keep a record of what went in, so a contributor can see an accidental import
+// of the readiness audit (which makes network requests). The record is in
+// `build/`, so it is not in the npm package.
 const inputs = Object.keys(result.metafile.outputs[Object.keys(result.metafile.outputs)[0]].inputs);
+const moduleList = join('build', 'browser', 'honeyguide.modules.json');
+mkdirSync(join(repoRoot, 'build', 'browser'), { recursive: true });
 writeFileSync(
-  join(repoRoot, 'dist', 'browser', 'honeyguide.manifest.json'),
+  join(repoRoot, moduleList),
   `${JSON.stringify({ version: pkg.version, bytes, modules: inputs.sort() }, null, 2)}\n`,
 );
 
 // Progress goes to stderr: stdout may be a machine-readable stream for whatever
 // invoked the build.
 console.error(
-  `Browser bundle: ${bytes} bytes from ${inputs.length} modules -> dist/browser/honeyguide.js`,
+  `Browser bundle: ${bytes} bytes from ${inputs.length} modules -> dist/browser/honeyguide.js (module list: ${moduleList})`,
 );

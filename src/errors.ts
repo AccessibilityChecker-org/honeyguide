@@ -128,7 +128,6 @@ export function isHoneyguideError(value: unknown): value is HoneyguideError {
 /** The message of a thrown value of unknown type, for evidence text. */
 export function errorMessage(value: unknown): string {
   if (value instanceof Error) return withCause(value);
-  if (typeof value === 'string') return value;
   return String(value);
 }
 

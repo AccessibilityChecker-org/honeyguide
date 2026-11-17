@@ -7,15 +7,16 @@ import { InvalidArgumentError } from './errors.js';
 
 export type JsonRecord = Record<string, unknown>;
 
-function describe(value: unknown): string {
+/** A short description of the type of a value, such as `null`, `an array` or `a string`. */
+export function describeValue(value: unknown): string {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'an array';
   return `a ${typeof value}`;
 }
 
 function fail(path: string, expected: string, value: unknown): never {
-  throw new InvalidArgumentError(`${path} must be ${expected}, received ${describe(value)}`, {
-    details: { path, expected, received: describe(value) },
+  throw new InvalidArgumentError(`${path} must be ${expected}, received ${describeValue(value)}`, {
+    details: { path, expected, received: describeValue(value) },
   });
 }
 
@@ -104,7 +105,6 @@ export function isRecord(value: unknown): value is JsonRecord {
 
 /** Parse JSON from the network. Returns `null` for each value that is not a JSON object. */
 export function parseJsonObject(text: string): JsonRecord | null {
-  if (typeof text !== 'string' || text.length === 0) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -115,7 +115,6 @@ export function parseJsonObject(text: string): JsonRecord | null {
 }
 
 export function parseJsonValue(text: string): unknown {
-  if (typeof text !== 'string' || text.length === 0) return undefined;
   try {
     return JSON.parse(text);
   } catch {

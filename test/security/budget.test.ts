@@ -229,14 +229,13 @@ describe('scan deadline', () => {
     });
 
     // Abort only after the request is genuinely under way.
-    const startedAt = Date.now();
-    const pending = client.get('https://example.com/');
-    setTimeout(() => {
-      controller.abort();
-    }, 20);
+    const { elapsedMs, value: response } = await runOnFakeClock(async () => {
+      setTimeout(() => {
+        controller.abort();
+      }, 20);
+      return client.get('https://example.com/');
+    });
 
-    const response = await pending;
-    const elapsed = Date.now() - startedAt;
     assert.equal(response.status, 0);
     // This transport rejects with a plain AbortError that does not carry the
     // abort reason, so the client cannot tell the caller abort from a timeout.
@@ -246,7 +245,7 @@ describe('scan deadline', () => {
       'timeout',
       `an AbortError without a reason must end as a timeout, got ${JSON.stringify(response.failure)}`,
     );
-    assert.ok(elapsed < 1_000, `the caller abort took ${elapsed}ms to stop the request`);
+    assert.equal(elapsedMs, 20, 'the caller abort, not the 30s timer, stopped the request');
   });
 
   it('cancels a response whose body stalls after the headers arrive', async () => {
@@ -284,7 +283,7 @@ describe('scan deadline', () => {
 
 /** A transport that waits for the request signal and rejects with its reason, as fetch does. */
 const fetchUntilAborted = fetchWith(
-  async (_url: string, init: RequestInit) =>
+  async (_url: string, init) =>
     new Promise<Response>((_resolve, reject) => {
       const signal = init.signal;
       if (signal === null || signal === undefined) return;

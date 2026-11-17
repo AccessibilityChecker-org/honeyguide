@@ -394,8 +394,8 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
     const deadlineMs = 3_000;
     let domRequestStarted = 0;
     let domRequestWaited = 0;
-    const stalling: typeof fetch = fetchWith(async (url: string, init: RequestInit) => {
-      const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
+    const stalling: typeof fetch = fetchWith(async (url: string, init) => {
+      const agent = init.headers?.['user-agent'] ?? '';
       if (agent.startsWith('Honeyguide-DOM')) {
         domRequestStarted = Date.now();
         return new Promise<Response>((_resolve, reject) => {
@@ -415,6 +415,7 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
 
     currentFetch = stalling;
     const sink = collector();
+    const commandStarted = Date.now();
     const code = await main(
       [
         TARGET,
@@ -445,12 +446,11 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
       if (String(dom['error']).includes('the audit used the whole')) {
         assert.ok(left < 500, `the DOM phase skipped with ${left}ms of the deadline left`);
       } else {
-        // The message names the deadline that the DOM phase got. A DOM phase with
-        // a deadline of its own gets the full 3,000 ms.
-        const given = Number(
-          /the (\d+)ms deadline ended before the DOM scan/.exec(String(dom['error']))?.[1],
-        );
-        assert.ok(given < deadlineMs, `the DOM phase got ${given}ms of a ${deadlineMs}ms deadline`);
+        // The message names the --deadline value, so the time of the command is
+        // the check. A DOM phase with a deadline of its own waits the full deadline
+        // after the 1,800 ms audit, so the command then takes 4,800 ms or more.
+        const took = Date.now() - commandStarted;
+        assert.ok(took < deadlineMs + 1_500, `a ${deadlineMs}ms deadline took ${took}ms`);
       }
       return;
     }
@@ -842,7 +842,7 @@ describe('CLI: end to end', () => {
       exit: 20,
       fields: { access: 'unreachable', kind: 'timeout' },
       serve: fetchWith(
-        async (_url: string, init: RequestInit) =>
+        async (_url: string, init) =>
           new Promise<Response>((_resolve, reject) => {
             init.signal?.addEventListener('abort', () => {
               reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
@@ -927,7 +927,7 @@ describe('CLI: end to end', () => {
   });
 
   it('exits 22 when the deadline leaves too little to score', async () => {
-    const onlyHome: typeof fetch = fetchWith(async (url: string, init: RequestInit) => {
+    const onlyHome: typeof fetch = fetchWith(async (url: string, init) => {
       if (new URL(url).pathname === '/') return routedFetch(ROUTES).fetch(url, init);
       return new Promise<Response>((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => {
@@ -1062,8 +1062,8 @@ describe('CLI: an abort (SIGINT)', () => {
     const routed = routedFetch(ROUTES).fetch;
     let sentAfterAbort = 0;
     let stoppedBy: unknown;
-    currentFetch = fetchWith(async (url: string, init: RequestInit) => {
-      const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
+    currentFetch = fetchWith(async (url: string, init) => {
+      const agent = init.headers?.['user-agent'] ?? '';
       if (controller.signal.aborted) sentAfterAbort += 1;
       if (at(agent)) {
         controller.abort();

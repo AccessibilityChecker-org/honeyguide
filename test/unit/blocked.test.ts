@@ -347,7 +347,7 @@ describe('blocked: one page of a site that answers', () => {
 describe('blocked: a homepage that never answers', () => {
   it('says that the site does not answer automated requests, not "check the domain"', async () => {
     const silent = fetchWith(
-      async (_url: string, init: RequestInit) =>
+      async (_url: string, init) =>
         new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => {
             reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));

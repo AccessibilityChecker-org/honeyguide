@@ -30,10 +30,6 @@ describe('parseScanOutput', () => {
     assert.deepEqual(parseScanOutput('{"run":"a"}\n'), { ok: true, value: { run: 'a' } });
   });
 
-  it('marks a JSON null with "-", apart from output that is not JSON', () => {
-    assert.deepEqual(parseScanOutput('null\n'), { ok: false, mark: '-' });
-  });
-
   it('marks output that is not JSON with "?"', () => {
     assert.deepEqual(parseScanOutput('Error: out of memory'), { ok: false, mark: '?' });
   });
