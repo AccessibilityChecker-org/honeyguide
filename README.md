@@ -138,8 +138,8 @@ scanner could not read:
 | ---- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 0    | The scan finished and the `--fail-on` gate passed.                                                                           |
 | 1    | The `--fail-on` gate failed, or the score is lower than the score of the `--baseline` report. For `verify`: the check fails. |
-| 2    | A wrong argument, or a target that Honeyguide does not scan (a private address).                                             |
-| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage. Also a target that is not a domain or a URL. |
+| 2    | A wrong argument, a target that is not a domain or a URL, or a target that Honeyguide does not scan (a private address).     |
+| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.                                              |
 | 21   | The site blocked the scanner: HTTP 401 or 403, a bot challenge, or a consent or login page on another site. No score.        |
 | 22   | The scan did not finish: the deadline, a budget, or an internal error.                                                       |
 | 130  | The user stopped the scan with Ctrl-C (SIGINT).                                                                              |
