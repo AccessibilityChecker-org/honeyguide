@@ -13,7 +13,7 @@ import {
 import type { OpenApiSummary, ResourceKey, ResourceMap, ScanContext } from '../types.js';
 import { parseJsonBody } from './json.js';
 
-const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const;
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const;
 
 /** The fixed paths where the scanner looks for an OpenAPI document, in order. */
 export const OPENAPI_KEYS: readonly ResourceKey[] = [
@@ -292,14 +292,15 @@ export async function parseOpenApi(
 }
 
 function describeValidationError(error: unknown): string {
-  const details = (error as { details?: unknown }).details;
+  const details = asRecord(error)?.['details'];
   if (Array.isArray(details) && details.length > 0) {
     const first = asRecord(details[0]);
     const where = asString(first?.['instancePath']) ?? '';
     const what = asString(first?.['message']) ?? '';
     if (what !== '') return `${where === '' ? 'document' : where} ${what}`.trim();
   }
-  return errorMessage(error).split('\n')[0] ?? 'invalid OpenAPI document';
+  const [firstLine = ''] = errorMessage(error).split('\n');
+  return firstLine === '' ? 'invalid OpenAPI document' : firstLine;
 }
 
 function findDuplicates(values: readonly string[]): string[] {
