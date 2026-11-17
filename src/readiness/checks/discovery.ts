@@ -134,7 +134,7 @@ function metaRobotsIndexable(context: ScanContext): CheckResult {
     evidence:
       declared === ''
         ? `${url} has no robots directive`
-        : `${url} has the robots directives "${declared}", and none of them restricts an index`,
+        : `${url} has the robots directives "${declared}", and none of them restricts a crawler`,
   };
 }
 
@@ -158,7 +158,7 @@ function agentUaReachability(context: ScanContext): CheckResult {
     const names = noAnswer.map((probe) => probe.name).join(', ');
     return {
       status: 'partial',
-      evidence: `${site} gave no response to each agent user agent (${names}). The cause can be a block or a network fault.`,
+      evidence: `${site} gave no response to the agent user agents (${names}). The cause can be a block or a network fault.`,
     };
   }
 
@@ -208,7 +208,7 @@ function aiCrawlerAccess(context: ScanContext): CheckResult {
   if (!robots.ok) {
     return {
       status: 'partial',
-      evidence: `${describeResponse(robots)}, so each crawler is allowed and the site declares no policy`,
+      evidence: `${describeResponse(robots)}, so no rule disallows a crawler and the site declares no policy`,
     };
   }
   const groups = parseRobots(robots.body, context.finalOrigin);
@@ -347,7 +347,7 @@ function redirectHygiene(context: ScanContext): CheckResult {
   }
   return {
     status: 'pass',
-    evidence: `${page.url} has no meta refresh tag and is no page that only redirects with JavaScript`,
+    evidence: `${page.url} has no meta refresh tag and is not a page that only redirects with JavaScript`,
   };
 }
 
@@ -415,7 +415,7 @@ export const discoveryChecks = defineChecks([
     weight: 4,
     audiences: ['browser_agent_usability'],
     remediation:
-      'Answer a request for a missing page with status 404, and not with status 200 and the page of the app. With status 200, a machine cannot know that the URL has no page. Put links to other pages on the 404 page.',
+      'Answer a request for a missing page with status 404. Do not answer with status 200 and the page of the app. With status 200, a machine cannot know that the URL has no page. Put links to other pages on the 404 page.',
     run: agentFriendly404,
   },
   {

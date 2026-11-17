@@ -117,7 +117,10 @@ export class ScanBudget {
     return true;
   }
 
-  /** Claim an allowance for one response before the read. The grant can be smaller, or zero. */
+  /**
+   * Claim an allowance for one response before the read. The grant can be smaller, or zero. Pass it
+   * to `settleBytes` when the read ends, also when the read fails.
+   */
   reserveBytes(requestedMax: number): number {
     const granted = Math.max(0, Math.min(requestedMax, this.bytesRemaining));
     this.bytesReserved += granted;

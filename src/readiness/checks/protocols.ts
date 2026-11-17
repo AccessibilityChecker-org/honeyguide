@@ -3,9 +3,8 @@
  * `scoped-permissions`, `json-error-responses`) apply only to a site with an API. The agent-surface
  * checks (`mcp-discovery`, `a2a-agent-card`, `agents-json`) apply to each site.
  *
- * `a2a-agent-card` and `agents-json` are in the `emerging` bucket with weight
- * 0. Almost no site has these documents, so a missing one says nothing about
- * the site. The report has the result, and the score does not count it.
+ * `a2a-agent-card` and `agents-json` have weight 0 in the `emerging` bucket:
+ * almost no site has these documents, so a missing one says nothing about a site.
  */
 
 import { parseJsonObject } from '../../validate.js';
@@ -256,7 +255,10 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   return { status: 'fail', evidence: missing };
 }
 
-/** The active probe, with `--probe` only. The endpoint comes from the probe origin. */
+/**
+ * The active probe, with `--probe` only. The endpoint comes from the probe origin, not from a
+ * document that the target controls.
+ */
 async function answersJsonRpc(context: ScanContext): Promise<boolean> {
   const probes = context.originProbes;
   const origin = probeOrigin(context);
@@ -324,7 +326,7 @@ export const protocolChecks = defineChecks([
     weight: 2,
     audiences: ['api_tool_readiness'],
     remediation:
-      'The OpenAPI document does not describe its operations well. Give each operation its own operationId and a description, and put the error responses (4xx and 5xx) in the document with a schema.',
+      'The OpenAPI document does not describe its operations well. Give each operation its own operationId and a description. Put the error responses (4xx and 5xx) in the document with a schema.',
     run: openapiQuality,
   },
   {

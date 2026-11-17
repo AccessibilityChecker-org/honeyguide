@@ -1,7 +1,8 @@
 /**
- * IP address parsing and classification for the outbound URL policy. The WHATWG URL parser
- * normalises `http://0177.0.0.1/` and `http://2130706433/`, so this module reads canonical notation
- * only.
+ * IP address parsing and classification for the outbound URL policy. A scanner that fetches each
+ * URL that a target names is a tool for server-side request forgery: `169.254.169.254` gives cloud
+ * credentials. The WHATWG URL parser normalises `http://0177.0.0.1/` and `http://2130706433/`, so
+ * this module reads canonical notation only.
  */
 
 /** The reason that a scanner must not connect to an address. */
@@ -153,12 +154,7 @@ const IPV6_RANGES: readonly AddressRange[] = [
   { prefix: [0xff, 0x00], bits: 8, addressClass: 'multicast' },
 ];
 
-/**
- * IANA assigns global unicast addresses from 2000::/3 only. An address outside
- * it is not on the public internet, whatever block it is in. That covers the
- * local-use NAT64 prefix 64:ff9b:1::/48 and the IPv4-translated form
- * `::ffff:0:a.b.c.d`, which reach an IPv4 address on a network that translates.
- */
+/** IANA assigns global unicast addresses from 2000::/3 only, so no address outside it is public. */
 const GLOBAL_UNICAST: AddressRange = { prefix: [0x20], bits: 3, addressClass: 'public' };
 
 function matchesPrefix(bytes: readonly number[], range: AddressRange): boolean {
