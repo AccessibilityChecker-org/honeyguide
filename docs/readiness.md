@@ -275,8 +275,8 @@ for (const check of CHECKS)
 ```
 
 `CHECKS` gives the metadata of each check: the id, the name, the category, the bucket, the
-weight, the audiences, the remediation, and `probesOrigin` when it is set. `EMERGING_SIGNALS` gives the id
-of each emerging signal. The two lists do not contain the code of the checks. To run one check on a site, call `verifyCheck(site, checkId)`.
+weight, the audiences and the remediation. `EMERGING_SIGNALS` gives the id of each emerging
+signal. The two lists do not contain the code of the checks. To run one check on a site, call `verifyCheck(site, checkId)`.
 
 ## Severity: two scales
 

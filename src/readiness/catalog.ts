@@ -16,9 +16,9 @@ function checkMeta(check: CheckDefinition): CheckMeta {
     category: check.category,
     bucket: check.bucket,
     weight: check.weight,
-    audiences: check.audiences,
+    // A copy, so a caller cannot change the scoring profiles through the public list.
+    audiences: Object.freeze([...check.audiences]),
     remediation: check.remediation,
-    ...(check.probesOrigin === true ? { probesOrigin: true as const } : {}),
   });
 }
 

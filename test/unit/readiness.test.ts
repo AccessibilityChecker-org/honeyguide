@@ -1126,8 +1126,13 @@ describe('readiness: registry integrity', () => {
   });
 
   it('publishes the metadata of each check and signal, without a function', () => {
-    // JSON drops `run`, so this is each definition without its code.
-    assert.deepEqual(CHECKS, JSON.parse(JSON.stringify(CHECK_DEFINITIONS)));
+    // JSON drops `run`, so this is each definition without its code and its scheduling flag.
+    assert.deepEqual(
+      CHECKS,
+      CHECK_DEFINITIONS.map(({ probesOrigin: _probesOrigin, ...meta }) =>
+        JSON.parse(JSON.stringify(meta)),
+      ),
+    );
     assert.deepEqual(
       EMERGING_SIGNALS.map((signal) => signal.id),
       EMERGING_DETECTORS.map((signal) => signal.id),
@@ -1136,6 +1141,14 @@ describe('readiness: registry integrity', () => {
       assert.ok(Object.isFrozen(entry));
       for (const value of Object.values(entry)) assert.notEqual(typeof value, 'function');
     }
+  });
+
+  it('keeps the scoring profiles when a caller changes the audiences of CHECKS', () => {
+    const [first] = CHECKS;
+    const definition = CHECK_DEFINITIONS.find((check) => check.id === first?.id);
+    assert.ok(first !== undefined && definition !== undefined);
+    assert.ok(Object.isFrozen(first.audiences));
+    assert.notEqual(first.audiences, definition.audiences);
   });
 
   it('has unique ids and complete definitions', () => {

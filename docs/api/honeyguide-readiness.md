@@ -330,8 +330,6 @@ interface CheckMeta {
   readonly weight: number;
   /** The audiences whose sub-score counts this check. A check with none is foundational. */
   readonly audiences: readonly AudienceKey[];
-  /** True when the check sends requests about the origin at check time. */
-  readonly probesOrigin?: true;
   readonly remediation: string;
 }
 ```

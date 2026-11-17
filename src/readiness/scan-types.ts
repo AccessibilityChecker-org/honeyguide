@@ -28,6 +28,8 @@ export interface CheckResult {
 /** A check: its metadata and the function that grades a page. */
 export interface CheckDefinition<Id extends string = CheckId> extends Omit<CheckMeta, 'id'> {
   readonly id: Id;
+  /** True when the check sends requests about the origin at check time. */
+  readonly probesOrigin?: true;
   run(context: ScanContext): CheckResult | Promise<CheckResult>;
 }
 
