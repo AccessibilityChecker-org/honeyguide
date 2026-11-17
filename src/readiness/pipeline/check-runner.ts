@@ -13,8 +13,6 @@ import type {
   ScanContext,
 } from '../types.js';
 
-const VALID_STATUSES: ReadonlySet<string> = new Set(['pass', 'partial', 'fail', 'na']);
-
 /**
  * The checks that grade only the HTML of the page. A page that does not answer
  * with HTTP 2xx gives them an error page, and an agent gets that page too.
@@ -31,16 +29,6 @@ const PAGE_HTML_CHECKS: ReadonlySet<CheckId> = new Set<CheckId>([
   'org-schema-completeness',
   'content-freshness',
 ]);
-
-function isCheckResult(value: unknown): value is CheckResult {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as { status?: unknown; evidence?: unknown };
-  return (
-    typeof candidate.status === 'string' &&
-    VALID_STATUSES.has(candidate.status) &&
-    typeof candidate.evidence === 'string'
-  );
-}
 
 export async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
   const results: ReadinessCheck[] = [];
@@ -87,11 +75,7 @@ async function runOneCheck(
 
   let result: CheckResult;
   try {
-    const raw: unknown = await definition.run(context);
-    if (!isCheckResult(raw)) {
-      throw new TypeError(`check returned ${typeof raw} instead of a { status, evidence } result`);
-    }
-    result = raw;
+    result = await definition.run(context);
   } catch (error) {
     const exhausted = context.budget.exhaustionReason;
     if (exhausted !== null) return unmeasuredCheck(definition, exhausted);
