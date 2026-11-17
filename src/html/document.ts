@@ -152,19 +152,10 @@ export class HtmlElement {
 
   /** Each descendant element, depth first. Iterative: parse5 has no depth limit. */
   *descendants(): Generator<HtmlElement> {
-    const stack: HtmlElement[] = [];
-    for (let index = this.children.length - 1; index >= 0; index -= 1) {
-      const child = this.children[index];
-      if (child !== undefined) stack.push(child);
-    }
-    while (stack.length > 0) {
-      const node = stack.pop();
-      if (node === undefined) break;
+    const stack = this.children.toReversed();
+    for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
       yield node;
-      for (let index = node.children.length - 1; index >= 0; index -= 1) {
-        const child = node.children[index];
-        if (child !== undefined) stack.push(child);
-      }
+      for (const child of node.children.toReversed()) stack.push(child);
     }
   }
 
@@ -183,9 +174,7 @@ export class HtmlElement {
       { element: this, childIndex: 0, runIndex: 0 },
     ];
 
-    while (stack.length > 0) {
-      const frame = stack[stack.length - 1];
-      if (frame === undefined) break;
+    for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
       const run = frame.element.textRuns[frame.runIndex];
       if (run !== undefined && run.order <= frame.childIndex) {
         parts.push(run.text);
@@ -365,16 +354,11 @@ function buildTree(
   root: HtmlElement,
   byTagName: Map<string, HtmlElement[]>,
 ): void {
-  const stack: { parsed: ParsedNode; parent: HtmlElement }[] = [];
-  for (let index = document.childNodes.length - 1; index >= 0; index -= 1) {
-    const parsed = document.childNodes[index];
-    if (parsed !== undefined) stack.push({ parsed, parent: root });
-  }
-
+  const stack: { parsed: ParsedNode; parent: HtmlElement }[] = document.childNodes
+    .toReversed()
+    .map((parsed) => ({ parsed, parent: root }));
   let order = 1;
-  while (stack.length > 0) {
-    const frame = stack.pop();
-    if (frame === undefined) break;
+  for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
     const { parsed, parent } = frame;
 
     if (isText(parsed)) {
@@ -396,10 +380,8 @@ function buildTree(
     if (existing === undefined) byTagName.set(parsed.tagName, [element]);
     else existing.push(element);
 
-    const children = childrenOf(parsed);
-    for (let index = children.length - 1; index >= 0; index -= 1) {
-      const child = children[index];
-      if (child !== undefined) stack.push({ parsed: child, parent: element });
+    for (const child of childrenOf(parsed).toReversed()) {
+      stack.push({ parsed: child, parent: element });
     }
   }
 }

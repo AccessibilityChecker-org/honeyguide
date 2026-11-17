@@ -3,6 +3,7 @@
  * up to a maximum. A signal is one entry below: `{ id, detect(context) }`.
  */
 
+import { errorMessage } from '../errors.js';
 import { CODE_CONTAINERS } from '../html/document.js';
 import type { ScanContext, EmergingSignal } from './types.js';
 import { REQUIRED_FIELDS } from './required-fields.js';
@@ -351,14 +352,15 @@ function skipStringLiteral(source: string, start: number, quote: string): number
   return source.length;
 }
 
-/** Run each signal. A signal that throws counts as absent. */
+/** Run each signal. A signal that throws counts as absent, and a warning gives the reason. */
 export function collectEmerging(context: ScanContext): EmergingSignal[] {
   const found: EmergingSignal[] = [];
   for (const signal of EMERGING_SIGNALS) {
     let evidence: string | null;
     try {
       evidence = signal.detect(context);
-    } catch {
+    } catch (error) {
+      context.warnings.push(`${signal.id} could not be detected: ${errorMessage(error)}`);
       evidence = null;
     }
     if (evidence !== null) found.push({ id: signal.id, evidence });

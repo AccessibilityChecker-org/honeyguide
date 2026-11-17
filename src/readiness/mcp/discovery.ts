@@ -69,9 +69,7 @@ export function probeOrigin(context: ScanContext): string {
   const { origin, finalOrigin, options } = context;
   if (isSameSite(origin, finalOrigin) || options.probeAllowCrossOrigin) return finalOrigin;
   const landed = new URL(finalOrigin).hostname;
-  return options.probeEndpointHosts.some((host) => host.toLowerCase().trim() === landed)
-    ? finalOrigin
-    : origin;
+  return options.probeEndpointHosts.includes(landed) ? finalOrigin : origin;
 }
 
 /** Collect the candidate endpoints, each with its provenance. `allowedEndpoints` filters them. */
@@ -80,12 +78,9 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
   const found = new Map<string, EndpointCandidate>();
   const add = (raw: unknown, provenance: EndpointProvenance): void => {
     if (typeof raw !== 'string' || raw === '') return;
-    let absolute: string;
-    try {
-      absolute = new URL(raw, `${base}/`).toString().replace(/\/$/, '');
-    } catch {
-      return;
-    }
+    const parsed = URL.parse(raw, `${base}/`);
+    if (parsed === null) return;
+    const absolute = parsed.toString().replace(/\/$/, '');
     const existing = found.get(absolute);
     if (existing === undefined) {
       found.set(absolute, { url: absolute, provenance });
@@ -105,7 +100,7 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
     for (const url of mcpUrlsIn(llms.body)) add(url, 'target-supplied');
   }
   // The storefront platform wrote this into the page, so it is target-supplied.
-  add(storefrontMcp(context)?.endpoint ?? undefined, 'target-supplied');
+  add(storefrontMcp(context)?.endpoint, 'target-supplied');
 
   add(`${base}/api/mcp`, 'origin-derived');
   add(`${base}/mcp`, 'origin-derived');
@@ -142,7 +137,7 @@ function endpointsInManifest(response: HttpResponse): string[] {
 export interface EndpointTrust {
   /** Permit each cross-origin endpoint that the target named. Default false. */
   readonly allowCrossOrigin: boolean;
-  /** The exact hostnames whose cross-origin endpoints the probe may contact. */
+  /** The exact hostnames, in lower case, whose cross-origin endpoints the probe may contact. */
   readonly allowedHosts: readonly string[];
 }
 
@@ -151,8 +146,6 @@ export function allowedEndpoints(
   origin: string,
   trust: EndpointTrust,
 ): EndpointCandidate[] {
-  const allowlist = trust.allowedHosts.map((host) => host.toLowerCase().trim());
-
   return candidates
     .filter((candidate) => {
       if (candidate.provenance === 'origin-derived') return true;
@@ -160,16 +153,8 @@ export function allowedEndpoints(
       // The same origin, not the same hostname: a different scheme or port is a different
       // destination.
       if (originOf(candidate.url) === origin) return true;
-      const host = hostOf(candidate.url);
-      return host !== null && allowlist.includes(host);
+      const host = URL.parse(candidate.url)?.hostname.toLowerCase();
+      return host !== undefined && trust.allowedHosts.includes(host);
     })
     .slice(0, MAX_ENDPOINTS);
-}
-
-function hostOf(url: string): string | null {
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
 }

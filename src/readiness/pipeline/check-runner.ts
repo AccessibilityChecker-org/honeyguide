@@ -45,23 +45,29 @@ function isCheckResult(value: unknown): value is CheckResult {
 export async function runChecks(context: ScanContext): Promise<ReadinessCheck[]> {
   const results: ReadinessCheck[] = [];
   for (const [position, definition] of CHECKS.entries()) {
-    context.options.onProgress({
-      phase: 'check',
-      id: definition.id,
-      name: definition.name,
-      index: position + 1,
-      total: CHECKS.length,
-    });
-    results.push(unreadPage(context, definition) ?? (await runOneCheck(context, definition)));
+    results.push(await runCheckAt(context, definition, position));
   }
   return results;
 }
 
-/** The result of a check that grades the HTML of a page that gave no HTML, or null. */
-export function unreadPage(
+/** Report the progress of a check, `position` being its index in `CHECKS`, then run it. */
+export async function runCheckAt(
   context: ScanContext,
   definition: CheckDefinition,
-): ReadinessCheck | null {
+  position: number,
+): Promise<ReadinessCheck> {
+  context.options.onProgress({
+    phase: 'check',
+    id: definition.id,
+    name: definition.name,
+    index: position + 1,
+    total: CHECKS.length,
+  });
+  return unreadPage(context, definition) ?? (await runOneCheck(context, definition));
+}
+
+/** The result of a check that grades the HTML of a page that gave no HTML, or null. */
+function unreadPage(context: ScanContext, definition: CheckDefinition): ReadinessCheck | null {
   if (context.page.ok || !PAGE_HTML_CHECKS.has(definition.id)) return null;
   const evidence = `${describeResponse(context.page)}, so the scanner did not read its HTML`;
   return buildCheck(definition, { status: 'fail', evidence }, false);
@@ -72,7 +78,7 @@ export function unreadPage(
  * not stop the checks that read only the homepage, so the check runs, and is unmeasured only if the
  * budget refused one of its requests.
  */
-export async function runOneCheck(
+async function runOneCheck(
   context: ScanContext,
   definition: CheckDefinition,
 ): Promise<ReadinessCheck> {
@@ -88,12 +94,10 @@ export async function runOneCheck(
     result = raw;
   } catch (error) {
     const exhausted = context.budget.exhaustionReason;
-    if (exhausted !== null) {
-      return buildCheck(definition, { status: 'na', evidence: `not measured: ${exhausted}` }, true);
-    }
+    if (exhausted !== null) return unmeasuredCheck(definition, exhausted);
     const reason = errorMessage(error);
     context.warnings.push(`${definition.id} could not be measured: ${reason}`);
-    return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
+    return unmeasuredCheck(definition, reason);
   }
 
   if (context.access.touched() || context.budget.refusals > refusalsBefore) {
@@ -101,9 +105,13 @@ export async function runOneCheck(
       context.budget.exhaustionReason ??
       context.access.reason() ??
       'a request this check needed was not sent';
-    return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
+    return unmeasuredCheck(definition, reason);
   }
   return buildCheck(definition, result, result.unmeasured === true);
+}
+
+function unmeasuredCheck(definition: CheckDefinition, reason: string): ReadinessCheck {
+  return buildCheck(definition, { status: 'na', evidence: `not measured: ${reason}` }, true);
 }
 
 function buildCheck(

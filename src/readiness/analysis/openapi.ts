@@ -13,7 +13,7 @@ import {
 import type { OpenApiSummary, ResourceKey, ResourceMap, ScanContext } from '../types.js';
 import { parseJsonBody } from './json.js';
 
-const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const;
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const;
 
 /** The fixed paths where the scanner looks for an OpenAPI document, in order. */
 export const OPENAPI_KEYS: readonly ResourceKey[] = [
@@ -243,10 +243,8 @@ async function validateDocument(
  * Parse an OpenAPI document into the quality stats that the checks report. A document that fails
  * validation is still a published spec: the summary covers it and carries the first problem.
  */
-export async function parseOpenApi(
-  response: HttpResponse | undefined,
-): Promise<OpenApiSummary | null> {
-  if (response === undefined || !looksLikeOpenApi(response)) return null;
+export async function parseOpenApi(response: HttpResponse): Promise<OpenApiSummary | null> {
+  if (!looksLikeOpenApi(response)) return null;
   const spec = startsAsJsonObject(response.body)
     ? parseJsonObject(response.body)
     : await parseYamlObject(response.body);
@@ -292,14 +290,15 @@ export async function parseOpenApi(
 }
 
 function describeValidationError(error: unknown): string {
-  const details = (error as { details?: unknown }).details;
+  const details = asRecord(error)?.['details'];
   if (Array.isArray(details) && details.length > 0) {
     const first = asRecord(details[0]);
     const where = asString(first?.['instancePath']) ?? '';
     const what = asString(first?.['message']) ?? '';
     if (what !== '') return `${where === '' ? 'document' : where} ${what}`.trim();
   }
-  return errorMessage(error).split('\n')[0] ?? 'invalid OpenAPI document';
+  const [firstLine = ''] = errorMessage(error).split('\n');
+  return firstLine === '' ? 'invalid OpenAPI document' : firstLine;
 }
 
 function findDuplicates(values: readonly string[]): string[] {
@@ -342,7 +341,7 @@ function collectOAuthScopes(spec: Readonly<Record<string, unknown>>): string[] {
   return [...scopes];
 }
 
-export function scopesFromDiscovery(response: HttpResponse | undefined): string[] {
+export function scopesFromDiscovery(response: HttpResponse): string[] {
   const parsed = parseJsonBody(response);
   return isRecord(parsed) ? stringsOf(parsed['scopes_supported']) : [];
 }

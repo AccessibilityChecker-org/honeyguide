@@ -12,18 +12,13 @@ function trustPages(context: ScanContext): CheckResult {
     ['privacy', context.privacy],
   ];
 
-  const good = pages.filter(([name]) => context.trustPagesVerified[name]).map(([name]) => name);
-  const missing = pages.map(([name]) => name).filter((name) => !good.includes(name));
+  const good = pages.filter(([name]) => context.trustPagesVerified[name]);
+  const missing = pages.filter(([name]) => !context.trustPagesVerified[name]);
 
-  const urlOf = (name: TrustPageKind): string =>
-    pages.find(([kind]) => kind === name)?.[1].url ?? name;
-  const found = good.map((name) => `${name} (${urlOf(name)})`).join(', ');
-  const tried = (name: TrustPageKind): string => {
-    const response = pages.find(([kind]) => kind === name)?.[1];
-    return response === undefined
-      ? name
-      : `${name} (${describeMissing(response, 'a page of its own')})`;
-  };
+  const found = good.map(([name, response]) => `${name} (${response.url})`).join(', ');
+  const tried = missing
+    .map(([name, response]) => `${name} (${describeMissing(response, 'a page of its own')})`)
+    .join(', ');
   if (good.length === 3) {
     return {
       status: 'pass',
@@ -33,7 +28,7 @@ function trustPages(context: ScanContext): CheckResult {
   if (good.length >= 1) {
     return {
       status: 'partial',
-      evidence: `the scanner found a page with content of its own for: ${found}. It found no page for: ${missing.map(tried).join(', ')}`,
+      evidence: `the scanner found a page with content of its own for: ${found}. It found no page for: ${tried}`,
     };
   }
   const fallbackNote = notFound.ok
@@ -41,7 +36,7 @@ function trustPages(context: ScanContext): CheckResult {
     : '';
   return {
     status: 'fail',
-    evidence: `the scanner found no about, contact or privacy page with content of its own: ${missing.map(tried).join(', ')}${fallbackNote}`,
+    evidence: `the scanner found no about, contact or privacy page with content of its own: ${tried}${fallbackNote}`,
   };
 }
 

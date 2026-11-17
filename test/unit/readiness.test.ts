@@ -12,6 +12,7 @@ import {
   CHECKS,
   CORE_POINTS,
   EMERGING_CAP,
+  EMERGING_SIGNALS,
   EXTENDED_POINTS,
   PROBE_USER_AGENTS,
   SCORING_VERSION,
@@ -1112,6 +1113,25 @@ describe('readiness: registry integrity', () => {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
     assert.deepEqual(folders.toSorted(), CHECKS.map((check) => check.id).toSorted());
+  });
+
+  it('counts a failed emerging detector as absent, and says why in a warning', async () => {
+    const signal = EMERGING_SIGNALS[0];
+    assert.ok(signal !== undefined);
+    const detect = vi.spyOn(signal, 'detect').mockImplementation(() => {
+      throw new Error('detector bug');
+    });
+    try {
+      const report = await scanRoutes('https://store.example', GOOD_ROUTES);
+      const ids = report.buckets.emerging.signals.map((found) => found.id);
+      assert.ok(!ids.includes(signal.id));
+      assert.ok(
+        report.warnings.includes(`${signal.id} could not be detected: detector bug`),
+        report.warnings.join('\n'),
+      );
+    } finally {
+      detect.mockRestore();
+    }
   });
 });
 

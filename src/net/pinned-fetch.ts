@@ -4,6 +4,10 @@
  * verifies the certificate against the hostname. Node only.
  */
 
+import { UnsupportedEnvironmentError } from '../errors.js';
+import type { FetchInit } from './http-client.js';
+import { isIpLiteral, stripBrackets } from './ip.js';
+import type { UrlPolicy } from './url-policy.js';
 import type {
   Agent as UndiciAgent,
   buildConnector as UndiciBuildConnector,
@@ -31,11 +35,6 @@ async function loadUndici(): Promise<UndiciModule> {
     );
   }
 }
-
-import { UnsupportedEnvironmentError } from '../errors.js';
-import type { FetchInit } from './http-client.js';
-import { isIpLiteral, stripBrackets } from './ip.js';
-import type { UrlPolicy } from './url-policy.js';
 
 export interface PinnedFetchOptions {
   readonly policy: UrlPolicy;

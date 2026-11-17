@@ -127,8 +127,8 @@ function record({ url, response, parsed }: Attempt, findings: Findings): void {
 function resolveDeclared(declared: readonly string[], origin: string): string[] {
   const unique = new Set<string>();
   for (const url of declared) {
-    const href = hrefOf(url, origin);
-    if (href !== null) unique.add(href);
+    const href = URL.parse(url, origin)?.href;
+    if (href !== undefined) unique.add(href);
   }
   return [...unique];
 }
@@ -311,8 +311,8 @@ function urlsOf(body: string, tag: string, from: number): string[] {
     const contentStart = start + open.length;
     const end = body.indexOf(close, contentStart);
     if (end === -1) break;
-    const href = hrefOf(decodeXmlText(body.slice(contentStart, end)));
-    if (href !== null) values.push(href);
+    const href = URL.parse(decodeXmlText(body.slice(contentStart, end)))?.href;
+    if (href !== undefined) values.push(href);
     index = end + close.length;
   }
   return values;
@@ -342,11 +342,3 @@ function decodeXmlText(raw: string): string {
 }
 
 const MAX_CODE_POINT = 0x10ffff;
-
-function hrefOf(url: string, base?: string): string | null {
-  try {
-    return new URL(url, base).href;
-  } catch {
-    return null;
-  }
-}

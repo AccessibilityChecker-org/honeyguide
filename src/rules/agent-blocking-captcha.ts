@@ -7,7 +7,7 @@ import { attribute } from '../dom-utils.js';
  * blocks most agents by design. The invisible reCAPTCHA v3 badge does not block.
  */
 const CHALLENGE_SELECTORS = [
-  '.g-recaptcha:not(.grecaptcha-badge)',
+  '.g-recaptcha',
   '.h-captcha',
   '.cf-turnstile',
   'iframe[src*="recaptcha/api2"]',
@@ -15,7 +15,7 @@ const CHALLENGE_SELECTORS = [
   'iframe[src*="challenges.cloudflare.com"]',
   'iframe[title*="captcha"]',
   'iframe[title*="CAPTCHA"]',
-  '[data-sitekey]:not(.grecaptcha-badge)',
+  '[data-sitekey]',
 ];
 
 function detectVendor(node: Element): string {
@@ -38,8 +38,7 @@ export const agentBlockingCaptcha = defineRule({
   wcag: null,
   selector: CHALLENGE_SELECTORS.join(', '),
   matches(node: Element): boolean {
-    // The invisible reCAPTCHA v3 badge does not block.
-    return !attribute(node, 'class').includes('grecaptcha-badge');
+    return node.closest('.grecaptcha-badge') === null;
   },
   evaluate(node: Element) {
     this.data({ vendor: detectVendor(node) });

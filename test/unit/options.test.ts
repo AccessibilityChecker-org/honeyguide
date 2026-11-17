@@ -13,6 +13,7 @@ import { fetchWith, stubResolver } from '../support/net.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { honeyguideError } from '../support/errors.js';
 import { routedFetch, scanRoutes } from '../support/readiness.js';
+import type { Route } from '../support/readiness.js';
 import { runOnFakeClock } from '../support/time.js';
 
 const LINKED_HOME = `<html lang="en"><head><title>Many pages</title></head><body><main>
@@ -253,6 +254,25 @@ describe('options change what the scan does', () => {
       report.checks.find((check) => check.id === 'context-budget')?.evidence ?? '';
     assert.notEqual(textOf(small), textOf(large));
     assert.ok(small.coverage.bytesRead < large.coverage.bytesRead);
+  });
+
+  it('maxResponseBytes also limits the JSON-RPC probe of mcp-discovery', async () => {
+    // Only the `tools/list` request of the discovery probe gets the large answer. The session of
+    // the quality probe stops at its refused `initialize`.
+    const large = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { pad: 'x'.repeat(200_000) } });
+    const rpc: Route = (request) =>
+      request.method === 'POST' && (request.body ?? '').includes('tools/list')
+        ? { headers: { 'content-type': 'application/json' }, chunks: [large] }
+        : { status: 400, chunks: ['no'] };
+    const report = await scanRoutes(
+      'https://rpc.example',
+      { '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] }, '/api/mcp': rpc },
+      { maxResponseBytes: 4_096, probe: true, uaProbes: false },
+    );
+    assert.ok(
+      report.coverage.bytesRead < 100_000,
+      `the scan read ${report.coverage.bytesRead} bytes with a cap of 4096 for each response`,
+    );
   });
 
   it('maxConcurrent bounds requests in flight', async () => {

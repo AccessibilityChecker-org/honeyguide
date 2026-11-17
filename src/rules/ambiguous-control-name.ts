@@ -56,7 +56,7 @@ export const ambiguousControlName = defineRule({
     return !withinControl(node);
   },
   evaluate(node: Element) {
-    const name = accessibleName(node).toLowerCase().replace(/\s+/g, ' ').trim();
+    const name = accessibleName(node).toLowerCase();
     this.data({ name });
     if (name === '') return true; // conformance tools report a missing name
     if (MEANINGLESS_NAMES.has(name)) return false;

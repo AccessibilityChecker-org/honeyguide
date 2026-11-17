@@ -13,14 +13,19 @@ const NAMED: Readonly<Record<string, string>> = {
   '\\': '\\\\',
 };
 const BYTE_LIMIT = 0x100;
+const BMP_LIMIT = 0x10000;
 
 function hex(code: number, width: number): string {
   return code.toString(16).padStart(width, '0');
 }
 
-function visible(char: string): string {
-  const code = char.charCodeAt(0);
-  return NAMED[char] ?? (code < BYTE_LIMIT ? `\\x${hex(code, 2)}` : `\\u${hex(code, 4)}`);
+/** The visible form of one character, such as `\n`, `\x1b`, `\u202e` or `\u{e0041}`. */
+export function visible(char: string): string {
+  const named = NAMED[char];
+  if (named !== undefined) return named;
+  const code = char.codePointAt(0) ?? 0;
+  if (code < BYTE_LIMIT) return `\\x${hex(code, 2)}`;
+  return code < BMP_LIMIT ? `\\u${hex(code, 4)}` : `\\u{${hex(code, 0)}}`;
 }
 
 /**

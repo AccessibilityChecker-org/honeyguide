@@ -3,6 +3,12 @@
 /** The default byte cap of one response: 2 MiB. */
 export const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
+/** The default timeout of one request. */
+export const DEFAULT_TIMEOUT_MS = 12_000;
+
+/** The default wall-clock limit of one scan. */
+export const DEFAULT_DEADLINE_MS = 60_000;
+
 /** The lowest score of each tier above `not-ready`, from Honeyguide's own calibration. */
 export const TIER_MINIMUM_SCORE = { 'agent-ready': 85, operable: 65, struggling: 40 } as const;
 

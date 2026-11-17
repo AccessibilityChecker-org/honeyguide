@@ -176,8 +176,7 @@ const labelIndexes = new WeakMap<Document, CachedIndex>();
  * The index of a document, built once. The label count and the witness show a re-render. A partial
  * re-render that keeps both loses label text, which can hide a hint but cannot invent one.
  */
-function labelIndexFor(doc: Document | null): LabelIndex {
-  if (doc === null) return EMPTY_INDEX;
+function labelIndexFor(doc: Document): LabelIndex {
   const labelCount = doc.getElementsByTagName('label').length;
   if (labelCount === 0) return EMPTY_INDEX;
 
@@ -203,10 +202,10 @@ function labelText(node: Element, labels: LabelIndex): string {
   if (node.id !== '') {
     const label = labels.get(node.id);
     // The text is read now, so a changed label gives its new text.
-    if (label !== undefined && isStillBound(label, node.id)) return label.textContent ?? '';
+    if (label !== undefined && isStillBound(label, node.id)) return label.textContent;
   }
   const wrapping = closestTag(node, 'label');
-  return wrapping === null ? '' : (wrapping.textContent ?? '');
+  return wrapping === null ? '' : wrapping.textContent;
 }
 
 function isStillBound(label: Element, id: string): boolean {
@@ -264,9 +263,7 @@ const checkoutForms = perScan(() => new WeakMap<Element, boolean>());
 function hasIdentityFields(form: Element, labels: LabelIndex): boolean {
   let found = 0;
   const pending: Element[] = [form];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === undefined) break;
+  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
     if (current !== form && FIELD_TAGS.has(current.tagName) && isIdentityField(current, labels)) {
       found += 1;
       if (found >= CHECKOUT_FORM_THRESHOLD) return true;
@@ -294,9 +291,7 @@ export const inputMissingAutocomplete = defineRule({
   selector:
     'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, select',
   matches(node: Element): boolean {
-    const type = (attribute(node, 'type') || 'text').toLowerCase();
-    if (type === 'password' || type === 'search' || type === 'file') return false;
-    return matchingHint(node, labelIndexFor(node.ownerDocument)) !== undefined;
+    return isIdentityField(node, labelIndexFor(node.ownerDocument));
   },
   evaluate(node: Element) {
     const labels = labelIndexFor(node.ownerDocument);

@@ -254,6 +254,19 @@ describe('agent-blocking-captcha', () => {
     const results = scanHtml('<form><input name="email"></form>', { only });
     assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
+
+  it('flags a reCAPTCHA v2 widget but not the frame of the invisible v3 badge', () => {
+    const html =
+      '<div class="g-recaptcha" data-sitekey="abc"></div>' +
+      '<div class="grecaptcha-badge"><div class="grecaptcha-logo">' +
+      '<iframe title="reCAPTCHA" src="https://www.google.com/recaptcha/api2/anchor?k=abc&amp;size=invisible"></iframe>' +
+      '</div></div>';
+    const nodes = violatingNodes(scanHtml(html, { only }), only);
+    assert.deepEqual(
+      nodes.map((node) => node.target),
+      [['body > div.g-recaptcha:nth-of-type(1)']],
+    );
+  });
 });
 
 describe('client-rendered-shell', () => {

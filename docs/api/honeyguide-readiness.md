@@ -573,7 +573,7 @@ interface ReadinessCheck {
 
 ### `ReadinessOptions`
 
-The options of `checkReadiness`, `scanOrigin` and `scanPage`.
+The options of `checkReadiness`, `scanOrigin`, `scanPage` and `verifyCheck`.
 
 ```ts
 interface ReadinessOptions {
@@ -593,7 +593,10 @@ interface ReadinessOptions {
    * conforming server rejects the call with no side effect, but the server is not yours.
    */
   probeCallUnknownTool?: boolean;
-  /** Set false to skip the three AI-user-agent homepage fetches. */
+  /**
+   * Set false to skip the AI user-agent homepage fetches (one for each entry of
+   * `PROBE_USER_AGENTS`).
+   */
   uaProbes?: boolean;
   /** Per-request timeout in ms. Default 12000. */
   timeoutMs?: number;
@@ -635,8 +638,8 @@ interface ReadinessOptions {
   onProgress?: (progress: ScanProgress) => void;
   /**
    * Hook for a caller that runs a browser: the evidence then shows the WebMCP tools that a page
-   * registers at runtime. The scan aborts `signal` at the deadline, so pass it to your browser
-   * calls.
+   * registers at runtime. The scan aborts `signal` at the request timeout, or earlier at the scan
+   * deadline, so pass it to your browser calls.
    */
   probePage?: (
     url: string,
