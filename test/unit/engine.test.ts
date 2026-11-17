@@ -530,6 +530,44 @@ describe('messages shown to a reader', () => {
 });
 
 describe('enrich() with caller-supplied results', () => {
+  it('keeps each valid entry of `errors`, and drops an entry without a string `ruleId`', () => {
+    const enriched = enrich({
+      errors: [
+        { ruleId: 'honeyguide-a', target: '#x', errorName: 'TypeError' },
+        { ruleId: 'honeyguide-b', target: 7, errorName: 42 },
+        { target: '#y', errorName: 'Error' },
+        'not a record',
+      ],
+    });
+    assert.deepEqual(enriched.errors, [
+      { ruleId: 'honeyguide-a', target: '#x', errorName: 'TypeError' },
+      { ruleId: 'honeyguide-b', target: null, errorName: 'Error' },
+    ]);
+    assert.deepEqual(enrich({ errors: 'not a list' }).errors, []);
+  });
+
+  it('passes the errors of a scan through `scanDom` and the browser entry', () => {
+    const dom = new JSDOM('<!doctype html><body><canvas id="c"></canvas></body>');
+    try {
+      const { document } = dom.window;
+      const canvas = document.querySelector('canvas');
+      assert.ok(canvas);
+      Object.defineProperty(canvas, 'parentElement', {
+        get(): never {
+          throw new TypeError('page getter');
+        },
+      });
+      const expected = [
+        { ruleId: 'honeyguide-canvas-no-fallback', target: '#c', errorName: 'TypeError' },
+      ];
+      const options = { rules: ['canvas-no-fallback'] };
+      assert.deepEqual(scanDom(document, options).errors, expected);
+      assert.deepEqual(browserEntry.scanSerializable(document, options).errors, expected);
+    } finally {
+      dom.window.close();
+    }
+  });
+
   it('counts only the four declared impact levels', () => {
     // `enrich` accepts each object shaped like a results object, so the level is caller data. An
     // unknown level must not write `undefined + 1` to a key outside ImpactTally, and the summary
