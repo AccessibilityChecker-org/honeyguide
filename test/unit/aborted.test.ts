@@ -29,15 +29,18 @@ const neverConnects = fetchWith(
 );
 
 /**
- * Run a scan that `during` aborts, and return the rejection.
- *
- * The test has no time limit of its own, because the time of a scan depends on
- * the machine. A scan that waits for one of its limits ends at the test timeout.
+ * The longest time an aborted scan may take to reject. A scan that ignores the
+ * abort ends at a limit of its own: the 4 s `Retry-After` wait or the 12 s request
+ * timeout. Both are above this value, and a slow machine still has a wide margin.
  */
+const PROMPT_MS = 3_000;
+
+/** Run a scan that `during` aborts, and return the rejection. */
 async function abortedScan(
   during: (controller: AbortController) => ReadinessOptions,
 ): Promise<unknown> {
   const controller = new AbortController();
+  const startedAt = Date.now();
   const error = await checkReadiness(SITE, {
     fetch: routedFetch(GOOD_ROUTES).fetch,
     resolveDns: stubResolver({}),
@@ -47,6 +50,8 @@ async function abortedScan(
     (report) => assert.fail(`the aborted scan gave a score of ${report.score}`),
     (thrown: unknown) => thrown,
   );
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < PROMPT_MS, `the aborted scan took ${elapsed}ms to reject`);
   return error;
 }
 
