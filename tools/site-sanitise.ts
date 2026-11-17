@@ -25,10 +25,6 @@ type ParentNode = DefaultTreeAdapterMap['parentNode'];
 type ChildNode = DefaultTreeAdapterMap['childNode'];
 type Element = DefaultTreeAdapterMap['element'];
 
-// ---------------------------------------------------------------------------
-// Text
-// ---------------------------------------------------------------------------
-
 /** The words that a check looks for in the text of a page or of a link. */
 const KEPT_WORDS: ReadonlySet<string> = new Set(
   (
@@ -139,10 +135,6 @@ const maskGap = (gap: string, afterPhrase: boolean, beforePhrase: boolean): stri
   return masked;
 };
 
-// ---------------------------------------------------------------------------
-// URLs
-// ---------------------------------------------------------------------------
-
 const KEPT_SEGMENTS: ReadonlySet<string> = new Set([
   ...Object.values(RESOURCE_PATHS).flatMap((path) => path.toLowerCase().split('/')),
   ...'robots.txt api docs checkout developer developers reference redoc api-reference api-docs'.split(
@@ -224,10 +216,6 @@ const sanitiseText = (text: string, base: string, mapUrl: UrlMapper): string => 
   }
   return result + maskText(text.slice(last));
 };
-
-// ---------------------------------------------------------------------------
-// HTML
-// ---------------------------------------------------------------------------
 
 const WITHOUT_SCRIPTING = { scriptingEnabled: false } as const;
 /** Elements of which the checks read no content. */
@@ -432,10 +420,6 @@ const sanitisePage = (html: string, base: string, mapUrl: UrlMapper): string => 
   return `<!-- ${mark} -->${clean}`;
 };
 
-// ---------------------------------------------------------------------------
-// Other documents
-// ---------------------------------------------------------------------------
-
 const ROBOTS_DIRECTIVE =
   /^\s*(?:user-agent|allow|disallow|sitemap|content-signal|crawl-delay)\s*:/i;
 const ROBOTS_SITEMAP = /^(\s*sitemap\s*:\s*)(\S+)/i;
@@ -551,10 +535,6 @@ const sanitiseBody = (raw: RawExchange, mapUrl: UrlMapper): CleanBody => {
     : body;
   return { text: sanitiseText(text, url, mapUrl) };
 };
-
-// ---------------------------------------------------------------------------
-// Headers
-// ---------------------------------------------------------------------------
 
 /** The response headers that the scanner reads, with a value that holds no token. */
 const KEPT_HEADERS: ReadonlySet<string> = new Set([
