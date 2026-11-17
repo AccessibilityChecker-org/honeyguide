@@ -685,7 +685,7 @@ interface ReadinessReport {
   readonly page?: string;
   readonly checkedAt: string;
   /** Always `ok`: a page that the scanner could not read gives an error, not a report. */
-  readonly access: SiteAccess;
+  readonly access: 'ok';
   readonly score: number;
   readonly tier: Tier;
   readonly label: string;
