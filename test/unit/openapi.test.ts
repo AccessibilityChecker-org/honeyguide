@@ -9,7 +9,8 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, it } from 'vitest';
+import SwaggerParser from '@apidevtools/swagger-parser';
+import { describe, it, vi } from 'vitest';
 
 import { parseOpenApi } from '../../src/readiness/analysis/openapi.js';
 import type { ReadinessCheck, ReadinessReport } from '../../src/readiness/types.js';
@@ -115,6 +116,12 @@ describe('a valid document has no validation problem', () => {
   it('summarises Swagger 2.0, which has no media types to credit', async () => {
     assert.deepEqual(await summarize(SWAGGER_20), { ...VALID_SUMMARY, typedErrorPercent: 0 });
   });
+
+  it('counts a trace operation, which a Path Item of OpenAPI 3.x permits', async () => {
+    const traced = { get: OPERATION, trace: { ...OPERATION, operationId: 'traceItems' } };
+    const summary = await summarize({ ...OPENAPI_30, paths: { '/items': traced } });
+    assert.deepEqual(summary, { ...VALID_SUMMARY, operationCount: 2, scopes: ['items:read'] });
+  });
 });
 
 describe('an invalid document keeps its summary and names the first problem', () => {
@@ -163,6 +170,16 @@ describe('an invalid document keeps its summary and names the first problem', ()
       summary?.validationProblem,
       "Validation failed. Duplicate operation id 'listItems'",
     );
+  });
+
+  it('names a general problem when the error of the library has no message', async () => {
+    const validate = vi.spyOn(SwaggerParser, 'validate').mockRejectedValueOnce(new Error(''));
+    try {
+      const summary = await summarize(OPENAPI_30);
+      assert.equal(summary?.validationProblem, 'invalid OpenAPI document');
+    } finally {
+      validate.mockRestore();
+    }
   });
 });
 

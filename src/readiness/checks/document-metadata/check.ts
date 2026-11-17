@@ -14,7 +14,7 @@ function documentMetadata(context: ScanContext): CheckResult {
 
   const present = signals.filter(([ok]) => ok).map(([, name]) => name);
   const missing = signals.filter(([ok]) => !ok).map(([, name]) => name);
-  const found = `${context.page.url} has ${present.length} of 6 identity signals`;
+  const found = `${context.page.url} has ${present.length} of ${signals.length} identity signals`;
   if (present.length >= 5) {
     const note = missing.length === 0 ? '' : `. Missing: ${missing.join(', ')}`;
     return { status: 'pass', evidence: `${found}${note}` };

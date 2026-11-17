@@ -1,3 +1,4 @@
+import type { HttpResponse } from '../../../net/http-client.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
 import { hasApiSurface } from '../../analysis/api-surface.js';
 import { isUsefulJsonDocument } from '../../analysis/json.js';
@@ -9,23 +10,20 @@ function oauthDiscovery(context: ScanContext): CheckResult {
   if (!hasApiSurface(context)) return { status: 'na', evidence: NO_API };
   const { oauthAuthorizationServer, openidConfiguration, oauthProtectedResource } =
     context.resources;
-  const found = [
-    isUsefulJsonDocument(oauthAuthorizationServer, REQUIRED_FIELDS.oauthAuthorizationServer)
-      ? oauthAuthorizationServer.requestedUrl
-      : null,
-    isUsefulJsonDocument(openidConfiguration, REQUIRED_FIELDS.openidConfiguration)
-      ? openidConfiguration.requestedUrl
-      : null,
-    isUsefulJsonDocument(oauthProtectedResource, REQUIRED_FIELDS.oauthProtectedResource)
-      ? oauthProtectedResource.requestedUrl
-      : null,
-  ].filter((url): url is string => url !== null);
+  const documents: readonly (readonly [HttpResponse, readonly [string, ...string[]]])[] = [
+    [oauthAuthorizationServer, REQUIRED_FIELDS.oauthAuthorizationServer],
+    [openidConfiguration, REQUIRED_FIELDS.openidConfiguration],
+    [oauthProtectedResource, REQUIRED_FIELDS.oauthProtectedResource],
+  ];
+  const found = documents
+    .filter(([response, fields]) => isUsefulJsonDocument(response, fields))
+    .map(([response]) => response.requestedUrl);
 
   if (found.length > 0) {
     return { status: 'pass', evidence: `${found.join(', ')} answered with discovery metadata` };
   }
-  const tried = [oauthAuthorizationServer, openidConfiguration, oauthProtectedResource]
-    .map((response) => describeMissing(response, 'discovery metadata'))
+  const tried = documents
+    .map(([response]) => describeMissing(response, 'discovery metadata'))
     .join('; ');
   return {
     status: 'fail',
