@@ -12,12 +12,12 @@
 import { GUIDANCE, TIERS } from '../readiness/index.js';
 import type {
   CheckCategory,
-  CheckStatus,
   McpReport,
   ReadinessCheck,
   ReadinessReport,
 } from '../readiness/types.js';
 import type { BaselineChange } from './baseline.js';
+import { STATUS_WORDS, statusWord, wasRedirected } from './status.js';
 
 /** The longest quote, in characters. A longer text is cut and ends with `…`. */
 export const MAX_QUOTE_LENGTH = 200;
@@ -78,17 +78,6 @@ const CATEGORY_HEADINGS: Readonly<Record<CheckCategory, string>> = {
   commerce: 'Commerce and payments',
 };
 
-const STATUS_WORDS: Readonly<Record<CheckStatus, string>> = {
-  pass: 'pass',
-  partial: 'partial',
-  fail: 'fail',
-  na: 'does not apply',
-};
-
-function statusWord(check: Pick<ReadinessCheck, 'status' | 'unmeasured'>): string {
-  return check.unmeasured === true ? 'not measured' : STATUS_WORDS[check.status];
-}
-
 /** The DOM phase, as far as the Markdown report shows it. */
 export interface MarkdownDom {
   readonly error?: string;
@@ -106,7 +95,7 @@ function summaryLines(report: ReadinessReport): string[] {
   const { buckets, coverage } = report;
   const band = TIERS.find((candidate) => candidate.id === report.tier);
   const lines = ['Site:', '', ...quoteBlock(report.site)];
-  if (report.finalUrl !== new URL(report.site).href) {
+  if (wasRedirected(report.site, report.finalUrl)) {
     lines.push('The homepage redirected to:', '', ...quoteBlock(report.finalUrl));
   }
   if (report.page !== undefined) lines.push('Page:', '', ...quoteBlock(report.page));

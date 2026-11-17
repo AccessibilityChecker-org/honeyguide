@@ -38,6 +38,7 @@ import {
 import type { Format, ParsedArgs } from './args.js';
 import { explainDocument, explainLines, verificationExit, verificationLines } from './commands.js';
 import { compareWithBaseline, readBaseline } from './baseline.js';
+import { STATUS_STYLE, wasRedirected } from './status.js';
 import type { BaselineChange } from './baseline.js';
 import type { DomFindings } from './dom-child.js';
 import { scanInChild } from './dom-scan.js';
@@ -423,18 +424,19 @@ interface ReportExtras {
 function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: Renderer): void {
   const { output, paint } = renderer;
   const { dom, change } = extras;
+  const icon = (status: CheckStatus): string => paint(...STATUS_STYLE[status]);
   const statusIcon: Readonly<Record<CheckStatus, string>> = {
-    pass: paint(GREEN, '✓'),
-    partial: paint(YELLOW, '~'),
-    fail: paint(RED, '✗'),
-    na: paint(DIM, '·'),
+    pass: icon('pass'),
+    partial: icon('partial'),
+    fail: icon('fail'),
+    na: icon('na'),
   };
 
   const tierColour =
     report.tier === 'agent-ready' ? GREEN : report.tier === 'operable' ? YELLOW : RED;
   output.log('');
   output.log(`  ${paint(BOLD, report.site)}`);
-  if (report.finalUrl !== new URL(report.site).href) {
+  if (wasRedirected(report.site, report.finalUrl)) {
     output.log(`  ${paint(DIM, `redirected to ${report.finalUrl}`)}`);
   }
   output.log(`  ${paint(tierColour + BOLD, `${report.score} / 100 · ${report.label}`)}`);
