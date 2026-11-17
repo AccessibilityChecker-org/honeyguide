@@ -241,29 +241,22 @@ export async function buildOriginContext(
   // The interior pages depend only on the links of the homepage, so they go in the same set of
   // parallel requests as the well-known documents.
   const getPage = sharedPageGetter(http, caps.html);
-  const homeLinks = {
-    document: homeDocument,
+  const landing: Landing = {
+    origin,
     finalOrigin,
     homeUrl: home.url,
+    document: homeDocument,
     homeText: normalisedText(home),
   };
   const [resources, linkedApiDescriptions, { fixedPages, trustPagesVerified }, uaProbes, sampled] =
     await Promise.all([
       fetchWellKnownResources(http, finalOrigin, caps),
       fetchLinkedApiDescriptions(http, home, [origin, finalOrigin], caps.openapi),
-      fetchFixedPages(http, { origin, finalOrigin, finalUrl: home.url }, caps, {
-        getPage,
-        homeLinks,
-      }),
+      fetchFixedPages(http, landing, caps, getPage),
       options.uaProbes
         ? fetchUaProbes(http, origin, Math.min(caps.html, UA_PROBE_BYTES))
         : Promise.resolve(null),
-      sampleInteriorPages(getPage, {
-        document: homeDocument,
-        origin,
-        finalUrl: home.url,
-        limit: options.interiorPageLimit,
-      }),
+      sampleInteriorPages(getPage, landing, options.interiorPageLimit),
     ]);
   const readable = sampled.filter((page) => !carriesNoEvidence(page.response.failure));
   const graded = gradeUaProbeRateLimits(uaProbes, http.rateLimited - rateLimitedBefore);
@@ -456,16 +449,13 @@ export interface FixedPages {
   readonly privacy: HttpResponse;
 }
 
+/** Where the homepage request landed, and the homepage that it gave. */
 interface Landing {
+  /** The origin that the caller typed. */
   readonly origin: string;
   readonly finalOrigin: string;
-  readonly finalUrl: string;
-}
-
-interface HomeLinks {
-  readonly document: HtmlDocument;
-  readonly finalOrigin: string;
   readonly homeUrl: string;
+  readonly document: HtmlDocument;
   /** The homepage text, to tell a link back to the homepage from a real page. */
   readonly homeText: string;
 }
@@ -521,22 +511,12 @@ const LOCALE_SEGMENT = /^([a-z]{2})(?:[-_][A-Za-z]{2,4})?$/;
 
 async function fetchFixedPages(
   http: HttpClient,
-  { origin, finalOrigin, finalUrl }: Landing,
+  landing: Landing,
   caps: Readonly<Record<DocumentKind, number>>,
-  { getPage, homeLinks }: { readonly getPage: PageGetter; readonly homeLinks: HomeLinks },
+  getPage: PageGetter,
 ): Promise<{ readonly fixedPages: FixedPages; readonly trustPagesVerified: TrustVerdicts }> {
+  const { origin, finalOrigin } = landing;
   const probePath = `/honeyguide-probe-${Date.now().toString(36)}`;
-  // A crawler follows the homepage redirect, so each request here goes to `finalOrigin`. The
-  // exception is a trust page that only the typed host has after a redirect to another site.
-  const movedSite = !isSameSite(origin, finalOrigin);
-  const trustPage = async (kind: TrustPageKind): Promise<TrustLookup> => {
-    const { homeText } = homeLinks;
-    const landed = await firstRealPage(getPage, trustPageUrls(kind, origin, homeLinks), homeText);
-    if (landed.real || !movedSite) return landed;
-    const kept = await firstRealPage(getPage, typedHostUrls(kind, origin), homeText);
-    // A redirect away from the typed host is not a page of the typed host.
-    return kept.real && isSameSite(origin, kept.response.url) ? kept : landed;
-  };
   const robotsRequest = http.get(`${finalOrigin}/robots.txt`, { maxBytes: caps.text });
   const sitemapRequest = robotsRequest.then(async (robots) =>
     fetchSitemap(http, {
@@ -546,31 +526,24 @@ async function fetchFixedPages(
       maxBytes: caps.text,
     }),
   );
-  const [robots, notFound, markdown, sitemap, about, contact, privacy] = await Promise.all([
+  const [robots, notFound, markdown, sitemap, trust] = await Promise.all([
     robotsRequest,
     http.get(`${finalOrigin}${probePath}`, { maxBytes: caps.html }),
-    http.get(finalUrl, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
+    http.get(landing.homeUrl, { headers: { accept: 'text/markdown' }, maxBytes: caps.text }),
     sitemapRequest,
-    trustPage('about'),
-    trustPage('contact'),
-    trustPage('privacy'),
+    findTrustPages(getPage, landing),
   ]);
 
   // The typed host has its own page for a missing path, so a trust page from that host needs that
   // page as the reference.
-  const fromTypedHost = [about, contact, privacy].some(
+  const movedSite = !isSameSite(origin, finalOrigin);
+  const fromTypedHost = Object.values(trust).some(
     (lookup) => movedSite && lookup.real && isSameSite(origin, lookup.response.url),
   );
   const typedNotFound = fromTypedHost
     ? await http.get(`${origin}${probePath}`, { maxBytes: caps.html })
     : notFound;
 
-  // A page that matches a soft-404 page is the fallback of its host.
-  const fallbackTexts = [notFound, typedNotFound]
-    .filter((missing) => missing.ok)
-    .map((missing) => normalisedText(missing));
-  const verified = (lookup: TrustLookup): boolean =>
-    lookup.real && !fallbackTexts.includes(normalisedText(lookup.response));
   return {
     fixedPages: {
       robots,
@@ -578,15 +551,50 @@ async function fetchFixedPages(
       typedNotFound,
       markdown,
       sitemap,
-      about: about.response,
-      contact: contact.response,
-      privacy: privacy.response,
+      about: trust.about.response,
+      contact: trust.contact.response,
+      privacy: trust.privacy.response,
     },
-    trustPagesVerified: {
-      about: verified(about),
-      contact: verified(contact),
-      privacy: verified(privacy),
-    },
+    trustPagesVerified: verifyTrustPages(trust, [notFound, typedNotFound]),
+  };
+}
+
+type TrustLookups = Readonly<Record<TrustPageKind, TrustLookup>>;
+
+/**
+ * Find the about, contact and privacy pages. A crawler follows the homepage redirect, so each
+ * request goes to `finalOrigin`. The exception is a trust page that only the typed host has after
+ * a redirect to another site.
+ */
+async function findTrustPages(getPage: PageGetter, landing: Landing): Promise<TrustLookups> {
+  const { origin, homeText } = landing;
+  const movedSite = !isSameSite(origin, landing.finalOrigin);
+  const find = async (kind: TrustPageKind): Promise<TrustLookup> => {
+    const landed = await firstRealPage(getPage, trustPageUrls(kind, landing), homeText);
+    if (landed.real || !movedSite) return landed;
+    const kept = await firstRealPage(getPage, typedHostUrls(kind, origin), homeText);
+    // A redirect away from the typed host is not a page of the typed host.
+    return kept.real && isSameSite(origin, kept.response.url) ? kept : landed;
+  };
+  const [about, contact, privacy] = await Promise.all([
+    find('about'),
+    find('contact'),
+    find('privacy'),
+  ]);
+  return { about, contact, privacy };
+}
+
+/** A page that matches a soft-404 page is the fallback of its host, not a trust page. */
+function verifyTrustPages(trust: TrustLookups, notFound: readonly HttpResponse[]): TrustVerdicts {
+  const fallbackTexts = notFound
+    .filter((missing) => missing.ok)
+    .map((missing) => normalisedText(missing));
+  const verified = (lookup: TrustLookup): boolean =>
+    lookup.real && !fallbackTexts.includes(normalisedText(lookup.response));
+  return {
+    about: verified(trust.about),
+    contact: verified(trust.contact),
+    privacy: verified(trust.privacy),
   };
 }
 
@@ -594,18 +602,14 @@ async function fetchFixedPages(
  * The URLs of one trust page, in order: the link on the homepage (the URL that the site uses), the
  * fixed root paths, then the primary path under the locale.
  */
-function trustPageUrls(
-  kind: TrustPageKind,
-  origin: string,
-  homeLinks: HomeLinks,
-): readonly [string, ...string[]] {
+function trustPageUrls(kind: TrustPageKind, landing: Landing): readonly [string, ...string[]] {
   const { paths } = TRUST_PATTERNS[kind];
-  const locale = localePrefix(homeLinks);
-  const rooted = paths.map((path) => `${homeLinks.finalOrigin}${path}`);
+  const { finalOrigin } = landing;
+  const locale = localePrefix(landing);
+  const rooted = paths.map((path) => `${finalOrigin}${path}`);
   // Only the primary path: each more path is one more request in sequence.
-  const localized = locale === null ? [] : [`${homeLinks.finalOrigin}/${locale}${paths[0]}`];
-  const first =
-    linkedTrustPage(kind, origin, homeLinks, locale) ?? `${homeLinks.finalOrigin}${paths[0]}`;
+  const localized = locale === null ? [] : [`${finalOrigin}/${locale}${paths[0]}`];
+  const first = linkedTrustPage(kind, landing, locale) ?? `${finalOrigin}${paths[0]}`;
   const rest = [...rooted, ...localized].filter((url) => url !== first);
   return [first, ...rest];
 }
@@ -617,14 +621,13 @@ function typedHostUrls(kind: TrustPageKind, origin: string): readonly [string, .
 
 function linkedTrustPage(
   kind: TrustPageKind,
-  origin: string,
-  homeLinks: HomeLinks,
+  landing: Landing,
   locale: string | null,
 ): string | null {
   const pattern = TRUST_PATTERNS[kind];
-  for (const link of homeLinks.document.links()) {
+  for (const link of landing.document.links()) {
     // On a homepage that redirects to `/en-US/`, the relative link `about` means `/en-US/about`.
-    const candidate = internalPath(link.href, origin, homeLinks.homeUrl);
+    const candidate = internalPath(link.href, landing.origin, landing.homeUrl);
     if (candidate !== null && namesTrustPage(pattern, link.text, candidate.path, locale)) {
       return candidate.url;
     }
@@ -649,11 +652,11 @@ function namesTrustPage(
  * The first path segment of the homepage URL, when it is a locale. The page language must agree:
  * `/my/` on an English page is not a locale.
  */
-function localePrefix(homeLinks: HomeLinks): string | null {
-  const { pathname } = new URL(homeLinks.homeUrl);
+function localePrefix(landing: Landing): string | null {
+  const { pathname } = new URL(landing.homeUrl);
   const first = pathname.split('/')[1] ?? '';
   const language = LOCALE_SEGMENT.exec(first)?.[1]?.toLowerCase();
-  const pageLanguage = homeLinks.document.lang?.trim().slice(0, 2).toLowerCase();
+  const pageLanguage = landing.document.lang?.trim().slice(0, 2).toLowerCase();
   return language !== undefined && language === pageLanguage ? first : null;
 }
 
@@ -696,18 +699,12 @@ async function fetchUaProbes(
   );
 }
 
-interface InteriorSample {
-  readonly document: HtmlDocument;
-  readonly origin: string;
-  readonly finalUrl: string;
-  readonly limit: number;
-}
-
 async function sampleInteriorPages(
   getPage: PageGetter,
-  sample: InteriorSample,
+  landing: Landing,
+  limit: number,
 ): Promise<InteriorPage[]> {
-  const urls = sampleInternalLinks(sample.document, sample.origin, sample.finalUrl, sample.limit);
+  const urls = sampleInternalLinks(landing, limit);
   return Promise.all(
     urls.map(async (url) => {
       const response = await getPage(url);
@@ -717,17 +714,24 @@ async function sampleInteriorPages(
 }
 
 /** Select same-origin content links from the homepage, spread over the first path segments. */
-function sampleInternalLinks(
-  document: HtmlDocument,
-  origin: string,
-  finalUrl: string,
-  limit: number,
-): string[] {
+function sampleInternalLinks(landing: Landing, limit: number): string[] {
+  const buckets = [...linksBySegment(landing).values()];
+  const chosen: string[] = [];
+  // Round robin: one link from each segment in turn, until the limit or the links run out.
+  for (let round = 0; chosen.length < limit; round += 1) {
+    const next = buckets.flatMap((bucket) => bucket[round] ?? []);
+    if (next.length === 0) break;
+    chosen.push(...next.slice(0, limit - chosen.length));
+  }
+  return chosen;
+}
+
+/** The internal links of the homepage, each path once, grouped by the first path segment. */
+function linksBySegment(landing: Landing): Map<string, string[]> {
   const seenPaths = new Set<string>();
   const bySegment = new Map<string, string[]>();
-
-  for (const link of document.links()) {
-    const candidate = internalPath(link.href, origin, finalUrl);
+  for (const link of landing.document.links()) {
+    const candidate = internalPath(link.href, landing.origin, landing.homeUrl);
     if (candidate === null || seenPaths.has(candidate.path)) continue;
     seenPaths.add(candidate.path);
     const segment = candidate.path.split('/')[1] ?? '';
@@ -735,17 +739,7 @@ function sampleInternalLinks(
     if (bucket === undefined) bySegment.set(segment, [candidate.url]);
     else bucket.push(candidate.url);
   }
-
-  const buckets = [...bySegment.values()];
-  const chosen: string[] = [];
-  while (chosen.length < limit && buckets.some((bucket) => bucket.length > 0)) {
-    for (const bucket of buckets) {
-      if (chosen.length >= limit) break;
-      const next = bucket.shift();
-      if (next !== undefined) chosen.push(next);
-    }
-  }
-  return chosen;
+  return bySegment;
 }
 
 function internalPath(
