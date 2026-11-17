@@ -33,6 +33,8 @@ file:
    - `evaluate` must work in a browser and in jsdom. Use attributes and structure, not
      `getComputedStyle`, because jsdom gives no real computed style. A signal that only a
      browser gives can cause needs-review, and never a violation.
+   - Read `document.body` with `bodyOf(doc)` from `src/dom-utils.ts`. The DOM types call
+     `body` non-null, but a page with no body has null.
 2. Add the rule to `src/registry.ts`: import it, and add it to `rules`.
 3. Add tests to `test/unit/rules.test.ts`. The minimum is one fixture with a violation
    and one fixture that passes. Add one fixture with the result incomplete if the rule
