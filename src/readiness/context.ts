@@ -754,12 +754,8 @@ function internalPath(
 ): { url: string; path: string } | null {
   if (href.startsWith('#') || NON_HTTP_SCHEME.test(href)) return null;
   if (NON_CONTENT_EXTENSION.test(href)) return null;
-  let url: URL;
-  try {
-    url = new URL(href, finalUrl);
-  } catch {
-    return null;
-  }
+  const url = URL.parse(href, finalUrl);
+  if (url === null) return null;
   if (url.origin !== origin && url.origin !== originOf(finalUrl)) return null;
   const path = url.pathname.replace(/\/+$/, '');
   if (path === '') return null;
@@ -779,7 +775,7 @@ function gateHost(home: HttpResponse): string | null {
   );
   const landed = new URL(home.url);
   for (const value of landed.searchParams.values()) {
-    if (!URL.canParse(value) || !new URL(value).protocol.startsWith('http')) continue;
+    if (URL.parse(value)?.protocol.startsWith('http') !== true) continue;
     if (passed.some((url) => isSameSite(url, value))) return landed.host;
   }
   return null;

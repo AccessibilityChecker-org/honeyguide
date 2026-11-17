@@ -80,12 +80,9 @@ export function discoverMcpEndpoints(context: ScanContext): EndpointCandidate[] 
   const found = new Map<string, EndpointCandidate>();
   const add = (raw: unknown, provenance: EndpointProvenance): void => {
     if (typeof raw !== 'string' || raw === '') return;
-    let absolute: string;
-    try {
-      absolute = new URL(raw, `${base}/`).toString().replace(/\/$/, '');
-    } catch {
-      return;
-    }
+    const parsed = URL.parse(raw, `${base}/`);
+    if (parsed === null) return;
+    const absolute = parsed.toString().replace(/\/$/, '');
     const existing = found.get(absolute);
     if (existing === undefined) {
       found.set(absolute, { url: absolute, provenance });
@@ -160,16 +157,8 @@ export function allowedEndpoints(
       // The same origin, not the same hostname: a different scheme or port is a different
       // destination.
       if (originOf(candidate.url) === origin) return true;
-      const host = hostOf(candidate.url);
-      return host !== null && allowlist.includes(host);
+      const host = URL.parse(candidate.url)?.hostname.toLowerCase();
+      return host !== undefined && allowlist.includes(host);
     })
     .slice(0, MAX_ENDPOINTS);
-}
-
-function hostOf(url: string): string | null {
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
 }
