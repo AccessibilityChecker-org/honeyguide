@@ -11,31 +11,29 @@ function approximateTokens(chars: number): string {
 function contextBudget(context: ScanContext): CheckResult {
   const pages = [
     { url: context.page.url, length: context.text.length },
-    ...context.interiorPages
-      .filter((page) => page.response.ok)
-      .map((page) => ({ url: page.url, length: page.document.text.length })),
+    ...context.interiorPages.map((page) => ({ url: page.url, length: page.document.text.length })),
   ].filter((page) => page.length > 0);
-  const lengths = pages.map((page) => page.length);
 
-  if (lengths.length === 0) {
+  if (pages.length === 0) {
     return {
       status: 'na',
       evidence:
         'the scanner found no text to measure (see server-rendered-content), so this check does not apply',
     };
   }
-  const largest = Math.max(...lengths);
-  const largestUrl = pages.find((page) => page.length === largest)?.url ?? context.page.url;
+  const { url: largestUrl, length: largest } = pages.reduce((most, page) =>
+    page.length > most.length ? page : most,
+  );
   const size = approximateTokens(largest);
   if (largest <= CONTEXT_BUDGET_CHARS) {
     return {
       status: 'pass',
-      evidence: `the scanner measured ${lengths.length} page(s). The largest, ${largestUrl}, has approximately ${size} tokens of text, which a model can read in one pass`,
+      evidence: `the scanner measured ${pages.length} page(s). The largest, ${largestUrl}, has approximately ${size} tokens of text, which a model can read in one pass`,
     };
   }
   return {
     status: 'partial',
-    evidence: `the scanner measured ${lengths.length} page(s). The largest, ${largestUrl}, has approximately ${size} tokens of text, which is more than a model can read in one pass`,
+    evidence: `the scanner measured ${pages.length} page(s). The largest, ${largestUrl}, has approximately ${size} tokens of text, which is more than a model can read in one pass`,
   };
 }
 
