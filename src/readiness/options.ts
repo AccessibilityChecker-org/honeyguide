@@ -18,7 +18,7 @@ import type { ResolvedReadinessOptions, ScanProgress } from './types.js';
 export const DEFAULT_USER_AGENT =
   'Honeyguide-Readiness/1.0 (+https://github.com/AccessibilityChecker-org/honeyguide)';
 
-/** The options of `checkReadiness`, `scanOrigin` and `scanPage`. */
+/** The options of `checkReadiness`, `scanOrigin`, `scanPage` and `verifyCheck`. */
 export interface ReadinessOptions {
   /** The fetch implementation. Defaults to the global. */
   fetch?: typeof fetch;
@@ -36,7 +36,10 @@ export interface ReadinessOptions {
    * conforming server rejects the call with no side effect, but the server is not yours.
    */
   probeCallUnknownTool?: boolean;
-  /** Set false to skip the three AI-user-agent homepage fetches. */
+  /**
+   * Set false to skip the AI user-agent homepage fetches (one for each entry of
+   * `PROBE_USER_AGENTS`).
+   */
   uaProbes?: boolean;
   /** Per-request timeout in ms. Default 12000. */
   timeoutMs?: number;
@@ -78,8 +81,8 @@ export interface ReadinessOptions {
   onProgress?: (progress: ScanProgress) => void;
   /**
    * Hook for a caller that runs a browser: the evidence then shows the WebMCP tools that a page
-   * registers at runtime. The scan aborts `signal` at the deadline, so pass it to your browser
-   * calls.
+   * registers at runtime. The scan aborts `signal` at the request timeout, or earlier at the scan
+   * deadline, so pass it to your browser calls.
    */
   probePage?: (
     url: string,
@@ -110,7 +113,7 @@ const KNOWN_OPTIONS = [
   'userAgent',
   'onProgress',
   'probePage',
-] as const;
+] as const satisfies readonly (keyof ReadinessOptions)[];
 
 const LIMITS = {
   timeoutMs: { fallback: 12_000, min: 100, max: 120_000 },

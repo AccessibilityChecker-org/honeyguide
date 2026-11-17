@@ -99,7 +99,7 @@ async function runPageProbe(context: ScanContext, pageUrl: string): Promise<void
   const hook = context.options.probePage;
   if (hook === null) return;
   try {
-    // No request timeout covers the browser of the caller, so the scan deadline limits the wait.
+    // The request timeout limits the wait, and the scan deadline limits it further.
     const limitMs = context.options.timeoutMs;
     using request = context.budget.signalForRequest(limitMs);
     const probed = await context.budget.race(
