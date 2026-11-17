@@ -7,6 +7,8 @@
  * can request. All other text becomes `x`, and all other path segments of a
  * URL become a number.
  */
+import { isIP } from 'node:net';
+
 import parsePolicy from 'content-security-policy-parser';
 import { parse, serialize } from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
@@ -93,9 +95,39 @@ const maskText = (text: string): string =>
 const NONCE_OR_HASH = /\b(nonce|sha256|sha384|sha512)-[A-Za-z0-9+/=_-]+/g;
 const OPAQUE_VALUE = /[A-Za-z0-9+=_-]{32,}/g;
 
+/** A run of the characters of an IP address. Each character is read once. */
+const ADDRESS_RUN = /[0-9A-Fa-f:.]+/g;
+/** A shorter run is no address that names a host, such as `::` or `::1`. */
+const SHORTEST_ADDRESS = '1.1.1.1'.length;
+
+/** The address with each digit and letter masked, or null for text that is no address. */
+const maskedAddress = (candidate: string): string | null =>
+  candidate.length >= SHORTEST_ADDRESS && isIP(candidate) !== 0
+    ? candidate.replace(/\w/g, maskCharacter)
+    : null;
+
+/**
+ * Mask each IP address, and keep its length, because a check counts the
+ * length of a text. An echo service returns the address of the person who
+ * made the recording. A dot at the end of a run ends a sentence, and an IPv4
+ * address can follow a `name:` prefix.
+ */
+const maskAddresses = (text: string): string =>
+  text.replace(ADDRESS_RUN, (run) => {
+    let end = run.length;
+    while (end > 0 && run.charAt(end - 1) === '.') end -= 1;
+    const address = run.slice(0, end);
+    const rest = run.slice(end);
+    const whole = maskedAddress(address);
+    if (whole !== null) return whole + rest;
+    const colon = address.lastIndexOf(':');
+    const tail = colon === -1 ? null : maskedAddress(address.slice(colon + 1));
+    return tail === null ? run : address.slice(0, colon + 1) + tail + rest;
+  });
+
 /** Remove the values that identify a person or a session from text that stays readable. */
 const scrubSecrets = (text: string): string =>
-  replaceEmails(text, () => 'x@example.invalid')
+  maskAddresses(replaceEmails(text, () => 'x@example.invalid'))
     .replace(NONCE_OR_HASH, '$1-x')
     .replace(OPAQUE_VALUE, (value) => (/\d/.test(value) ? 'x'.repeat(value.length) : value));
 
