@@ -375,6 +375,7 @@ export function buildPageContext(
   // `unmeasured`.
   recordGroupReads(context, access, { sampled, readable, uaProbes });
   recordLinkedReads(context, access, originContext.linkedApiDescriptions);
+  recordTrustReads(context, access, [fixedPages.notFound, fixedPages.typedNotFound]);
   return context;
 }
 
@@ -436,6 +437,18 @@ function recordLinkedReads(
 ): void {
   if (!linked.some((response) => wasRefusedByScanner(response))) return;
   recordRead(context, 'linkedApiDescriptions', linked, { access });
+}
+
+/** The trust verdicts compare each page with the soft-404 page, so they need its response. */
+function recordTrustReads(
+  context: ScanContext,
+  access: ResourceAccess,
+  notFound: readonly HttpResponse[],
+): void {
+  const refused = notFound.find((response) => carriesNoEvidence(response.failure));
+  if (refused === undefined) return;
+  const reason = refused.failure?.message;
+  recordRead(context, 'trustPagesVerified', context.trustPagesVerified, { access, reason });
 }
 
 export interface FixedPages {

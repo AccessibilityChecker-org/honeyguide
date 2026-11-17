@@ -337,3 +337,19 @@ describe('readiness: trust pages that the homepage links to', () => {
     assert.equal(count(urls, '/en-US/about-us'), 0);
   });
 });
+
+describe('readiness: trust pages and the probe of a missing path', () => {
+  it('marks the check unmeasured when the probe of a missing path got no answer', async () => {
+    const { fetch: site } = routedFetch(GOOD_ROUTES);
+    const refusedProbe: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!new URL(url).pathname.startsWith('/honeyguide-probe-')) return site(input, init);
+      return new Response(null, { status: 429, headers: { 'retry-after': '0' } });
+    };
+
+    const report = await scanWithFetch('https://store.example', refusedProbe, { uaProbes: false });
+
+    const check = requireCheck(report, 'trust-pages');
+    assert.equal(check.unmeasured, true, check.evidence);
+  });
+});

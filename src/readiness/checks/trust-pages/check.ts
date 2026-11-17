@@ -3,9 +3,6 @@ import type { CheckDefinition, CheckResult, ScanContext, TrustPageKind } from '.
 import { describeMissing } from '../../analysis/responses.js';
 
 function trustPages(context: ScanContext): CheckResult {
-  // A read of a response that the scan did not send marks the check unmeasured, so the check reads
-  // all the responses that it uses.
-  const { notFound } = context;
   const pages: readonly (readonly [TrustPageKind, HttpResponse])[] = [
     ['about', context.about],
     ['contact', context.contact],
@@ -31,6 +28,7 @@ function trustPages(context: ScanContext): CheckResult {
       evidence: `the scanner found a page with content of its own for: ${found}. It found no page for: ${tried}`,
     };
   }
+  const { notFound } = context;
   const fallbackNote = notFound.ok
     ? `. ${notFound.requestedUrl}, a path that does not exist, answered HTTP ${notFound.status}`
     : '';
