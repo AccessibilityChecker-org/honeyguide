@@ -201,18 +201,18 @@ checks pass without a change. A Hydrogen storefront sets its headers in code.
 These checks read a file at a fixed path. Put the file in the directory that the server
 or the platform publishes as the root of the site:
 
-| Check               | Path                                                                    |
-| ------------------- | ----------------------------------------------------------------------- |
-| `llms-txt`          | `/llms.txt`                                                             |
-| `agents-md`         | `/AGENTS.md`                                                            |
-| `ai-crawler-access` | `/robots.txt`                                                           |
-| `sitemap`           | The sitemap that `robots.txt` names in a `Sitemap:` line                |
-| `mcp-discovery`     | `/.well-known/mcp.json`                                                 |
-| `a2a-agent-card`    | `/.well-known/agent-card.json`                                          |
-| `agents-json`       | `/.well-known/agents.json`                                              |
-| `commerce-protocol` | `/.well-known/ucp` or `/.well-known/acp.json`                           |
-| `openapi-spec`      | `/openapi.json`, `/openapi.yaml` or another path of `docs/readiness.md` |
-| `oauth-discovery`   | `/.well-known/oauth-authorization-server` and the other OAuth paths     |
+| Check               | Path                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `llms-txt`          | `/llms.txt`                                                                                              |
+| `agents-md`         | `/AGENTS.md`                                                                                             |
+| `ai-crawler-access` | `/robots.txt`                                                                                            |
+| `sitemap`           | The sitemap that `robots.txt` names in a `Sitemap:` line                                                 |
+| `mcp-discovery`     | `/.well-known/mcp.json` or `/.well-known/mcp/server-card.json`. A reference in llms.txt gives `partial`. |
+| `a2a-agent-card`    | `/.well-known/agent-card.json`                                                                           |
+| `agents-json`       | `/.well-known/agents.json`                                                                               |
+| `commerce-protocol` | `/.well-known/ucp` or `/.well-known/acp.json`                                                            |
+| `openapi-spec`      | `/openapi.json`, `/openapi.yaml` or another path of `docs/readiness.md`                                  |
+| `oauth-discovery`   | `/.well-known/oauth-authorization-server` and the other OAuth paths                                      |
 
 These faults are common:
 
