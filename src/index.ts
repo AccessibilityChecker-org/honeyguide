@@ -20,9 +20,20 @@ import { AGENT_IMPACT } from './severity.js';
 export { AGENT_IMPACT, HONEYGUIDE_TAG, enrich, meta, metaById, rules };
 export type { EnrichedResults, RuleMeta, DomScanOptions, ScanResults };
 export type { AgentImpact, AxeImpact } from './severity.js';
-export type { NodeResult, RuleResult } from './core/engine.js';
-export type { Rule, RuleContext, RuleData, RuleVerdict } from './define-rule.js';
-export type { ImpactTally, ResultsSummary } from './results.js';
+export type {
+  EnrichedNodeResult,
+  HoneyguideFindingMeta,
+  NodeResult,
+  RuleResult,
+} from './core/engine.js';
+export type { Rule, RuleContext, RuleData, RuleMessages, RuleVerdict } from './define-rule.js';
+export type {
+  EnrichableResults,
+  EnrichedFinding,
+  EnrichedFindingMeta,
+  ImpactTally,
+  ResultsSummary,
+} from './results.js';
 export {
   AbortedError,
   BudgetExceededError,

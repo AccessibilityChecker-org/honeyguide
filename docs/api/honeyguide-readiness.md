@@ -378,6 +378,15 @@ interface CodeSample {
 }
 ```
 
+### `EmergingDefinition`
+
+```ts
+interface EmergingDefinition {
+  readonly id: string;
+  detect(context: ScanContext): string | null;
+}
+```
+
 ### `EmergingSignal`
 
 ```ts
