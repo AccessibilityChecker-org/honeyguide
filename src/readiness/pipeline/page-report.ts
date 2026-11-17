@@ -47,7 +47,7 @@ export async function pageReport(http: HttpClient, scan: PageScan): Promise<Read
   });
 
   const checks = await runChecks(context);
-  await runPageProbe(context);
+  await runPageProbe(context, pageUrl);
 
   noteExhaustedBudget(context);
   noteRefusedRequests(context);
@@ -95,7 +95,7 @@ export async function pageReport(http: HttpClient, scan: PageScan): Promise<Read
   };
 }
 
-async function runPageProbe(context: ScanContext): Promise<void> {
+async function runPageProbe(context: ScanContext, pageUrl: string): Promise<void> {
   const hook = context.options.probePage;
   if (hook === null) return;
   try {
@@ -103,7 +103,7 @@ async function runPageProbe(context: ScanContext): Promise<void> {
     const limitMs = context.options.timeoutMs;
     using request = context.budget.signalForRequest(limitMs);
     const probed = await context.budget.race(
-      hook(context.origin, { signal: request.signal }),
+      hook(pageUrl, { signal: request.signal }),
       'probePage hook',
       limitMs,
     );

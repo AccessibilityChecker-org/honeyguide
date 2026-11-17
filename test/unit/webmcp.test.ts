@@ -10,11 +10,13 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'vitest';
 
 import { stripJsCommentsAndStrings } from '../../src/readiness/emerging.js';
+import { scanOrigin, scanPage as scanSitePage } from '../../src/readiness/index.js';
 import type { ReadinessOptions } from '../../src/readiness/index.js';
 import type { EmergingSignal, ReadinessReport } from '../../src/readiness/types.js';
 import { assertLinearCost } from '../support/cost.js';
 import { MINIMAL_HOME } from '../support/fixtures.js';
-import { scanRoutes } from '../support/readiness.js';
+import { stubResolver } from '../support/net.js';
+import { routedFetch, scanRoutes } from '../support/readiness.js';
 import type { Routes } from '../support/readiness.js';
 
 const fixture = (name: string): string =>
@@ -265,6 +267,24 @@ describe('WebMCP: the runtime blind spot is stated, not hidden', () => {
     assert.match(evidence, /2 tool\(s\) registered at runtime/);
     assert.match(evidence, /addToCart, trackOrder/);
     assert.doesNotMatch(evidence, /not visible to a fetch-based scan/);
+  });
+
+  it('gives the hook the URL of the scanned page, not the origin', async () => {
+    const routes = routedFetch({
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [MINIMAL_HOME] },
+      '/products/a': { headers: { 'content-type': 'text/html' }, chunks: [MINIMAL_HOME] },
+    });
+    const options = { resolveDns: stubResolver({}), uaProbes: false, fetch: routes.fetch };
+    const origin = await scanOrigin('https://site.example', options);
+    const probed: string[] = [];
+    await scanSitePage('https://site.example/products/a', origin, {
+      ...options,
+      probePage: async (url) => {
+        probed.push(url);
+        return { tools: [] };
+      },
+    });
+    assert.deepEqual(probed, ['https://site.example/products/a']);
   });
 
   it('says what it could not see when no hook is supplied', async () => {
