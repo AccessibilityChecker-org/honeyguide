@@ -30,7 +30,7 @@ export interface ResolvedAddress {
 
 export interface AllowedDestination {
   readonly url: URL;
-  /** Empty when the host is an IP literal. */
+  /** Empty only when no resolver exists and `requireDns` is false. The pinned fetch refuses that case. */
   readonly addresses: readonly ResolvedAddress[];
 }
 
