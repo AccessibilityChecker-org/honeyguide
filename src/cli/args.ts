@@ -226,8 +226,7 @@ function readArguments(argv: readonly string[]): Arguments {
       positional.push(argument);
       continue;
     }
-    const [rawName = '', ...rest] = argument.slice(2).split('=');
-    const name = rawName;
+    const [name = '', ...rest] = argument.slice(2).split('=');
     const value = rest.length === 0 ? true : rest.join('=');
     assertKnownFlag(name, value);
     flags.set(name, value);

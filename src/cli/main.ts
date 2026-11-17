@@ -452,7 +452,7 @@ function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: R
 
   renderBuckets(report, renderer);
   renderCategories(report, statusIcon, renderer);
-  if (report.mcp !== undefined) renderMcp(report, statusIcon, renderer);
+  renderMcp(report, statusIcon, renderer);
   renderProfiles(report, renderer);
   renderFixes(report, renderer);
   if (dom !== null) renderDom(dom, renderer);
