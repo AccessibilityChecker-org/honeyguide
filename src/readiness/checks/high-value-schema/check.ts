@@ -28,6 +28,6 @@ export const highValueSchemaCheck: CheckDefinition<'high-value-schema'> = {
   weight: 2,
   audiences: ['ai_search_visibility'],
   remediation:
-    'Add markup for your main entities: Product and Offer for a shop, Article and Author for content, FAQPage for support, and BreadcrumbList for navigation.',
+    'Add markup for your main entities. Use Product and Offer for a shop, and Article and Author for content. Use FAQPage for support, and BreadcrumbList for navigation.',
   run: highValueSchema,
 };

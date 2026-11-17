@@ -53,6 +53,6 @@ export const trustPagesCheck: CheckDefinition<'trust-pages'> = {
   weight: 2,
   audiences: [],
   remediation:
-    'Publish an about page, a contact page and a privacy page, each with content of its own, and link to them from the homepage. A machine follows those links, or requests /about, /contact and /privacy, when it decides if a business is real.',
+    'Publish an about page, a contact page and a privacy page, each with content of its own. Link to them from the homepage. A machine follows those links, or requests /about, /contact and /privacy, when it decides if a business is real.',
   run: trustPages,
 };

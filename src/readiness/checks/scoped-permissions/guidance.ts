@@ -1,10 +1,10 @@
 import type { GuidanceEntry } from '../../types.js';
 
 export const scopedPermissionsGuidance: GuidanceEntry = {
-  problem: 'Your OAuth scopes are not published, so an agent must ask for all access or for none',
+  problem: 'You do not publish your OAuth scopes, so an agent must ask for all access or for none',
   standards: ['RFC 6749', 'OpenAPI 3.1'],
   meaning:
-    'An agent that asks for access must know which scopes it can ask for. If the scopes are not published, the agent asks for all access, which your customer should refuse. Or it asks for no access, and then it cannot do its task.',
+    'An agent that asks for access must know which scopes it can ask for. If you do not publish the scopes, the agent asks for all access, which your customer should refuse. Or it asks for no access, and then it cannot do its task.',
   steps: [
     'List your scopes in the security scheme of the OpenAPI document and in your discovery document.',
     'Name each scope for the access that it gives, in the form resource:action.',

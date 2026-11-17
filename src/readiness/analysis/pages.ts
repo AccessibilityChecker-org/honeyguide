@@ -35,7 +35,10 @@ export function isCatchAllPage(context: ScanContext, response: HttpResponse): bo
   return body === normalisedText(context.originHome);
 }
 
-/** The least `mainText` that a trust page needs. A shared menu makes all pages look alike. */
+/**
+ * The least `mainText` that a trust page needs. A shared menu makes all pages look alike, and a
+ * real contact page has a few hundred characters of address, hours and email.
+ */
 export const TRUST_PAGE_MIN_CHARS = 200;
 
 /** The elements with an attribute, except those inside a code-sample container. */

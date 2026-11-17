@@ -9,14 +9,15 @@ import { carriesNoEvidence } from '../net/http-client.js';
 import { describeStatus } from './analysis/responses.js';
 import type { SitemapReport, SitemapSample } from './types.js';
 
-/** The declared sitemaps that the scan tries before `/sitemap.xml`. */
+/** The declared sitemaps that the scan tries before `/sitemap.xml`. A site can declare hundreds. */
 const MAX_DECLARED_SITEMAPS = 3;
-/** The files that the scan reads below one index, on both levels together. */
+/** The files that the scan reads below one index, on both levels. Each can be megabytes. */
 const MAX_CHILD_SITEMAPS = 3;
 /** The listed pages that the scan requests to verify that the URLs are live. */
 const SAMPLED_URLS = 3;
 /** The start of a sitemap is sufficient to find the first `<loc>` entries. */
 const SITEMAP_MAX_BYTES = 512 * 1024;
+/** The scan grades a sampled page on its status only. */
 const SAMPLE_MAX_BYTES = 16 * 1024;
 
 type SitemapKind = 'urlset' | 'index' | 'html' | 'gzip' | 'not-xml';
@@ -250,8 +251,9 @@ const GZIP_TYPE = /\bgzip\b/;
 const GZIP_MAGIC = '\u001f';
 
 /**
- * Read the root element and the `<loc>` entries of a sitemap with `indexOf`, linear in the body.
- * `<loc>` counts only with the prefix of the root element.
+ * Read the root element and the `<loc>` entries of a sitemap with `indexOf`, linear in the body,
+ * because the site controls the body. `<loc>` counts only with the prefix of the root element, so
+ * `<image:loc>` is not a page URL.
  */
 function parseSitemapXml(body: string): ParsedSitemap {
   const root = rootElement(body);
@@ -294,7 +296,10 @@ const MARKUP_TERMINATORS: readonly (readonly [string, string])[] = [
 const ELEMENT_NAME = /^[A-Za-z_][\w.:-]*/;
 const MAX_NAME_LENGTH = 128;
 
-/** The URL in each `<tag>...</tag>`. The URL parser encodes or removes a control character. */
+/**
+ * The URL in each `<tag>...</tag>`. The URL parser encodes or removes a control character, which a
+ * terminal can run as an escape.
+ */
 function urlsOf(body: string, tag: string, from: number): string[] {
   const open = `<${tag}>`;
   const close = `</${tag}>`;

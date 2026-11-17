@@ -10,7 +10,10 @@ const ADD_TO_CART = /add to (?:cart|bag)/i;
 
 const PURCHASE_INTENT = /\b(?:add to cart|buy now|shop now)\b/i;
 
-/** Does this site sell something? A purchase path must be at the root of the site. */
+/**
+ * Does this site sell something? A purchase path must be at the root of the site: a link to
+ * `/payments/checkout` is a marketing page.
+ */
 export function looksLikeCommerce(context: ScanContext): boolean {
   const { resources } = context;
   if (

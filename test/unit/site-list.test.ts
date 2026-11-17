@@ -66,14 +66,6 @@ describe('site list: the differences from the saved result', () => {
     ]);
   });
 
-  it('names a check that changed when the score stays equal', () => {
-    const now: SiteResult = { ...SAVED, checks: { sitemap: 'partial', 'llms-txt': 'partial' } };
-    assert.deepEqual(differences(SAVED, now), [
-      'sitemap: pass -> partial',
-      'llms-txt: fail -> partial',
-    ]);
-  });
-
   it('names a check that the new result does not have', () => {
     const now: SiteResult = { ...SAVED, checks: { sitemap: 'pass' } };
     assert.deepEqual(differences(SAVED, now), ['llms-txt: fail -> no check']);

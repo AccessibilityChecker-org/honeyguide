@@ -9,6 +9,7 @@ function opensAsHtml(body: string): boolean {
     while (at < body.length && WHITESPACE_CHAR.test(body.charAt(at))) at += 1;
     if (!body.startsWith('<!--', at)) break;
     const close = body.indexOf('-->', at + 4);
+    // A comment without an end at the top of a document is not text.
     if (close === -1) return true;
     at = close + 3;
   }

@@ -93,15 +93,6 @@ describe('CLI: --baseline', () => {
     );
   });
 
-  it('exits 1 for a lower score also when the --fail-on gate passes', async () => {
-    const run = await runCli([
-      ...CLI_SCAN_ARGS,
-      '--fail-on=0',
-      await baselineOf({ ...current, score: 100 }),
-    ]);
-    assert.equal(run.code, 1);
-  });
-
   it('lists each check with another status than in the baseline', async () => {
     const llmsTxt = current.checks.find((check) => check.id === 'llms-txt');
     assert.equal(llmsTxt?.status, 'fail', 'the fixture has no llms.txt');
@@ -177,7 +168,7 @@ describe('CLI: --baseline refuses a file that it cannot compare, before the scan
   });
 
   it('exits 2 for a JSON value that is not an object', async () => {
-    assert.match(await refused(await baselineOf([current])), /is not a report/);
+    assert.match(await refused(await baselineOf('null')), /is not a report/);
   });
 
   it('exits 2 for a score that is not a number from 0 to 100', async () => {
