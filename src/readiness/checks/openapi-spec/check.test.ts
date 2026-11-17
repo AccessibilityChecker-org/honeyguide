@@ -9,10 +9,15 @@ import { describe, it } from 'vitest';
 import { checkReadiness } from '../../index.js';
 import type { StubResponseSpec } from '../../../../test/support/net.js';
 import { fetchWith, stubFetch, stubResolver } from '../../../../test/support/net.js';
-import { OPENAPI_GOOD, RICH_HOME } from '../../../../test/support/fixtures.js';
+import {
+  LARGE_SPEC,
+  OPENAPI_GOOD,
+  RICH_HOME,
+  SWAGGER_2,
+  YAML_SPEC,
+} from '../../../../test/support/fixtures.js';
 import type { Routes } from '../../../../test/support/readiness.js';
 import { checksById, routedFetch, scanRoutes } from '../../../../test/support/readiness.js';
-import { LARGE_SPEC, SWAGGER_2, YAML_SPEC } from './fixtures.js';
 
 function homeWithLink(link: string): StubResponseSpec {
   return { headers: { 'content-type': 'text/html', link }, chunks: [RICH_HOME] };
