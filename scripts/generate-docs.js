@@ -12,6 +12,9 @@ const root = path.resolve(import.meta.dirname, '..');
 const rulesDir = path.join(root, 'docs', 'rules');
 fs.mkdirSync(rulesDir, { recursive: true });
 
+/** The text of a table cell for a rule without a taxonomy code or a related WCAG criterion. */
+const EMPTY_CELL = 'none';
+
 const IMPACT_BADGE = {
   blocker: '🛑 blocker',
   serious: '🟠 serious',
@@ -48,7 +51,7 @@ _Part of [Honeyguide](../../README.md): agent-accessibility rules for AI agents.
 const rows = meta
   .map(
     (m) =>
-      `| [\`${m.id}\`](${m.id}.md) | ${IMPACT_BADGE[m.agentImpact]} | ${m.failureCode || ', '} | ${m.wcag || ', '} | ${m.description.replace(/\|/g, '/')} |`,
+      `| [\`${m.id}\`](${m.id}.md) | ${IMPACT_BADGE[m.agentImpact]} | ${m.failureCode || EMPTY_CELL} | ${m.wcag || EMPTY_CELL} | ${m.description.replace(/\|/g, '/')} |`,
   )
   .join('\n');
 const table = `# Honeyguide rules
