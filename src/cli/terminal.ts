@@ -19,7 +19,7 @@ function hex(code: number, width: number): string {
   return code.toString(16).padStart(width, '0');
 }
 
-/** The visible form of one character, such as `\n`, `\x1b`, `‮` or `\u{e0041}`. */
+/** The visible form of one character, such as `\n`, `\x1b`, `\u202e` or `\u{e0041}`. */
 export function visible(char: string): string {
   const named = NAMED[char];
   if (named !== undefined) return named;
