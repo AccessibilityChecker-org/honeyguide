@@ -4,7 +4,7 @@ export const pricingDiscoverableGuidance: GuidanceEntry = {
   problem: 'A machine cannot read your prices, so an assistant omits you from a comparison',
   standards: ['schema.org'],
   meaning:
-    'The price is the fact about a product that customers ask for most. An assistant that compares products needs the price as a number. If the price is only in the layout of a marketing page, or behind a form for a quote, the assistant omits you from the comparison.',
+    'The price is the fact about a product that customers ask for most. An assistant that compares products needs the price as a number. The price can be only in the layout of a marketing page, or behind a form for a quote. The assistant then omits you from the comparison.',
   steps: [
     'Publish prices at a URL that does not change, or as schema.org Offer data on the product page.',
     'Include the currency and the availability, and not only the number.',

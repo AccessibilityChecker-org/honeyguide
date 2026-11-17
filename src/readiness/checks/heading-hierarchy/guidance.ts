@@ -18,7 +18,7 @@ export const headingHierarchyGuidance: GuidanceEntry = {
     <h3>Accepting new patients</h3>`,
   },
   bad: {
-    label: 'A title that is no heading, and a skipped level',
+    label: 'A title that is not a heading, and a skipped level',
     lang: 'html',
     code: `<div class="page-title">Find a doctor</div>
 <h4>Primary care</h4>`,

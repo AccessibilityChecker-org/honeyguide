@@ -27,6 +27,6 @@ export const agentsMdCheck: CheckDefinition<'agents-md'> = {
   weight: 2,
   audiences: [],
   remediation:
-    'Publish /AGENTS.md with instructions for agents on your site: what they can do, when to use your site, the request rate that you accept, and the important entry points.',
+    'Publish /AGENTS.md with instructions for agents on your site. State what they can do, when to use the site, the accepted request rate and the main entry points.',
   run: agentsMd,
 };

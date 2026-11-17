@@ -137,7 +137,7 @@ exit codes:
  * Parse argv.
  *
  * @throws {InvalidArgumentError} on an unknown flag, a missing target, or a flag value that is out
- * of range.
+ * of range. An ignored misspelled flag would leave a CI gate open.
  */
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   const { flags, positional } = readArguments(argv);

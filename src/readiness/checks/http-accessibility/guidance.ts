@@ -6,7 +6,7 @@ export const httpAccessibilityGuidance: GuidanceEntry = {
   meaning:
     'Each agent first requests your homepage with a plain HTTP request. If that request fails, gets no answer in time, or gets an error status, most agents do not try again. The agent then reports that it cannot reach your site.',
   steps: [
-    'Make sure that the domain without a path answers a GET request with status 200, or with one redirect to your main host.',
+    'Make sure that the domain without a path answers a GET request with status 200. One redirect to your main host is also correct.',
     'Test the response from a network that is not yours, and without the cache of your CDN.',
     'Keep the time to the first byte below 2 seconds. Some agents stop a request to a slower site.',
   ],

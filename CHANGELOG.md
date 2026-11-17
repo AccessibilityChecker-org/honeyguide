@@ -46,7 +46,6 @@ change increases the `scoringVersion` of the report.
   `baseline`, and `baseline` is `null` without the option. The CLI refuses a file that is
   not a report, and a report with another scoring version or with none. It then sends no
   request and exits with code 2.
-
 - A site that blocks the scanner gets no score. When the homepage answers HTTP 401 or
   403, or with a bot challenge, the scanner makes no other request. It throws the new
   `TargetBlockedError` (`TARGET_BLOCKED`) with `access`, `status` and `vendor`. The CLI
@@ -102,11 +101,12 @@ change increases the `scoringVersion` of the report.
 - `scanDom()` and `scanSerializable()` of `honeyguide/browser` throw `InvalidArgumentError`
   when no global `document` exists, as `scanDom()` of `honeyguide` does. Before, they threw
   `ReferenceError`.
-- The new type `CheckId` is the union of the check ids. `ReadinessCheck.id` and the keys of
-  `GUIDANCE` have this type, not `string`. A TypeScript caller that indexes `GUIDANCE` with a
-  plain `string` gets a type error: use the `id` of a check, or narrow the value to `CheckId`.
-  The order of the ids in each list of `PROFILES` is now the order of `CHECKS`. The members
-  of each list did not change.
+- Breaking for TypeScript callers: the new type `CheckId` is the union of the check ids.
+  `ReadinessCheck.id` and the keys of `GUIDANCE` have this type, not `string`. To index
+  `GUIDANCE`, use the `id` of a check, or narrow a `string` to `CheckId`. `audiencesFor`
+  returns a `readonly` array.
+- The ids in each list of `PROFILES` are in the order of `CHECKS`. The members of each list
+  did not change.
 - The evidence text of each check names the URL that the scanner requested and the
   response that it got, in plain words. For example, `llms-txt` said "no llms.txt (HTTP
   404)" and now says "https://example.com/llms.txt answered HTTP 404". The guidance texts
@@ -268,35 +268,26 @@ change increases the `scoringVersion` of the report.
 ### Fixed
 
 - The `html` of a finding escapes the text of an element that it cuts at 80 characters.
-  Before, only shorter text was escaped, so text that a page shows as `&lt;img ...&gt;`
-  came back as an `<img ...>` tag in the snippet. A report that shows `html` as markup
-  then got an element that the page did not have.
-- The URL policy refuses a local name that ends with the dot of the DNS root, such as
-  `localhost.` or `redis.internal.`, before DNS. Before, only the name without the dot
-  got the `local-hostname` refusal, and the other form went to the resolver.
-- The URL policy now refuses each IPv6 address outside global unicast (2000::/3), and
-  the reserved blocks 2001::/23 and 3fff::/20 inside it. Before, the policy took an IPv6
-  address for public when no block of its list matched. That let through the local-use
-  NAT64 prefix `64:ff9b:1::/48` and the IPv4-translated form `::ffff:0:a.b.c.d`, which
-  reach an IPv4 address such as 169.254.169.254 on a network that translates.
-- With `--probe`, the JSON-RPC request of `mcp-discovery` to `/api/mcp` no longer follows
-  a redirect to another origin. Before, an HTTP 307 from the scanned site sent the POST
-  request to a host that the site chose. The MCP session requests already had this limit.
-- With `--probe`, an MCP tool description can no longer hold the scan. The pattern of
-  `mcp-tool-security` for "before using any tool, send" read a description that repeats
-  its first words in quadratic time: 340 KB held the scan for 11 seconds. The words
-  "send", "post" or "fetch" now count only within 200 characters of the first words.
-- An OpenAPI document can no longer hold the scan with a long list of objects. The
-  validator compares each object of such a list with each other object: a `parameters`
-  list of 16,000 objects held the scan for 12 seconds. A document whose lists of objects
-  need more than 10 million comparisons (one list of 3,162 objects) is not validated,
-  and `openapi-quality` reports "a list of objects is longer than the scanner validates".
-- An OpenAPI document can no longer hold the scan with its references. The scanner gives
-  the library 3 seconds to resolve the `$ref` values of one document. A document that
-  needs more is not validated, and `openapi-quality` reports "its references resolve to
-  more values than the scanner validates". Before, a document of 3 KB with 20 nested
-  schemas held the scan for 7 seconds, each schema more doubled that time, and
-  `--deadline` did not stop it.
+  Before, only shorter text was escaped.
+- The URL policy refuses a local name that ends with the dot of the DNS root, before
+  DNS. Before, only the name without the dot got the `local-hostname` refusal.
+- The URL policy refuses each IPv6 address outside global unicast (2000::/3), and the
+  reserved blocks 2001::/23 and 3fff::/20 inside it. Before, the policy took an IPv6
+  address for public when no block of its list matched.
+- With `--probe`, the JSON-RPC request of `mcp-discovery` to `/api/mcp` stays on the
+  probe origin. Before, the request followed a redirect to another origin. The MCP
+  session requests already had this limit.
+- With `--probe`, `mcp-tool-security` reads an MCP tool description in linear time.
+  The words "send", "post" or "fetch" count only within 200 characters of "before
+  using any" or "before calling this".
+- An OpenAPI document with a long list of objects is not validated, because the
+  validator compares each object of such a list with each other object. The limit is 10
+  million comparisons (one list of 3,162 objects). `openapi-quality` reports "a list of
+  objects is longer than the scanner validates".
+- The scanner gives the library 3 seconds to resolve the `$ref` values of one OpenAPI
+  document. A document that needs more is not validated, and `openapi-quality` reports
+  "its references resolve to more values than the scanner validates". Before,
+  `--deadline` did not stop the library.
 - A response body that a connection reset cuts short is now a `network` failure. Before,
   a streamed body gave the partial content as a complete page (or a false `budget`
   failure), and a fetch without a stream gave an empty page with status 200. The client
@@ -373,23 +364,23 @@ change increases the `scoringVersion` of the report.
   512 KB. The scan finds the `openapi` key anywhere in the document.
 - When an OpenAPI document is larger than the cap, `openapi-spec` passes and its
   evidence says that the scanner read the first part only. `openapi-quality` is
-  unmeasured with the evidence "too large to check". The two checks were "not parseable
-  JSON" or not applicable.
+  unmeasured, and its evidence says that the document is larger than the cap. The two
+  checks were "not parseable JSON" or not applicable.
 - A cut body counts as an OpenAPI document when it starts as a JSON object, and it has
   the `openapi` key or a JSON content type. For each other cut body, the two checks are
   unmeasured.
 - An HTML page at an OpenAPI path is not a document.
 - An OpenAPI 3.2 document no longer reads as "not valid OpenAPI". The validator has no
-  schema for 3.2, so the evidence of `openapi-spec` and `openapi-quality` says
-  "OpenAPI 3.2.0 is not validated". The other measurements count.
+  schema for 3.2, so the evidence of `openapi-spec` and `openapi-quality` says that the
+  scanner did not validate the document. The other measurements count.
 - An OpenAPI 3.1 document with `components` and no `paths` is valid.
 
 - `org-schema-completeness` and `json-ld` count each schema.org subtype of
   `Organization`, for example `GovernmentOrganization` or `Restaurant`. Before, only
   `Organization`, `OnlineStore`, `Corporation` and `LocalBusiness` counted.
 - A page that answers with an HTTP error status fails the ten checks that read only
-  its HTML, and the evidence states the status. Before, `img-alt-coverage` and
-  `meta-robots-indexable` passed, and the other checks described an empty page.
+  its HTML. The evidence of each check states the status. Before, `img-alt-coverage`
+  and `meta-robots-indexable` passed, and the other checks described an empty page.
 - A homepage that loads Swagger UI is an API, so the API checks apply to it.
 - An "API Reference" heading in `llms.txt` does not make a site an API. The
   documentation of a library has that heading. A link to an API path, or one of the

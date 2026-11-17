@@ -326,6 +326,38 @@ describe('HTTP client: a body read error', () => {
     assert.equal(response.body, '');
   });
 
+  it('reports a read that is not done and has no chunk as a network failure', async () => {
+    const reads = [{ done: false, value: new TextEncoder().encode('<html><body>partial') }];
+    const brokenStream: FetchLike = async () => ({
+      status: 200,
+      url: 'https://example.com/',
+      headers: new Headers({ 'content-type': 'text/html' }),
+      body: {
+        getReader: () => ({
+          read: async () => reads.shift() ?? { done: false },
+          cancel: async () => undefined,
+          releaseLock: () => undefined,
+        }),
+        cancel: async () => undefined,
+      },
+      text: async () => '',
+    });
+    const client = new HttpClient({
+      fetchImpl: brokenStream,
+      policy: new UrlPolicy({ resolve: stubResolver({}) }),
+      budget: new ScanBudget({ deadlineMs: 60_000, maxTotalBytes: MEGABYTE, maxRequests: 10 }),
+      userAgent: 'honeyguide-test',
+      defaultMaxBytes: MEGABYTE,
+      maxRetries: 0,
+      random: () => 0,
+      sleep: async () => undefined,
+    });
+    const response = await client.get('https://example.com/');
+    assert.equal(response.ok, false);
+    assert.equal(response.failure?.kind, 'network');
+    assert.equal(response.body, '');
+  });
+
   it('retries a body read error like any other network failure', async () => {
     let attempt = 0;
     const { client } = harness(

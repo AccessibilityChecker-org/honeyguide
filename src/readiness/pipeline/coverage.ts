@@ -2,7 +2,10 @@ import { BudgetExceededError, TargetUnreachableError } from '../../errors.js';
 import { isInapplicable } from '../scoring/buckets.js';
 import type { ReadinessCheck, ScanContext } from '../types.js';
 
-/** With each check `na`, the report would give score 0 to a site that the scan did not measure. */
+/**
+ * With each check `na`, the report would give score 0 to a site that the scan did not measure. A
+ * backstop: `assertReadable` rejects a homepage that did not answer.
+ */
 export function assertSomethingMeasured(
   context: ScanContext,
   checks: readonly ReadinessCheck[],
@@ -16,7 +19,10 @@ export function assertSomethingMeasured(
   );
 }
 
-/** The share of the weight that a scan must measure. Below it, a small sample scales to 100. */
+/**
+ * The share of the weight that a scan must measure. Below it, a small sample scales to 100 and
+ * scores higher than a full scan. Two thirds still accepts a scan that lost a few checks.
+ */
 const MIN_MEASURED_WEIGHT = 2 / 3;
 
 export function assertEnoughMeasured(
