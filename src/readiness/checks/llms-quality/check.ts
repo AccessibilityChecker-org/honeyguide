@@ -59,11 +59,7 @@ function llmsProblem(problems: readonly string[], hasDeadLinks: boolean): string
 
 /** The same origin, not the same prefix: `https://example.com.evil.test/a`. */
 function isSameOrigin(href: string, origin: string): boolean {
-  try {
-    return new URL(href).origin === origin;
-  } catch {
-    return false;
-  }
+  return URL.parse(href)?.origin === origin;
 }
 
 /** The absolute URLs in markdown links. Sliced: a greedy `[^)\s]+` backtracks from each `](`. */
