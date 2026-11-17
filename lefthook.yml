@@ -1,6 +1,5 @@
 # Git hooks for contributors. `npm ci` and `npm install` install them through
-# the `prepare` script. When lifecycle scripts are off (`ignore-scripts`), run
-# `npx lefthook install` once. Skip the hooks for one commit with `LEFTHOOK=0`.
+# the `prepare` script. Skip the hooks for one commit with `LEFTHOOK=0`.
 pre-commit:
   piped: true
   jobs:
