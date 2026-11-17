@@ -12,9 +12,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
 import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient } from '../../src/net/http-client.js';
-import { UrlPolicy } from '../../src/net/url-policy.js';
-import { fetchWith, stubResolver } from '../support/net.js';
+import type { HttpClient } from '../../src/net/http-client.js';
+import { fetchWith, testClient } from '../support/net.js';
 
 /** Counts what is actually in flight, from inside the fetch stand-in. */
 interface Tracker {
@@ -44,20 +43,16 @@ function tracking(settle: (index: number) => Promise<void>): Tracker {
 }
 
 function clientWith(maxConcurrent: number, fetchImpl: typeof fetch): HttpClient {
-  return new HttpClient({
+  return testClient({
     fetchImpl,
-    policy: new UrlPolicy({ resolve: stubResolver({}) }),
     budget: new ScanBudget({
       deadlineMs: 60_000,
       maxTotalBytes: 32 * 1024 * 1024,
       maxRequests: 10_000,
     }),
-    userAgent: 'honeyguide-test',
     defaultMaxBytes: 64 * 1024,
     maxConcurrent,
     maxRetries: 0,
-    random: () => 0,
-    sleep: async () => undefined,
   });
 }
 
