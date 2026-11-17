@@ -21,7 +21,7 @@ function openapiQuality(context: ScanContext): CheckResult {
     return { status: 'fail', evidence: `${spec.url} has no operations` };
   }
 
-  const unvalidated = unvalidatedNote(spec, '; ');
+  const unvalidated = unvalidatedNote(spec);
   const problems: string[] = [];
   if (spec.validationProblem !== null) {
     // A generated client or the tool loader of an agent refuses the document.

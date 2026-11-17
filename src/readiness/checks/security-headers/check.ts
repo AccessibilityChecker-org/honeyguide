@@ -1,6 +1,5 @@
 import parsePolicy from 'content-security-policy-parser';
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
-import { finalUrl } from '../shared.js';
 
 /** Duplicate headers arrive joined as `"value, value"`. Browsers apply an identical duplicate. */
 const VALID_XCTO = /^\s*nosniff\s*(?:,\s*nosniff\s*)*$/i;
@@ -125,7 +124,7 @@ function tallySecurityHeaders(context: ScanContext): HeaderTally {
 function securityHeaders(context: ScanContext): CheckResult {
   const { present, weak } = tallySecurityHeaders(context);
   const note = weak.length === 0 ? '' : `. Without effect: ${weak.join(', ')}`;
-  const url = finalUrl(context);
+  const { url } = context.page;
   if (present.length >= 1) {
     return {
       status: present.length >= 3 ? 'pass' : 'partial',
