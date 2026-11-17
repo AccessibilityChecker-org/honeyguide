@@ -3,6 +3,7 @@ import type { HttpResponse } from '../../net/http-client.js';
 import type { ScanContext } from '../types.js';
 import { REQUIRED_FIELDS } from '../required-fields.js';
 import { isUsefulJsonDocument } from './json.js';
+import { linkTargets } from './markdown.js';
 import { isCutOpenApiDocument, looksLikeOpenApi, openApiCandidates } from './openapi.js';
 import { looksLikeText } from './responses.js';
 
@@ -18,22 +19,13 @@ const LLMS_API_TERM = /\b(?:openapi|graphql|rest api|api endpoint)\b/i;
 
 const API_WORD = /\bapi\b/i;
 
-/** Does a link target on this line point at an API? Sliced: a bounded pattern backtracks. */
+/** Does a link target on this line point at an API? */
 function linkTargetMentionsApi(line: string): boolean {
-  let at = 0;
-  for (;;) {
-    at = line.indexOf('](', at);
-    if (at === -1) return false;
-    const close = line.indexOf(')', at + 2);
-    // A slice without a limit for each `](` is quadratic.
-    const limit = at + 2 + MAX_LINK_TARGET;
-    const end = Math.min(close === -1 ? line.length : close, limit);
-    if (API_WORD.test(line.slice(at + 2, end))) return true;
-    at = Math.max(at + 2, close === -1 ? end : close + 1);
+  for (const { target } of linkTargets(line)) {
+    if (API_WORD.test(target)) return true;
   }
+  return false;
 }
-
-const MAX_LINK_TARGET = 2048;
 
 /** Line by line: `(?:^|\n)\s*#{1,6}` is quadratic on blank lines, because `\s` matches `\n`. */
 function mentionsApiSurface(body: string): boolean {

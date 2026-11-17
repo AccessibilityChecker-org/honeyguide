@@ -1,4 +1,5 @@
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import { linkTargets } from '../../analysis/markdown.js';
 import { pageDocument } from '../../analysis/pages.js';
 import { looksLikeText } from '../../analysis/responses.js';
 import { CONTENT_PAGE_MIN_CHARS } from '../../limits.js';
@@ -63,19 +64,15 @@ function isSameOrigin(href: string, origin: string): boolean {
   return URL.parse(href)?.origin === origin;
 }
 
-/** The absolute URLs in markdown links. Sliced: a greedy `[^)\s]+` backtracks from each `](`. */
+/** The absolute URLs in Markdown links. */
 function markdownLinks(body: string): string[] {
   const links: string[] = [];
-  let at = 0;
-  for (;;) {
-    at = body.indexOf('](', at);
-    if (at === -1) return links;
-    const close = body.indexOf(')', at + 2);
-    if (close === -1) return links;
-    const target = body.slice(at + 2, close);
-    if (/^https?:\/\//i.test(target) && !/[\s)]/.test(target)) links.push(target);
-    at = close + 1;
+  for (const line of body.split('\n')) {
+    for (const { target, closed } of linkTargets(line)) {
+      if (closed && /^https?:\/\//i.test(target) && !/\s/.test(target)) links.push(target);
+    }
   }
+  return links;
 }
 
 /** The number of code fence lines. Line by line: `/^\s*(?:```|~~~)/gm` is quadratic. */

@@ -1331,6 +1331,17 @@ describe('readiness: the page text that a check reads', () => {
     );
   });
 
+  it('reads the llms.txt link on the line after a link with no closing parenthesis', async () => {
+    const report = await scanRoutes('https://store.example', {
+      ...GOOD_ROUTES,
+      '/llms.txt': {
+        chunks: ['# Example Store\n\n- [Broken](/missing\n- [Docs](https://store.example/docs)\n'],
+      },
+    });
+
+    assert.match(requireCheck(report, 'llms-quality').evidence, /has 1 links/);
+  });
+
   it('reads no content from the body of an error page', async () => {
     const errorPage: Route = {
       status: 500,
