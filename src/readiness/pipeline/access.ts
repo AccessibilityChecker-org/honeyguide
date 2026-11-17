@@ -25,7 +25,7 @@ export function rejectUnreadable(
   details: { readonly origin: string; readonly page?: string },
 ): never {
   const target = details.page ?? details.origin;
-  if (verdict.access === 'unreachable') assertResponseReachable(response, target);
+  if (verdict.access === 'unreachable') throw unreachableError(response, target);
   throw blockedError(target, verdict, details);
 }
 
@@ -43,22 +43,22 @@ function blockedError(
   );
 }
 
-function assertResponseReachable(home: HttpResponse, target: string): never {
+function unreachableError(home: HttpResponse, target: string): HoneyguideError {
   const failure = home.failure;
   const reason = failure?.message ?? 'network error';
 
   if (failure?.kind === 'budget') {
     // A backstop: `affordableResponseCap` keeps the cap of the homepage inside the budget.
-    throw new BudgetExceededError(
+    return new BudgetExceededError(
       `could not read ${target} within the scan budget (${reason}). ` +
         'Raise maxTotalBytes/maxResponseBytes, or scan again.',
       { details: { origin: target } },
     );
   }
 
-  if (failure?.kind === 'refused') throw refusalError(failure, target);
+  if (failure?.kind === 'refused') return refusalError(failure, target);
   const kind = failure?.kind ?? 'network';
-  throw new TargetUnreachableError(unreachableMessage(kind, target, reason), {
+  return new TargetUnreachableError(unreachableMessage(kind, target, reason), {
     details: { origin: target, kind, access: 'unreachable' },
   });
 }
