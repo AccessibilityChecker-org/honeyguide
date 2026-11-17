@@ -433,10 +433,14 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
     assert.equal(code, 22);
     // The comparison is with the other outcome, not with the speed of the
     // machine: the audit used 1,800 ms, so the request waits about 1,200 ms.
-    // A slow machine lets the audit use the whole deadline. The DOM phase then
-    // sends no request, which a DOM phase with a deadline of its own never does.
+    // A slow machine lets the audit use the whole deadline, or all of it but a
+    // moment. The DOM phase then sends no request, which a DOM phase with a
+    // deadline of its own never does.
     if (domRequestStarted === 0) {
-      assert.match(String(dom['error']), /the audit used the whole 3000ms deadline/);
+      assert.match(
+        String(dom['error']),
+        /the audit used the whole 3000ms deadline|the \d+ms deadline ended before the DOM scan/,
+      );
       return;
     }
     assert.ok(
