@@ -274,13 +274,6 @@ describe('HTTP client: response size limits', () => {
     assert.equal(third.byteLength, 150);
     assert.equal(third.truncated, false);
   });
-
-  it('reads no body for a HEAD request', async () => {
-    const { client } = harness(() => ({ chunks: ['should not be read'] }));
-    const response = await client.head('https://example.com/sitemap.xml');
-    assert.equal(response.body, '');
-    assert.equal(response.byteLength, 0);
-  });
 });
 
 describe('HTTP client: a body read error', () => {
@@ -687,18 +680,6 @@ describe('HTTP client: the method of the request after a redirect', () => {
       { method: 'POST', body: '{"a":1}' },
     ]);
   });
-
-  it('keeps a HEAD request a HEAD request after 302, and makes it a GET after 303', async () => {
-    const head = (client: HttpClient): Promise<unknown> => client.head('https://example.com/start');
-    assert.deepEqual(
-      (await methodsAfter(302, head)).map((request) => request.method),
-      ['HEAD', 'HEAD'],
-    );
-    assert.deepEqual(
-      (await methodsAfter(303, head)).map((request) => request.method),
-      ['HEAD', 'GET'],
-    );
-  });
 });
 
 describe('HTTP client: a response that is no redirect', () => {
@@ -751,14 +732,6 @@ describe('HTTP client: a response that is no redirect', () => {
     assert.equal(cut.byteLength, 256 * 1024);
     assert.equal(cut.truncated, true);
     assert.equal(cut.failure, null);
-  });
-
-  it('does not mark a HEAD response as cut, where a GET of the same body is cut', async () => {
-    const { client } = harness(() => ({ status: 200, chunks: ['x'.repeat(2048)] }), {
-      defaultMaxBytes: 1024,
-    });
-    assert.equal((await client.head('https://example.com/')).truncated, false);
-    assert.equal((await client.get('https://example.com/')).truncated, true);
   });
 });
 

@@ -128,7 +128,7 @@ export interface HttpResponse {
   readonly status: number;
   readonly ok: boolean;
   readonly headers: ResponseHeaders;
-  /** The decoded body. Empty for HEAD and for failures. */
+  /** The decoded body. Empty for failures. */
   readonly body: string;
   readonly byteLength: number;
   /** True when the body reached its size cap and was cut. */
@@ -139,7 +139,7 @@ export interface HttpResponse {
 }
 
 export interface RequestOptions {
-  readonly method?: 'GET' | 'HEAD' | 'POST';
+  readonly method?: 'GET' | 'POST';
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: string;
   /** The byte cap of this response. Defaults to the `defaultMaxBytes` of the client. */
@@ -211,10 +211,6 @@ export class HttpClient {
 
   async get(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
     return this.request(url, { ...options, method: 'GET' });
-  }
-
-  async head(url: string, options: RequestOptions = {}): Promise<HttpResponse> {
-    return this.request(url, { ...options, method: 'HEAD' });
   }
 
   async postJson(
@@ -457,9 +453,7 @@ export class HttpClient {
       const allowance = this.allowanceFor(requested);
       let read = { text: '', bytes: 0, truncated: false };
       try {
-        if (hop.method !== 'HEAD') {
-          read = await readBodyCapped(response, allowance, headers, signal);
-        }
+        read = await readBodyCapped(response, allowance, headers, signal);
       } finally {
         // The budget charges the bytes that arrived, also when the read did not finish.
         this.options.budget.settleBytes(
@@ -529,7 +523,7 @@ export class HttpClient {
 
 interface Hop {
   readonly url: string;
-  readonly method: 'GET' | 'HEAD' | 'POST';
+  readonly method: 'GET' | 'POST';
   readonly body: string | undefined;
 }
 
@@ -541,7 +535,7 @@ function done(response: HttpResponse): HopOutcome {
   return { kind: 'done', response };
 }
 
-/** The next hop, or null. 303 becomes GET, as do 301 and 302 for methods other than GET or HEAD. */
+/** The next hop, or null. 303 becomes GET, as do 301 and 302 for a POST. */
 function redirectTarget(hop: Hop, response: HttpResponse): HopOutcome | null {
   const location = response.headers.get('location');
   if (!REDIRECT_STATUSES.has(response.status) || location === undefined || location === '') {
