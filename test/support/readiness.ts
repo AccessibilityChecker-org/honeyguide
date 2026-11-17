@@ -74,12 +74,7 @@ export async function scanRoutes(
   routes: Routes,
   options: Partial<ReadinessOptions> = {},
 ): Promise<ReadinessReport> {
-  const { fetch: routed } = routedFetch(routes);
-  return checkReadiness(site, {
-    fetch: routed,
-    resolveDns: stubResolver({}),
-    ...options,
-  });
+  return scanWithFetch(site, routedFetch(routes).fetch, options);
 }
 
 /** Scan with a caller-supplied fetch (for WAF and transport-level scenarios). */
