@@ -11,25 +11,24 @@ tag `v<version>`. The workflow has two jobs:
 
 ## Before the first release
 
-Do these steps one time, before the tag `v1.0.0`.
+Do these steps one time, before the first tag.
 
 - [ ] Replace the placeholder `REPLACE-WITH-CONDUCT-ADDRESS` in `CODE_OF_CONDUCT.md` with
       the e-mail address for conduct reports.
-- [ ] Make GitHub Actions work for the repository. The jobs do not start while the account
-      has a billing problem.
+- [ ] Make sure that GitHub Actions runs for the repository.
 - [ ] Make the repository public. npm provenance needs a public repository.
 - [ ] In the repository settings, add the environment `npm-publish`, with the maintainers
       as required reviewers.
-- [ ] On npmjs.com, use the company account. Give the publish right for the package
-      `honeyguide` to the maintainers.
+- [ ] On npmjs.com, give the publish right for the package `honeyguide` to the
+      maintainers.
 - [ ] Set up trusted publishing on npmjs.com for the workflow `release.yml`, the
       repository `AccessibilityChecker-org/honeyguide` and the environment `npm-publish`.
       If npm offers this setting only for a package that exists, add an npm token as the
       repository secret `NPM_TOKEN` for the first release. After the first release, set up
       trusted publishing and delete the secret.
 
-`package.json` already has the version `1.0.0`, and `CHANGELOG.md` has the section for
-`1.0.0`. So the first release needs no version change. Go to step 4 of the next list.
+When `package.json` and `CHANGELOG.md` already have the version of the first release, the
+release needs no version change. Then go to step 4 of the next list.
 
 ## Each release
 
