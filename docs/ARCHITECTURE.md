@@ -19,10 +19,12 @@ src/
     url-policy.ts    The one place that decides if the scanner can contact a destination.
     budget.ts        Deadline, byte budget, request budget, cancellation.
     http-client.ts   The only outbound path: manual redirects, size limits on streams, retries.
+    pinned-fetch.ts  Default Node transport: undici, which connects only to the validated address.
 
   core/engine.ts     The DOM rule engine.
   rules/             The eight element-level rules, one file each.
-  registry.ts        The rule registry: the single source of truth.
+  define-rule.ts     The factory for a DOM rule: one file has all parts of a rule.
+  registry.ts        The list of rules. The docs and the axe adapter read it.
   adapters/axe.ts    Optional adapter for teams that run axe-core.
 
   readiness/
@@ -44,9 +46,12 @@ src/
     main.ts          The command. Returns an exit code and never calls process.exit.
     dom-scan.ts      Starts the child process of --dom and stops it at a limit.
     dom-child.ts     The child process: jsdom and the DOM rules. Sends no request.
+    markdown.ts      The report as Markdown, with each text of the site in a code block.
+    sarif.ts         The report as a SARIF 2.1.0 log.
+    baseline.ts      The --baseline option: the earlier report, and what changed.
+    commands.ts      The output of `explain` and `verify`.
 
   browser.ts         The browser entry point, bundled to dist/browser/honeyguide.js.
-  net/pinned-fetch.ts  Default Node transport: undici, which connects only to the validated address.
 ```
 
 `bin/honeyguide.js` calls `main()` and sets `process.exitCode`. A test can thus call the
@@ -57,8 +62,8 @@ full command in the test process.
 - **Six runtime dependencies, and a check that refuses a seventh.** Each one is the
   reference implementation of a format that the scanner must read correctly: parse5,
   robots-parser, dom-accessibility-api, content-security-policy-parser, undici, and
-  swagger-parser for OpenAPI. `scripts/check-package.mjs` fails the build if the list
-  changes.
+  swagger-parser for OpenAPI. `scripts/check-package.mjs` fails CI and the release when
+  the list changes.
 - **parse5 for HTML.** The next section gives the reason.
 - **One outbound path.** Each request of the readiness audit goes through one client.
   The client validates the destination on each redirect hop, stops a body at a byte
@@ -87,30 +92,18 @@ Each case occurs on ordinary sites. Each case gives a wrong measurement and no e
 a user cannot see a wrong measurement.
 
 parse5 parses the HTML. It is the reference parser for the WHATWG HTML standard, and
-jsdom uses it. An earlier version of Honeyguide had a tokenizer and a tree builder of its
-own, to keep the runtime dependencies at zero. That parser caused more defects than any
-other module:
+jsdom uses it.
 
-- a quadratic scan of raw text
-- offsets that a Turkish `İ` moved
-- `</script/>` that stayed open
-- `<//>` that became text
-- an entity table that read through the prototype chain
-
-A parser that implements the full standard has none of these defects. Each correction in
-the old parser also caused a regression.
-
-`src/html/document.ts` now decides only which parts of the tree to read: which elements
+`src/html/document.ts` decides only which parts of the tree to read: which elements
 give text, which elements are page chrome, and which text is the content of the page.
 `test/properties/browser-parity.test.ts` compares that result with the text that a
 browser gives.
 
 The other libraries have the same reason: `robots-parser` for robots.txt,
 `dom-accessibility-api` for accessible names, `content-security-policy-parser` for CSP,
-and undici for the transport. None of them has dependencies of its own, and each one
-replaces a class of defect that this project had. The sixth runtime dependency,
-`@apidevtools/swagger-parser`, reads OpenAPI in JSON and YAML. It brings ajv and
-json-schema-ref-parser with it.
+and undici for the transport. None of them has dependencies of its own. parse5 brings
+`entities`. The sixth runtime dependency, `@apidevtools/swagger-parser`, reads OpenAPI
+in JSON and YAML. It brings ajv, json-schema-ref-parser and five small packages.
 
 The DOM rules use none of this code. They run on a real document (in a browser, in jsdom
 or in Playwright), which has the real DOM behavior.
@@ -129,10 +122,11 @@ it with `page.addScriptTag` and calls `window.Honeyguide.scanSerializable(docume
 service that embeds Honeyguide writes the same two lines, and does not connect each rule
 by hand.
 
-The build stops when the bundle contains `require(`, a `node:` specifier, `process.` or
-the readiness audit, because the script runs in pages that Honeyguide does not own.
-`test/integration/browser-bundle.test.ts` loads the built file into a jsdom page as a
-script tag, and asserts that each rule gives a result.
+The script runs in pages that Honeyguide does not own. Thus the build stops when the
+bundle contains `require(`, `import(`, `process.` or a `node:` specifier.
+`test/integration/browser-bundle.test.ts` fails when the bundle contains the readiness
+audit. The test also loads the built file into a jsdom page as a script tag, and asserts
+that each rule gives a result.
 
 ## Why the network layer is its own module
 
@@ -200,9 +194,10 @@ function applies it, and a comment in that function gives the reason.
 `test/unit/rules.test.ts`. Then run `npm run docs` to generate the docs again.
 
 **A readiness check**: one folder, `src/readiness/checks/<id>/`, with the definition, the
-guidance and the tests, and two lines in `checks/registry.ts`. If the check needs a
-document that the scanner does not fetch yet, add one line to `RESOURCE_PATHS` in
-`types.ts`, and update [requests.md](./requests.md).
+guidance and the tests. In `checks/registry.ts`, add two imports, and one entry each in
+`DEFINITIONS` and `GUIDANCE`. If the check needs a document that the scanner does not
+fetch yet, add one line to `RESOURCE_PATHS` in `types.ts` and one line to
+`RESOURCE_KINDS` in `context.ts`. Then update [requests.md](./requests.md).
 
 **Code that sends a request**: use `context.http`. Do not call `fetch` directly, because
 only the network layer applies the URL policy, the size limits and the scan budget.
@@ -217,5 +212,6 @@ npm test          # runs the TypeScript tests with Vitest
 ```
 
 The tests are TypeScript and run on the sources, so they test the code that the package
-contains. The linter also has rules for readability. An identifier of one character, a
-function above the complexity limit, and two statements on one line each fail the build.
+contains. The linter also has rules for readability. It refuses an identifier of one
+character and a function above the complexity limit. oxfmt puts each statement on its own
+line.
