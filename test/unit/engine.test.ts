@@ -535,6 +535,7 @@ describe('enrich() with caller-supplied results', () => {
       errors: [
         { ruleId: 'honeyguide-a', target: '#x', errorName: 'TypeError' },
         { ruleId: 'honeyguide-b', target: 7, errorName: 42 },
+        { ruleId: 'honeyguide-c', target: '#z', errorName: '' },
         { target: '#y', errorName: 'Error' },
         'not a record',
       ],
@@ -542,6 +543,7 @@ describe('enrich() with caller-supplied results', () => {
     assert.deepEqual(enriched.errors, [
       { ruleId: 'honeyguide-a', target: '#x', errorName: 'TypeError' },
       { ruleId: 'honeyguide-b', target: null, errorName: 'Error' },
+      { ruleId: 'honeyguide-c', target: '#z', errorName: 'Error' },
     ]);
     assert.deepEqual(enrich({ errors: 'not a list' }).errors, []);
   });

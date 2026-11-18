@@ -218,7 +218,8 @@ passes in part. A check that fails has the level `error` when its impact is high
 the log also has one result for each element that breaks a DOM rule, with the CSS path of
 the element as a logical location. For one rule, the log lists 100 elements at most, and
 stops when the paths have 16,384 characters. When the log cuts the list, a notification
-gives the full count.
+gives the full count. A DOM rule that threw gets a `warning` notification with the number
+of nodes that it did not test.
 
 A finding is about a URL, and not about a file of your repository. Each location is a
 URI relative to the origin of the site, such as `./` for the homepage, and
@@ -363,7 +364,8 @@ A rule that throws on a node does not stop the scan. The node is in no result li
 whose selector or `matches` throws gets one entry with `target: null`. A rule that threw on all
 of its candidates is in `errors` only, not in `inapplicable`, because `inapplicable` says
 that a rule found no candidates. An empty `errors` list means that no rule threw. `enrich()` reads and
-validates the `errors` of its input, and gives `errors: []` for axe results.
+validates the `errors` of its input, and gives `errors: []` for axe results. An entry with
+no `errorName`, or an empty one, gets the name `Error`, as in the results of the engine.
 
 | Rule                                     | Agent impact | What it finds                                                                       |
 | ---------------------------------------- | ------------ | ----------------------------------------------------------------------------------- |

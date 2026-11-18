@@ -183,7 +183,8 @@ function toRuleError(value: unknown): RuleError | null {
   return {
     ruleId: value['ruleId'],
     target: typeof target === 'string' ? target : null,
-    errorName: textOr(value['errorName'], 'Error'),
+    // The engine names an error without a name `Error`, so an empty name gets the same.
+    errorName: textOr(value['errorName'], '') || 'Error',
   };
 }
 
