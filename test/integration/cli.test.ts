@@ -261,6 +261,28 @@ describe('CLI: --dom shows the rules that threw an error', () => {
     );
   });
 
+  it('gives the rule id and the count in a SARIF notification', async () => {
+    const log = JSON.parse(await outputOf(['--sarif'])) as {
+      runs: {
+        invocations: {
+          toolExecutionNotifications?: { level: string; message: { text: string } }[];
+        }[];
+      }[];
+    };
+    const notifications = log.runs[0]?.invocations[0]?.toolExecutionNotifications ?? [];
+    assert.deepEqual(
+      notifications.filter((notification) => notification.message.text.includes('threw')),
+      [
+        {
+          level: 'warning',
+          message: {
+            text: 'honeyguide-canvas-no-fallback: 2 node(s) not tested: the rule threw an error',
+          },
+        },
+      ],
+    );
+  });
+
   it('keeps each output the same when no rule threw', async () => {
     const { dom } = JSON.parse(await outputOf(['--json'], '')) as {
       dom: Record<string, unknown>;
@@ -268,6 +290,7 @@ describe('CLI: --dom shows the rules that threw an error', () => {
     assert.equal('errors' in dom, false);
     assert.doesNotMatch(await outputOf([], ''), /threw/);
     assert.doesNotMatch(await outputOf(['--format=markdown'], ''), /Rules with an error/);
+    assert.doesNotMatch(await outputOf(['--sarif'], ''), /threw/);
   });
 });
 
