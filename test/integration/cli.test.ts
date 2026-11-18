@@ -586,7 +586,9 @@ describe('CLI: a page cannot make --dom run without end or use all memory', () =
   });
 
   it('stops the parse of 80,000 @import rules at the deadline, and keeps the audit result', async () => {
-    const outcome = await outcomeOf(routesWith(MANY_IMPORTS), {}, ['--deadline=3000']);
+    // On a busy machine the audit took more than 3 seconds, and the report had no score. The parse
+    // of 80,000 rules takes longer than 8 seconds, so this deadline still stops it.
+    const outcome = await outcomeOf(routesWith(MANY_IMPORTS), {}, ['--deadline=8000']);
     assert.equal(outcome.code, 22);
     assert.equal(typeof outcome.score, 'number');
     assert.equal(outcome.dom['stopped'], 'deadline');
