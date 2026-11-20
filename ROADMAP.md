@@ -69,9 +69,9 @@ with evidence, and keeps the governance neutral.
 
 1. A person opens an issue with evidence of the agent failure.
 2. A contributor implements the rule with fixtures.
-3. The maintainers scan real sites with the rule and examine its findings.
-4. The maintainers add the rule to a release.
+3. We scan real sites with the rule and examine its findings.
+4. We add the rule to a release.
 
-The maintainers can change a rule to needs-review, or remove it, when it gives too many
+We can change a rule to needs-review, or remove it, when it gives too many
 false findings on real sites. To remove or rename a rule id is a major change of the spec
 ([SPEC.md](./SPEC.md), section 7).

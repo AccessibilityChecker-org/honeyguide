@@ -1,13 +1,14 @@
 # Releasing
 
-`.github/workflows/release.yml` publishes the package to npm when a maintainer pushes a
-tag `v<version>`. The workflow has two jobs:
+`.github/workflows/release.yml` publishes the package to npm when a person with the
+release right pushes a tag `v<version>`. The workflow has two jobs:
 
 - `verify` runs the type check, lint, the format check, the tests, the docs check and the
   package check on the tagged commit. It also checks that the tag, `package.json` and
   `src/version.ts` give the same version.
 - `publish` starts only after `verify` passes. It runs in the protected environment
-  `npm-publish`, so a maintainer must approve it. It publishes with npm provenance.
+  `npm-publish`, so a person with the release right must approve it. It publishes with
+  npm provenance.
 
 ## Before the first release
 
@@ -17,10 +18,10 @@ Do these steps one time, before the first tag.
       the e-mail address for conduct reports.
 - [ ] Make sure that GitHub Actions runs for the repository.
 - [ ] Make the repository public. npm provenance needs a public repository.
-- [ ] In the repository settings, add the environment `npm-publish`, with the maintainers
-      as required reviewers.
+- [ ] In the repository settings, add the environment `npm-publish`, with the people
+      who have the release right as required reviewers.
 - [ ] On npmjs.com, give the publish right for the package `honeyguide` to the
-      maintainers.
+      people who have the release right.
 - [ ] Set up trusted publishing on npmjs.com for the workflow `release.yml`, the
       repository `AccessibilityChecker-org/honeyguide` and the environment `npm-publish`.
       If npm offers this setting only for a package that exists, add an npm token as the

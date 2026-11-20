@@ -177,7 +177,7 @@ test that with a real agent.
 ## Contributing
 
 Rule proposals, reports of a false positive and new readiness checks are welcome. Give a
-URL with a report of a wrong result, and the maintainers reproduce it. See
+URL with a report of a wrong result, and we reproduce it. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for the steps of a new check or rule, and
 [ROADMAP.md](./ROADMAP.md) for the plans.
 

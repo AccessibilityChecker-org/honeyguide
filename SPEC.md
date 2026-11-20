@@ -1,6 +1,6 @@
 # The Honeyguide Agent-Accessibility Specification
 
-**Status:** Draft · **Version:** 1.0 · **Editors:** the Honeyguide maintainers
+**Status:** Draft · **Version:** 1.0 · **Editors:** AccessibilityChecker.org
 
 Honeyguide defines a set of machine-testable rules for **agent accessibility**: whether an
 autonomous software agent (an AI "browser agent" such as those that navigate and

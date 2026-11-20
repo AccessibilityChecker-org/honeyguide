@@ -202,7 +202,7 @@ text "the site does not answer automated requests".
 
 ## Scoring model
 
-The score has three parts. The maintainers chose each weight and each threshold below.
+The score has three parts. We chose each weight and each threshold below.
 Honeyguide publishes its choices and gives
 them a version. If you do not agree with a weight, open an issue.
 

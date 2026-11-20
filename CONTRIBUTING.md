@@ -141,7 +141,7 @@ PR.
 
 ## Governance
 
-The maintainers that the repo lists manage Honeyguide. The maintainers decide on evidence:
+AccessibilityChecker.org manages Honeyguide. We decide on evidence:
 an agent failure that a person can reproduce. Propose a large change (a new rule category, or a change to the
 severity model) as an issue first. See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 [docs/releasing.md](./docs/releasing.md) gives the steps of a release.
