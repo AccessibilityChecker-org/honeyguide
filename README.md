@@ -32,7 +32,7 @@ npx honeyguide www.gov.uk
 This is the output of a scan of www.gov.uk. Each `...` replaces lines of the full report.
 The recording shows the full run:
 
-![A terminal recording of the command npx honeyguide www.gov.uk. The report gives 80.2 of 100 and the tier Operable with friction, then the result and the evidence of each of the 37 checks, then a list of corrections.](./docs/assets/cli-govuk.gif)
+![A terminal recording of the command npx honeyguide www.gov.uk. The report gives the score and the tier, then the result and the evidence of each check, then a list of corrections.](./docs/assets/cli-govuk.gif)
 
 [![CI](https://github.com/AccessibilityChecker-org/honeyguide/actions/workflows/ci.yml/badge.svg)](https://github.com/AccessibilityChecker-org/honeyguide/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/honeyguide)](https://www.npmjs.com/package/honeyguide) [![license](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
