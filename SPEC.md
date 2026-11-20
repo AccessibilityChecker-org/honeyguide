@@ -69,8 +69,14 @@ Each finding is one of:
   confirm it (e.g. hover-only behavior lives in CSS/JS). Honeyguide reports these honestly as
   needs-review rather than guessing, to keep precision high.
 
-A rule that throws on a node gives no finding for that node. The results list the failure in
-`errors`, with the rule id, the node and the name of the error.
+A rule that throws on a node does not stop the scan, and gives no finding for that node.
+`results.errors` has one entry with the `ruleId`, the `target` and the `errorName`. A rule
+whose selector or `matches` throws gets one entry with `target: null`. A rule that threw on
+all of its candidates is in `errors` only, not in `inapplicable`, because `inapplicable` says
+that a rule found no candidates. An empty `errors` list means that no rule threw. `enrich()`
+reads and validates the `errors` of its input, and gives `errors: []` for axe results. An
+entry with no `errorName`, or an empty one, gets the name `Error`, as in the results of the
+engine.
 
 ## 5. Rules (v1)
 

@@ -194,7 +194,8 @@ Run `npm test`. A new check makes these tests fail, and each one needs a change:
 
 - Add a row to the core table or the extended table in
   [readiness.md](./readiness.md).
-- Change the number of checks where the docs give it: the README, `docs/ARCHITECTURE.md`,
+- Change the number of checks where the docs give it: the samples in the README and
+  `docs/cli.md`, `docs/ARCHITECTURE.md`,
   `docs/comparison.md` and `CHANGELOG.md`.
 - Add a line to `CHANGELOG.md` under a `## Unreleased` heading above the latest version.
   If the heading is not there, add it.
