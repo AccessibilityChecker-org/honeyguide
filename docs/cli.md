@@ -144,6 +144,12 @@ limits.
   from such a sheet.
 - `dom.stopped` is set when a limit stopped the DOM phase. The exit code is then 22.
 
+The DOM phase reads the page as a 1024 by 768 screen with scripts off. On 56 real pages it
+gives the findings that Chrome gives for the same bytes, except for 1 finding on 1 page.
+It follows an `@import` rule in a sheet of the page, and not in an imported sheet. It does
+not read a sheet that a script loads. For the page as a user gets it, load
+`honeyguide/browser-bundle` in a browser.
+
 ## Exit codes
 
 Each outcome has its own exit code, so a CI job can tell a low score from a site that the

@@ -23,7 +23,7 @@ after a network error, a timeout, or HTTP 502, 503 or 504. After HTTP 429, it tr
 one time when the wait is 5 seconds or less. [requests.md](./requests.md) lists the requests.
 
 Active probes (a live MCP session) run only with `{ probe: true }`. Five requests use
-the user-agent strings of real AI agents. `{ uaProbes: false }` or `--no-ua-probes` turns
+the user-agent strings of real AI agents. The requests do not come from the IP addresses of those providers. `{ uaProbes: false }` or `--no-ua-probes` turns
 them off.
 
 Each scan has limits, and the scanner checks each destination before it connects. The
