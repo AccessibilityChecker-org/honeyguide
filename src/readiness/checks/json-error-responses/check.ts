@@ -1,10 +1,8 @@
 import { parseJsonObject } from '../../../validate.js';
-import { PROTOCOL_PROBE_BYTES } from '../../limits.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
 import { hasApiSurface } from '../../analysis/api-surface.js';
 import { describeResponse } from '../../analysis/responses.js';
-import { carriesNoEvidence } from '../../../net/http-client.js';
-import { NO_API } from '../shared.js';
+import { NO_API, noteIfNoEvidence, probeBytes } from '../shared.js';
 
 async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
   if (!hasApiSurface(context)) return { status: 'na', evidence: NO_API };
@@ -14,11 +12,11 @@ async function jsonErrorResponses(context: ScanContext): Promise<CheckResult> {
     `${context.finalOrigin}/api/honeyguide-missing-${Date.now().toString(36)}`,
     {
       headers: { accept: 'application/json' },
-      maxBytes: Math.min(PROTOCOL_PROBE_BYTES, context.options.maxResponseBytes),
+      maxBytes: probeBytes(context),
     },
   );
   const response = await probes.apiError;
-  if (carriesNoEvidence(response.failure)) context.access.note(response.failure?.message);
+  noteIfNoEvidence(context, response);
 
   if (response.status === 0) {
     const reason = response.failure?.message ?? 'network error';

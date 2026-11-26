@@ -20,7 +20,6 @@ function agentUaReachability(context: ScanContext): CheckResult {
       evidence: `${describeResponse(context.page)} for the scanner (see http-accessibility), so this check does not apply`,
     };
   }
-  const site = context.origin;
 
   // A probe without an HTTP response cannot show a block: a WAF that resets connections gives the
   // same result.
@@ -29,7 +28,7 @@ function agentUaReachability(context: ScanContext): CheckResult {
     const names = noAnswer.map((probe) => probe.name).join(', ');
     return {
       status: 'partial',
-      evidence: `${site} gave no response to the agent user agents (${names}). The cause can be a block or a network fault.`,
+      evidence: `${context.origin} gave no response to the agent user agents (${names}). The cause can be a block or a network fault.`,
     };
   }
 
@@ -40,14 +39,15 @@ function agentUaReachability(context: ScanContext): CheckResult {
     const names = probes.map((probe) => probe.name).join(', ');
     return {
       status: 'pass',
-      evidence: `${site} answered each of the ${probes.length} agent user agents with the homepage (${names}). ${PROBE_ORIGIN_NOTE}`,
+      evidence: `${context.origin} answered each of the ${probes.length} agent user agents with the homepage (${names}). ${PROBE_ORIGIN_NOTE}`,
     };
   }
-  const describe = (): string =>
-    blocked.map((probe) => `${probe.name} (${describeAnswer(probe.response)})`).join(', ');
+  const listed = blocked
+    .map((probe) => `${probe.name} (${describeAnswer(probe.response)})`)
+    .join(', ');
   return {
     status: blocked.length < probes.length ? 'partial' : 'fail',
-    evidence: `${site} blocked ${blocked.length} of the ${probes.length} agent user agents: ${describe()}. ${PROBE_ORIGIN_NOTE}`,
+    evidence: `${context.origin} blocked ${blocked.length} of the ${probes.length} agent user agents: ${listed}. ${PROBE_ORIGIN_NOTE}`,
   };
 }
 

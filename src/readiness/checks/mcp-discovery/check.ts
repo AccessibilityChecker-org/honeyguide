@@ -1,11 +1,10 @@
-import { PROTOCOL_PROBE_BYTES } from '../../limits.js';
 import { probeOrigin } from '../../mcp/discovery.js';
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
 import { isUsefulJsonDocument } from '../../analysis/json.js';
 import { describeMissing } from '../../analysis/responses.js';
 import { storefrontMcp } from '../../analysis/storefront-mcp.js';
-import { carriesNoEvidence } from '../../../net/http-client.js';
 import { REQUIRED_FIELDS } from '../../required-fields.js';
+import { noteIfNoEvidence, probeBytes } from '../shared.js';
 
 async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   const { mcpJson, mcpCard, llms } = context.resources;
@@ -27,7 +26,6 @@ async function mcpDiscovery(context: ScanContext): Promise<CheckResult> {
   }
   const platform = storefrontMcp(context);
   if (platform !== null && platform.endpoint !== null) {
-    // The storefront names its endpoint in markup, but the standard discovery document is absent.
     return {
       status: 'partial',
       evidence: `a script on ${context.page.url} declares the MCP endpoint ${platform.endpoint} of ${platform.platform}, and the site has no discovery document: ${missing}`,
@@ -54,12 +52,12 @@ async function answersJsonRpc(context: ScanContext): Promise<boolean> {
     `${origin}/api/mcp`,
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     // The site chooses the redirect, so the POST request stays on the probe origin.
-    { maxBytes: PROTOCOL_PROBE_BYTES, noRetry: true, allowedOrigins: [origin] },
+    { maxBytes: probeBytes(context), noRetry: true, allowedOrigins: [origin] },
   );
   // The memo keeps the response, not the verdict, so each page scan records a rate-limited or
   // refused probe on its own recorder.
   const response = await probes.jsonRpc;
-  if (carriesNoEvidence(response.failure)) context.access.note(response.failure?.message);
+  noteIfNoEvidence(context, response);
   return response.ok && response.headers.text('content-type').includes('json');
 }
 

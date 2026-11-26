@@ -1,5 +1,4 @@
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
-import { finalUrl } from '../shared.js';
 
 /**
  * `max-age=0` removes an HSTS policy, so the header alone is not a pass.
@@ -21,7 +20,7 @@ function hstsMaxAge(headerValue: string): number | null {
 
 function httpsTransport(context: ScanContext): CheckResult {
   // An HTTPS URL that redirects to HTTP is not an HTTPS site.
-  const landed = finalUrl(context);
+  const landed = context.page.url;
   const servedOverHttps = landed.startsWith('https:');
   if (!servedOverHttps) {
     const downgraded = context.origin.startsWith('https:');

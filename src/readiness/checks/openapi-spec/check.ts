@@ -14,7 +14,7 @@ function openapiSpec(context: ScanContext): CheckResult {
       context.openapi.validationProblem === null
         ? ''
         : '. The document is not valid against the OpenAPI schema';
-    const unvalidated = unvalidatedNote(context.openapi, '; ');
+    const unvalidated = unvalidatedNote(context.openapi);
     return {
       status: 'pass',
       evidence: `${context.openapi.url} is an OpenAPI document with ${context.openapi.operationCount} operations${validity}${unvalidated}`,
