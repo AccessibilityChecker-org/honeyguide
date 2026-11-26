@@ -1,6 +1,6 @@
 # Validating Honeyguide against real AI agents
 
-The maintainers compare each DOM rule with the behavior of autonomous agents on live
+We compare each DOM rule with the behavior of autonomous agents on live
 sites. This document describes the method and the results.
 
 ## The loop
@@ -14,7 +14,7 @@ sites. This document describes the method and the results.
      for a new rule or a wider rule.
    - Possible false positive: a Honeyguide rule reported a barrier, and the agent
      completed the task.
-4. The maintainers add or change rules for the gaps, and run the loop again.
+4. We add or change rules for the gaps, and run the loop again.
 
 The recorded agent runs are not public. This repository does not contain them or the
 comparison tool.
@@ -46,7 +46,7 @@ the findings of a scanner. Later agent runs must record the element at that stag
 purpose is to find a rule that reports too many findings before a user sees that rule.
 
 The first corpus had 108 stores. The scan fetched 85 homepages, and 23 stores blocked the
-fetch. The maintainers removed the rule `duplicate-accessible-name`, which reported more
+fetch. We removed the rule `duplicate-accessible-name`, which reported more
 than 1,000 findings on one page. After the removal, no rule reported an extreme count for
 one store.
 

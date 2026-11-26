@@ -2,7 +2,7 @@
 
 ## Sample results
 
-The maintainers scanned these sites on 2026-11-17 with `npx honeyguide <site> --json`
+We scanned these sites on 2026-11-17 with `npx honeyguide <site> --json`
 (scoring version 3). A live site changes, so a new scan can give a different result.
 
 | Site                 | Score | Tier                      |

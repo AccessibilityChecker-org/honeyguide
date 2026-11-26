@@ -6,7 +6,7 @@ labels: bug, results
 
 ## URL
 
-The URL that you scanned. Use a public site, so that a maintainer can scan it too.
+The URL that you scanned. Use a public site, so that we can scan it too.
 
 ## Check
 

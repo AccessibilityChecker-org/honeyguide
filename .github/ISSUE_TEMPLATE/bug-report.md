@@ -18,8 +18,8 @@ What the docs or the README say should happen.
 
 ## Steps to reproduce
 
-The smallest set of steps that shows the fault. Use a public site, so that a maintainer
-can run the same steps.
+The smallest set of steps that shows the fault. Use a public site, so that we can run
+the same steps.
 
 ## Environment
 

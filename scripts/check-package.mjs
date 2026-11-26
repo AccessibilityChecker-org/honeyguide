@@ -41,7 +41,7 @@ const FORBIDDEN = [
 ];
 
 /**
- * The documented dependencies of the package. README, SECURITY.md and SPEC.md describe this list.
+ * The documented dependencies of the package. SECURITY.md and SPEC.md describe this list.
  * A new entry must change them too, so an addition fails here first.
  */
 const DOCUMENTED_DEPENDENCIES = [
@@ -57,7 +57,7 @@ const declared = Object.keys(pkg.dependencies ?? {}).sort();
 if (JSON.stringify(declared) !== JSON.stringify(DOCUMENTED_DEPENDENCIES)) {
   console.error(
     `package.json dependencies (${declared.join(', ')}) differ from the documented list ` +
-      `(${DOCUMENTED_DEPENDENCIES.join(', ')}). Update README.md, SECURITY.md, SPEC.md ` +
+      `(${DOCUMENTED_DEPENDENCIES.join(', ')}). Update SECURITY.md, SPEC.md ` +
       'and this script together.',
   );
   process.exit(1);

@@ -84,8 +84,8 @@ passed, and it did not measure the parser.
 
 ## Validating a property test
 
-A property test that cannot fail gives false confidence. For each property test, a
-maintainer put the original defect back into the code and made sure that the test failed.
+A property test that cannot fail gives false confidence. For each property test, we
+put the original defect back into the code and made sure that the test failed.
 The table gives the result at the time of each check. For a cost test, the result is a
 duration.
 
