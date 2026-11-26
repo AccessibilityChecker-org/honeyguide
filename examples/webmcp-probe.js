@@ -34,10 +34,22 @@ const probePage = async (url) => {
     // Give a late-loading bundle a moment to register its tools.
     await page.waitForTimeout(1000);
     const tools = await page.evaluate(async () => {
+      // The spec lists tools with getTools(). Earlier Chrome builds had
+      // listTools() on modelContext or on navigator.modelContextTesting.
       const mc = globalThis.document?.modelContext || globalThis.navigator?.modelContext;
-      if (!mc || typeof mc.listTools !== 'function') return [];
-      const listed = await mc.listTools();
-      return (listed || []).map((t) => ({ name: t.name, description: t.description }));
+      const testing = globalThis.navigator?.modelContextTesting;
+      const candidates = [
+        [mc, 'getTools'],
+        [mc, 'listTools'],
+        [testing, 'listTools'],
+      ];
+      const found = candidates.find(([owner, method]) => typeof owner?.[method] === 'function');
+      if (!found) return [];
+      const [owner, method] = found;
+      const listed = await owner[method]();
+      // From Chrome 160, each entry is a Tool object, not a plain dictionary.
+      // Copy the fields: JSON.stringify of a Tool gives {}.
+      return Array.from(listed || [], (t) => ({ name: t.name, description: t.description }));
     });
     return { tools };
   } finally {

@@ -6,6 +6,16 @@ Scoring weights and tier thresholds may be recalibrated in minor versions. The r
 format version (`version`), and this file lists each calibration change. Such a
 change increases the `scoringVersion` of the report.
 
+## Unreleased
+
+### Fixed
+
+- `examples/webmcp-probe.js` lists tools with `getTools()`, the method in the WebMCP
+  spec. It called `listTools()`, which current Chrome does not have, so the probe
+  reported no tools on every site. Older builds that have only `listTools()` still work.
+  The probe copies `name` and `description` from each entry, so it also works with
+  the `Tool` objects that Chrome 160 returns.
+
 ## 1.0.0
 
 First public release. Honeyguide has two layers. Both test if an AI agent can find, read
