@@ -9,7 +9,13 @@ import { isHiddenFromAccessibility, withScanMemo } from '../dom-utils.js';
 import type { HiddenCache } from '../dom-utils.js';
 import { rules as allRules } from '../registry.js';
 import type { AgentImpact, AxeImpact } from '../severity.js';
-import { assertKnownKeys, assertStringArray, isRecord, optionsObject } from '../validate.js';
+import {
+  assertKnownKeys,
+  assertStringArray,
+  describeValue,
+  isRecord,
+  optionsObject,
+} from '../validate.js';
 
 type ResultKind = 'pass' | 'fail' | 'incomplete';
 
@@ -123,9 +129,9 @@ function resolveScope(root: unknown): Scope {
   if (!isScannable(root)) {
     throw new InvalidArgumentError(
       'scanDom(root) must be a Document or Element. Received ' +
-        `${describeRoot(root)}. If you have an HTML string, parse it first ` +
+        `${describeValue(root)}. If you have an HTML string, parse it first ` +
         '(jsdom, Playwright, or the browser DOM).',
-      { details: { received: describeRoot(root) } },
+      { details: { received: describeValue(root) } },
     );
   }
 
@@ -143,13 +149,6 @@ function resolveScope(root: unknown): Scope {
     `scanDom(root) must be a Document or Element, received a node of type ${root.nodeType}.`,
     { details: { nodeType: root.nodeType } },
   );
-}
-
-function describeRoot(value: unknown): string {
-  if (value === null) return 'null';
-  if (typeof value === 'string') return 'a string';
-  if (Array.isArray(value)) return 'an array';
-  return `a ${typeof value}`;
 }
 
 /** Everything `scan` understands. A key outside this list is a caller mistake. */

@@ -4,6 +4,9 @@
 
 import { AbortedError, BudgetExceededError, DeadlineExceededError } from '../errors.js';
 
+/** The reason that the scan gives when the caller cancelled it. */
+export const SCAN_CANCELLED = 'the scan was cancelled';
+
 export interface ScanBudgetOptions {
   readonly deadlineMs: number;
   /** The total decoded response bytes that the scan may read. */
@@ -100,7 +103,7 @@ export class ScanBudget {
 
   /** The reason that the budget stopped, for the evidence of unmeasured checks. */
   get exhaustionReason(): string | null {
-    if (this.aborted) return 'the scan was cancelled';
+    if (this.aborted) return SCAN_CANCELLED;
     if (this.remainingMs === 0) return `the ${this.deadlineMs}ms scan deadline was reached`;
     if (this.requestsStopped) return 'the scan read the homepage only';
     if (this.requestsRemaining === 0) return `the ${this.maxRequests}-request budget was spent`;

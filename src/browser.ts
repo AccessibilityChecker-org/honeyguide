@@ -5,13 +5,12 @@
  *   const results = await page.evaluate(() => window.Honeyguide.scanDom(document));
  */
 
-import { scan as engineScan } from './core/engine.js';
 import type { DomScanOptions } from './core/engine.js';
 import { HONEYGUIDE_TAG } from './define-rule.js';
 import type { RuleMeta } from './define-rule.js';
+import { getRule, scanDom } from './index.js';
 import { meta, metaById, rules } from './registry.js';
 import type { EnrichedResults } from './results.js';
-import { enrich } from './results.js';
 import { AGENT_IMPACT } from './severity.js';
 import type { AgentImpact } from './severity.js';
 import { toAxePayload } from './adapters/axe.js';
@@ -61,7 +60,7 @@ export function scanSerializable(
   root?: Document | Element,
   options?: DomScanOptions,
 ): SerializableResults {
-  const results = enrich(engineScan(root, options));
+  const results = scanDom(root, options);
   return {
     url: typeof location === 'undefined' ? '' : location.href,
     violations: flatten(results.violations),
@@ -72,23 +71,12 @@ export function scanSerializable(
   };
 }
 
-/** Scan a Document or Element. The same as `scanDom` of the Node entry point. */
-export function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults {
-  return enrich(engineScan(root, options));
-}
-
-/** The metadata of a rule by id, with or without the `honeyguide-` prefix. */
-export function getRule(id: string): RuleMeta | null {
-  if (typeof id !== 'string') return null;
-  return metaById.get(id) ?? metaById.get(`${HONEYGUIDE_TAG}-${id}`) ?? null;
-}
-
 /** Register the Honeyguide rules on an axe instance that the page loaded. */
 export function configureAxe(axe: { configure(payload: AxeConfigurePayload): void }): void {
   axe.configure(toAxePayload());
 }
 
-export { AGENT_IMPACT, HONEYGUIDE_TAG, meta, metaById, rules, toAxePayload };
+export { AGENT_IMPACT, HONEYGUIDE_TAG, getRule, meta, metaById, rules, scanDom, toAxePayload };
 export type { AgentImpact, AxeConfigurePayload, EnrichedResults, RuleMeta, DomScanOptions };
 
 export { VERSION } from './version.js';

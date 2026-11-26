@@ -26,7 +26,11 @@ function getRule(id: string): RuleMeta | null;
 
 ### `scanDom`
 
-Scan a Document or Element. The same as `scanDom` of the Node entry point.
+Scan a Document or Element for agent-accessibility barriers. Synchronous, with no side effects.
+
+- `root`: a Document or Element. Defaults to the global `document`.
+- `options`: `{ rules }` restricts the run to those rule ids.
+- Throws `InvalidArgumentError`: when `root` or `options` is not valid.
 
 ```ts
 function scanDom(root?: Document | Element, options?: DomScanOptions): EnrichedResults;
