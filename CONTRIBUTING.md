@@ -139,6 +139,7 @@ PR.
 The maintainers that the repo lists manage Honeyguide. A decision follows the evidence and
 keeps the spec neutral. Propose a large change (a new rule category, or a change to the
 severity model) as an issue first. See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
+[docs/releasing.md](./docs/releasing.md) gives the steps of a release.
 
 ## Reporting a wrong result
 

@@ -6,9 +6,118 @@ Scoring weights and tier thresholds may be recalibrated in minor versions. The r
 carries its own format version, and any calibration change is listed here. Such a
 change increases the `scoringVersion` of the report.
 
-## Unreleased
+## 1.0.0
 
-### Added
+First public release. Two layers over one idea: can an AI agent find, read and use this
+website?
+
+### The readiness audit
+
+`honeyguide/readiness` and the `honeyguide` command. 37 site-level checks over up to five
+pages by default, scored 0-100 and mapped to a named tier: `agent-ready`, `operable`,
+`struggling`, `not-ready`.
+
+- **Scoring.** Core checks (75 points) are what every public site needs for agents to
+  reach and read it, and their weights sum to 75, which a test enforces. Extended checks
+  (25 points) cover agent-specific surfaces and are normalised over applicable checks
+  only, so a check that does not apply is `na` and never penalises. Emerging signals add
+  up to +5 for standards too new to require.
+- **The readable floor.** A site that is reachable and server-rendered never rates below
+  `operable`, whatever its score, and the report says when the floor was applied. Tiers
+  describe behaviour, and an agent can use a site it can read.
+- **Behavioural reachability.** The scanner fetches the homepage with the user agents of
+  five agents that fetch for a person (ChatGPT-User, Claude-User, Perplexity-User,
+  Google-Agent and meta-externalfetcher). It compares each answer with a baseline fetch,
+  because a robots.txt allow has no effect if the WAF returns 403 to the same user agents.
+  The requests do not come from the IP addresses of those providers.
+- **Interior-page sampling**, redirect-aware, so a site that server-renders only its front
+  door is caught.
+- **llms.txt quality**, not just presence: index format, balanced code fences, and whether
+  the links resolve to content.
+- **API surface checks**: OpenAPI presence and function-calling quality, OAuth and OIDC
+  discovery, machine-readable scopes, JSON error contracts. Applied only when an API
+  surface is detected.
+- **Commerce checks**: UCP and ACP discovery, a server-rendered cart, pricing
+  discoverability. Applied only on detected commerce surfaces. The pricing check also
+  applies to a site with an API.
+- **Live MCP quality suite** behind `--probe`: opens a real session and grades transport,
+  tool listing, descriptions, parameter schemas, naming, error handling and the resources
+  contract, plus a prompt-injection scan of the tool definitions. Score-neutral except one
+  emerging signal.
+- **Audience sub-scores** in every report: AI search, browser agents, tool agents,
+  shopping agents.
+- **Fix guidance on every finding**: an `impact` level, the standards the check measures
+  against, a `problem` sentence and ordered fix steps. Most checks also have a good
+  example that you can copy, and some have a bad example. The full catalog is importable
+  without running a scan (`GUIDANCE` from `honeyguide/readiness`).
+
+### The DOM rules
+
+`import { scanDom } from 'honeyguide'`. Eight element-level rules that run against a real
+document and name the exact node that will strand an agent, each with an `agentImpact`
+severity (blocker, serious, moderate, advisory). Synchronous, no network. The rules use
+one library, `dom-accessibility-api`, for accessible names. An optional one-line adapter
+(`honeyguide/axe`) registers them on an existing axe-core setup; axe-core is an optional
+peer dependency and is never bundled.
+
+Every rule was tested against a corpus of real browser-agent runs on 100+ live
+e-commerce sites, documented in [docs/validation.md](./docs/validation.md). After that
+test, the maintainers removed one rule that reported more than 1,000 findings on one
+page, scoped `input-missing-autocomplete` to checkout and address forms, and downgraded
+`disclosure-missing-expanded` to needs-review.
+
+### Safety
+
+The audit is a network client acting on your behalf, so it is bounded and it will not go
+where you did not send it. Full detail in [SECURITY.md](./SECURITY.md).
+
+- Every destination is resolved and classified before connecting. Loopback, private,
+  link-local, carrier-grade NAT, multicast, reserved, documentation and cloud-metadata
+  addresses are refused, across IPv4, IPv6, IPv4-mapped IPv6 and NAT64.
+- Redirects are followed manually and revalidated hop by hop, so a public origin cannot
+  redirect the scanner into a private network.
+- Response bodies are read as a stream against a byte counter and the reader is cancelled
+  at the cap. `Content-Length` is a hint and is never trusted.
+- A scan has a wall-clock deadline, a byte budget and a request budget, all configurable,
+  plus an `AbortSignal` for cancellation and a per-origin circuit breaker.
+- Nothing is POSTed unless you pass `--probe`. Under `--probe`, MCP endpoints named by the
+  target's own documents are contacted only when same-origin; calling a nonexistent tool
+  to grade the error contract is a second opt-in.
+
+### Engineering
+
+- TypeScript with `strict` and more compiler checks, for example
+  `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`. Types are generated from
+  the source, so they cannot drift from it.
+- Six runtime dependencies: parse5, robots-parser, dom-accessibility-api,
+  content-security-policy-parser, undici and `@apidevtools/swagger-parser`.
+  `scripts/check-package.mjs` fails the build if the list changes.
+- parse5 parses the server HTML, so the checks do not pattern-match it.
+- Public entry points validate their arguments and throw typed errors carrying stable
+  codes. Unknown options are an error rather than a silent no-op.
+- A check that cannot run reports `na` with `unmeasured: true` and an evidence string
+  saying why, never a failure. An unmeasured check gets no points, so a scan that
+  measured less never scores higher.
+- The package needs Node 24 or later. CI runs the tests on Node 24 and 26. The tests
+  include a security suite and property tests that keep the cost of hostile input
+  linear.
+
+### CLI
+
+`npx honeyguide <domain>` with `--json`, `--format`, `--sarif`, `--dom`,
+`--no-style-sheets`, `--probe`, `--probe-cross-origin`, `--probe-error-contract`,
+`--no-ua-probes`, `--allow-private-addresses`, `--timeout`, `--deadline`,
+`--fail-on=<tier|score>` and `--baseline`. `honeyguide explain <check-id>` prints the
+guidance of one check, and `honeyguide verify <domain> <check-id>` runs one check. The CI
+gate compares the tier the report actually shows, so it can never fail a result the tool
+itself called `operable`.
+
+### Changes before the first release
+
+These changes apply to the code that `main` had before the review, and that code was
+never on npm.
+
+#### Added
 
 - Each report has `scoringVersion`, and `honeyguide/readiness` exports the same number
   as `SCORING_VERSION`. It is 3 now. It increases when a weight, a point total, a tier
@@ -103,7 +212,7 @@ change increases the `scoringVersion` of the report.
   parseable YAML". A YAML document that the byte cap cuts passes `openapi-spec` when the
   part that the scan read has the version key. The package has no new dependency.
 
-### Changed
+#### Changed
 
 - `scanDom()` and `scanSerializable()` of `honeyguide/browser` throw `InvalidArgumentError`
   when no global `document` exists, as `scanDom()` of `honeyguide` does. Before, they threw
@@ -279,7 +388,7 @@ change increases the `scoringVersion` of the report.
 - The progress line of the CLI on stderr says "about 45 requests". Before, it said "about 45
   polite requests".
 
-### Fixed
+#### Fixed
 
 - The `html` of a finding escapes the text of an element that it cuts at 80 characters.
   Before, only shorter text was escaped.
@@ -399,98 +508,3 @@ change increases the `scoringVersion` of the report.
 - An "API Reference" heading in `llms.txt` does not make a site an API. The
   documentation of a library has that heading. A link to an API path, or one of the
   terms `openapi`, `graphql`, `REST API` and `API endpoint`, still does.
-
-## 1.0.0
-
-First public release. Two layers over one idea: can an AI agent find, read and use this
-website?
-
-### The readiness audit
-
-`honeyguide/readiness` and the `honeyguide` command. 37 site-level checks over up to five
-pages, scored 0-100 and mapped to a named tier: `agent-ready`, `operable`, `struggling`,
-`not-ready`.
-
-- **Scoring.** Core checks (75 points) are what every public site needs for agents to
-  reach and read it, and their weights sum to 75, which a test enforces. Extended checks
-  (25 points) cover agent-specific surfaces and are normalised over applicable checks
-  only, so a check that does not apply is `na` and never penalises. Emerging signals add
-  up to +5 for standards too new to require.
-- **The readable floor.** A site that is reachable and server-rendered never rates below
-  `operable`, whatever its score, and the report says when the floor was applied. Tiers
-  describe behaviour, and an agent can use a site it can read.
-- **Behavioural reachability.** The homepage is fetched _as_ ClaudeBot, GPTBot and
-  PerplexityBot and compared to a baseline, because a robots.txt allow means nothing if
-  the WAF returns 403 to the same user agents.
-- **Interior-page sampling**, redirect-aware, so a site that server-renders only its front
-  door is caught.
-- **llms.txt quality**, not just presence: index format, balanced code fences, and whether
-  the links resolve to content.
-- **API surface checks**: OpenAPI presence and function-calling quality, OAuth and OIDC
-  discovery, machine-readable scopes, JSON error contracts. Applied only when an API
-  surface is detected.
-- **Commerce checks**: UCP and ACP discovery, a server-rendered cart, pricing
-  discoverability. Applied only on detected commerce surfaces.
-- **Live MCP quality suite** behind `--probe`: opens a real session and grades transport,
-  tool listing, descriptions, parameter schemas, naming, error handling and the resources
-  contract, plus a prompt-injection scan of the tool definitions. Score-neutral except one
-  emerging signal.
-- **Audience sub-scores** in every report: AI search, browser agents, tool agents,
-  shopping agents.
-- **Fix guidance on every finding**: an `impact` level, the standards the check measures
-  against, a `problem` sentence, ordered fix steps and copyable good and bad examples. The
-  full catalog is importable without running a scan (`honeyguide/guidance`).
-
-### The DOM rules
-
-`import { scan }`. Eight element-level rules that run against a real document and name the
-exact node that will strand an agent, each with an `agentImpact` severity (blocker,
-serious, moderate, advisory). Synchronous, no network, no dependencies. An optional
-one-line adapter registers them on an existing axe-core setup; axe-core is an optional
-peer dependency and is never bundled.
-
-Every rule was developed against a corpus of real browser-agent runs on 100+ live
-e-commerce sites, documented in [docs/validation.md](./docs/validation.md). The corpus
-removed one rule that fired 1,000+ times per page on stores agents completed fine, scoped
-`input-missing-autocomplete` to real checkout forms, and downgraded
-`disclosure-missing-expanded` to needs-review.
-
-### Safety
-
-The audit is a network client acting on your behalf, so it is bounded and it will not go
-where you did not send it. Full detail in [SECURITY.md](./SECURITY.md).
-
-- Every destination is resolved and classified before connecting. Loopback, private,
-  link-local, carrier-grade NAT, multicast, reserved, documentation and cloud-metadata
-  addresses are refused, across IPv4, IPv6, IPv4-mapped IPv6 and NAT64.
-- Redirects are followed manually and revalidated hop by hop, so a public origin cannot
-  redirect the scanner into a private network.
-- Response bodies are read as a stream against a byte counter and the reader is cancelled
-  at the cap. `Content-Length` is a hint and is never trusted.
-- A scan has a wall-clock deadline, a byte budget and a request budget, all configurable,
-  plus an `AbortSignal` for cancellation and a per-origin circuit breaker.
-- Nothing is POSTed unless you pass `--probe`. Under `--probe`, MCP endpoints named by the
-  target's own documents are contacted only when same-origin; calling a nonexistent tool
-  to grade the error contract is a second opt-in.
-
-### Engineering
-
-- TypeScript with every strict compiler flag enabled. Types are generated from the source,
-  so they cannot drift from it.
-- Zero runtime dependencies in the published package.
-- Server HTML is parsed by a hand-written tolerant tokenizer and document model
-  (`honeyguide/html`), not pattern-matched.
-- Public entry points validate their arguments and throw typed errors carrying stable
-  codes. Unknown options are an error rather than a silent no-op.
-- A check that cannot run reports `na` with `unmeasured: true` and an evidence string
-  saying why, never a failure: a spent deadline is a fact about the scan, not a finding
-  about the site.
-- 214 tests, run on Node 18, 20, 22 and 24, including a security suite and a
-  hostile-input suite for the parser.
-
-### CLI
-
-`npx honeyguide <domain>` with `--json`, `--dom`, `--probe`, `--probe-cross-origin`,
-`--probe-error-contract`, `--no-ua-probes`, `--allow-private-addresses`, `--timeout`,
-`--deadline` and `--fail-on=<tier|score>`. The CI gate compares the tier the report
-actually shows, so it can never fail a result the tool itself called `operable`.
