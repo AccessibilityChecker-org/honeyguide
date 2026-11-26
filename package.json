@@ -58,7 +58,6 @@
     "dist",
     "src",
     "!src/**/*.test.ts",
-    "!src/readiness/checks/**/fixtures.ts",
     "bin",
     "SPEC.md",
     "README.md",

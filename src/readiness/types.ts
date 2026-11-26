@@ -31,7 +31,7 @@ export type AudienceKey =
   | 'api_tool_readiness'
   | 'agentic_commerce';
 
-/** The return value of a check. `runOneCheck` reports each other value as an unmeasured check. */
+/** The return value of a check. */
 export interface CheckResult {
   readonly status: CheckStatus;
   readonly evidence: string;

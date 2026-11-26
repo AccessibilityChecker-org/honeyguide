@@ -5,7 +5,8 @@
 
 import { InvalidArgumentError } from '../errors.js';
 import { CHECKS, TIER_ORDER, tierRank } from '../readiness/index.js';
-import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS } from '../readiness/limits.js';
+import { DEFAULT_TIMEOUT_MS } from '../net/defaults.js';
+import { DEFAULT_DEADLINE_MS } from '../readiness/limits.js';
 import type { ReadinessReport, Tier } from '../readiness/types.js';
 
 export type Gate =

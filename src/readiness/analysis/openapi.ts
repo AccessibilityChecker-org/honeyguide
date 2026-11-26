@@ -166,7 +166,7 @@ const LIST_TOO_LONG = 'a list of objects is longer than the scanner validates';
 async function costProblem(source: Readonly<Record<string, unknown>>): Promise<string | null> {
   let resolved: unknown;
   try {
-    resolved = await SwaggerParser.dereference(structuredClone(source) as never, OFFLINE_PARSE);
+    resolved = await SwaggerParser.dereference(JSON_DOCUMENT_URL, offlineParseOf(source));
   } catch (error) {
     // The library ended at `timeoutMs`. `validateDocument` names each other problem.
     return error instanceof Error && error.name === 'TimeoutError' ? TOO_MANY_VALUES : null;

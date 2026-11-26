@@ -11,7 +11,8 @@ import {
   assertStringArray,
   optionsObject,
 } from '../validate.js';
-import { DEFAULT_DEADLINE_MS, DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from './limits.js';
+import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from '../net/defaults.js';
+import { DEFAULT_DEADLINE_MS } from './limits.js';
 import type { ResolvedReadinessOptions, ScanProgress } from './types.js';
 
 /** The User-Agent of the requests of the scanner. */
@@ -145,17 +146,31 @@ export interface ValidatedOptions {
   readonly pinResolvedAddress: boolean;
 }
 
-function readBoolean(options: JsonRecord, key: string, fallback: boolean): boolean {
+/** The public function that a caller called, for the path in an argument error. */
+export type ScanEntry = 'checkReadiness' | 'scanOrigin' | 'scanPage' | 'verifyCheck';
+
+/** The options object of one call, with the label of that call for the path in an error. */
+interface LabelledOptions {
+  readonly options: JsonRecord;
+  /** For example `scanOrigin(options)`. */
+  readonly label: string;
+}
+
+function readBoolean({ options, label }: LabelledOptions, key: string, fallback: boolean): boolean {
   const value = options[key];
   if (value === undefined) return fallback;
-  assertBoolean(value, `checkReadiness(options).${key}`);
+  assertBoolean(value, `${label}.${key}`);
   return value;
 }
 
-function readNumber(options: JsonRecord, key: string, bounds: NumberBounds): number {
+function readNumber(
+  { options, label }: LabelledOptions,
+  key: string,
+  bounds: NumberBounds,
+): number {
   const value = options[key];
   if (value === undefined) return bounds.fallback;
-  assertNumberInRange(value, `checkReadiness(options).${key}`, {
+  assertNumberInRange(value, `${label}.${key}`, {
     min: bounds.min,
     max: bounds.max,
     integer: true,
@@ -169,25 +184,24 @@ interface NumberBounds {
   readonly max: number;
 }
 
-function buildPolicy(options: JsonRecord): UrlPolicy {
+function buildPolicy(input: LabelledOptions): UrlPolicy {
+  const { options, label } = input;
   const allowedHosts = options['allowedHosts'];
-  if (allowedHosts !== undefined) {
-    assertStringArray(allowedHosts, 'checkReadiness(options).allowedHosts');
-  }
+  if (allowedHosts !== undefined) assertStringArray(allowedHosts, `${label}.allowedHosts`);
   const resolveDns = options['resolveDns'];
-  if (resolveDns !== undefined) assertFunction(resolveDns, 'checkReadiness(options).resolveDns');
+  if (resolveDns !== undefined) assertFunction(resolveDns, `${label}.resolveDns`);
 
   return new UrlPolicy({
-    allowPrivateAddresses: readBoolean(options, 'allowPrivateAddresses', false),
-    requireDns: readBoolean(options, 'requireDns', true),
+    allowPrivateAddresses: readBoolean(input, 'allowPrivateAddresses', false),
+    requireDns: readBoolean(input, 'requireDns', true),
     ...(allowedHosts === undefined ? {} : { allowedHosts }),
     ...(resolveDns === undefined ? {} : { resolve: resolveDns as DnsResolver }),
   });
 }
 
-function resolveFetch(options: JsonRecord): typeof fetch {
+function resolveFetch({ options, label }: LabelledOptions): typeof fetch {
   const fetchOption = options['fetch'];
-  if (fetchOption !== undefined) assertFunction(fetchOption, 'checkReadiness(options).fetch');
+  if (fetchOption !== undefined) assertFunction(fetchOption, `${label}.fetch`);
   const chosen = (fetchOption ?? globalThis.fetch) as typeof fetch | undefined;
   if (typeof chosen !== 'function') {
     throw new TargetUnreachableError(
@@ -202,10 +216,10 @@ function resolveFetch(options: JsonRecord): typeof fetch {
  * of the caller is not a part of the scan, so its failure must not change the
  * report. The `catch` on the result is for a callback that returns a promise.
  */
-function progressCallback(options: JsonRecord): (progress: ScanProgress) => void {
+function progressCallback({ options, label }: LabelledOptions): (progress: ScanProgress) => void {
   const callback = options['onProgress'];
   if (callback === undefined) return () => undefined;
-  assertFunction(callback, 'checkReadiness(options).onProgress');
+  assertFunction(callback, `${label}.onProgress`);
   const notify = callback as (progress: ScanProgress) => unknown;
   return (progress) => {
     try {
@@ -216,55 +230,56 @@ function progressCallback(options: JsonRecord): (progress: ScanProgress) => void
   };
 }
 
-export function validateOptions(input: unknown): ValidatedOptions {
-  const options = optionsObject(input, 'checkReadiness(options)');
-  assertKnownKeys(options, KNOWN_OPTIONS, 'checkReadiness(options)');
+/** Validate the options of a call to `entry`. An argument error names `entry` in its path. */
+export function validateOptions(input: unknown, entry: ScanEntry): ValidatedOptions {
+  const label = `${entry}(options)`;
+  const options = optionsObject(input, label);
+  assertKnownKeys(options, KNOWN_OPTIONS, label);
+  const labelled: LabelledOptions = { options, label };
 
   const probePage = options['probePage'];
-  if (probePage !== undefined) assertFunction(probePage, 'checkReadiness(options).probePage');
+  if (probePage !== undefined) assertFunction(probePage, `${label}.probePage`);
 
   const probeEndpointHosts = options['probeEndpointHosts'];
   if (probeEndpointHosts !== undefined) {
-    assertStringArray(probeEndpointHosts, 'checkReadiness(options).probeEndpointHosts');
+    assertStringArray(probeEndpointHosts, `${label}.probeEndpointHosts`);
   }
 
   const userAgent = options['userAgent'];
-  if (userAgent !== undefined) {
-    assertNonEmptyString(userAgent, 'checkReadiness(options).userAgent');
-  }
+  if (userAgent !== undefined) assertNonEmptyString(userAgent, `${label}.userAgent`);
 
-  const totalBytes = readNumber(options, 'maxTotalBytes', LIMITS.maxTotalBytes);
-  const concurrent = readNumber(options, 'maxConcurrent', LIMITS.maxConcurrent);
-  const responseBytes = readNumber(options, 'maxResponseBytes', LIMITS.maxResponseBytes);
+  const totalBytes = readNumber(labelled, 'maxTotalBytes', LIMITS.maxTotalBytes);
+  const concurrent = readNumber(labelled, 'maxConcurrent', LIMITS.maxConcurrent);
+  const responseBytes = readNumber(labelled, 'maxResponseBytes', LIMITS.maxResponseBytes);
 
   const signal = options['signal'];
   if (signal !== undefined && !(signal instanceof AbortSignal)) {
-    throw new InvalidArgumentError('checkReadiness(options).signal must be an AbortSignal');
+    throw new InvalidArgumentError(`${label}.signal must be an AbortSignal`);
   }
 
   return {
-    fetchImpl: resolveFetch(options),
-    policy: buildPolicy(options),
+    fetchImpl: resolveFetch(labelled),
+    policy: buildPolicy(labelled),
     signal,
     userAgent: userAgent ?? DEFAULT_USER_AGENT,
     // Pinning replaces the transport, so it is off when the caller supplies a fetch.
     pinResolvedAddress:
-      readBoolean(options, 'pinResolvedAddress', true) && options['fetch'] === undefined,
+      readBoolean(labelled, 'pinResolvedAddress', true) && options['fetch'] === undefined,
     resolved: {
-      probe: readBoolean(options, 'probe', false),
-      probeAllowCrossOrigin: readBoolean(options, 'probeAllowCrossOrigin', false),
+      probe: readBoolean(labelled, 'probe', false),
+      probeAllowCrossOrigin: readBoolean(labelled, 'probeAllowCrossOrigin', false),
       probeEndpointHosts: (probeEndpointHosts ?? []).map((host) => host.toLowerCase().trim()),
-      probeCallUnknownTool: readBoolean(options, 'probeCallUnknownTool', false),
-      uaProbes: readBoolean(options, 'uaProbes', true),
-      timeoutMs: readNumber(options, 'timeoutMs', LIMITS.timeoutMs),
-      deadlineMs: readNumber(options, 'deadlineMs', LIMITS.deadlineMs),
+      probeCallUnknownTool: readBoolean(labelled, 'probeCallUnknownTool', false),
+      uaProbes: readBoolean(labelled, 'uaProbes', true),
+      timeoutMs: readNumber(labelled, 'timeoutMs', LIMITS.timeoutMs),
+      deadlineMs: readNumber(labelled, 'deadlineMs', LIMITS.deadlineMs),
       maxTotalBytes: totalBytes,
-      maxRequests: readNumber(options, 'maxRequests', LIMITS.maxRequests),
+      maxRequests: readNumber(labelled, 'maxRequests', LIMITS.maxRequests),
       maxConcurrent: concurrent,
       maxResponseBytes: affordableResponseCap(responseBytes, totalBytes, concurrent),
-      interiorPageLimit: readNumber(options, 'interiorPageLimit', LIMITS.interiorPageLimit),
+      interiorPageLimit: readNumber(labelled, 'interiorPageLimit', LIMITS.interiorPageLimit),
       homepageOnly: false,
-      onProgress: progressCallback(options),
+      onProgress: progressCallback(labelled),
       probePage: (probePage ?? null) as ResolvedReadinessOptions['probePage'],
     },
   };

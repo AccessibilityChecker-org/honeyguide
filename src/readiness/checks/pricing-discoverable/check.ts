@@ -3,10 +3,9 @@ import { hasApiSurface } from '../../analysis/api-surface.js';
 import { looksLikeCommerce } from '../../analysis/commerce.js';
 import { isCatchAllPage, pageDocument } from '../../analysis/pages.js';
 import { describeMissing } from '../../analysis/responses.js';
+import { CONTENT_PAGE_MIN_CHARS } from '../../limits.js';
 
 const OFFER_TYPES = /^(?:Offer|AggregateOffer)$/i;
-
-const PRICING_PAGE_MIN_CHARS = 200;
 
 function pricingDiscoverable(context: ScanContext): CheckResult {
   if (!hasApiSurface(context) && !looksLikeCommerce(context)) {
@@ -20,7 +19,7 @@ function pricingDiscoverable(context: ScanContext): CheckResult {
   const { pricing } = context.resources;
   const url = context.page.url;
   const pricingIsReal = pricing.ok && !isCatchAllPage(context, pricing);
-  if (pricingIsReal && pageDocument(pricing).text.length >= PRICING_PAGE_MIN_CHARS) {
+  if (pricingIsReal && pageDocument(pricing).text.length >= CONTENT_PAGE_MIN_CHARS) {
     return {
       status: 'pass',
       evidence: `${pricing.requestedUrl} answered with a page that has content of its own`,

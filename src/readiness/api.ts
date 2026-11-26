@@ -1,11 +1,10 @@
 import { InvalidArgumentError, TargetUnreachableError } from '../errors.js';
 import { assertNonEmptyString } from '../validate.js';
-import { nowIso } from './analysis/time.js';
 import { CHECKS } from './checks/registry.js';
 import { buildPageContext } from './context.js';
 import type { OriginContext } from './context.js';
 import { validateOptions } from './options.js';
-import type { ReadinessOptions } from './options.js';
+import type { ReadinessOptions, ScanEntry } from './options.js';
 import { runCheckAt } from './pipeline/check-runner.js';
 import { originPhase } from './pipeline/origin-step.js';
 import { pageReport, rateLimitWarnings } from './pipeline/page-report.js';
@@ -19,7 +18,12 @@ import type {
 
 /** Normalise a bare domain or a URL into an origin. */
 export function normaliseSite(site: unknown): string {
-  assertNonEmptyString(site, 'checkReadiness(site)');
+  return siteOrigin(site, 'normaliseSite');
+}
+
+/** The origin of `site`. An argument error names `entry` in its path. */
+function siteOrigin(site: unknown, entry: ScanEntry | 'normaliseSite'): string {
+  assertNonEmptyString(site, `${entry}(site)`);
   const trimmed = site.trim();
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
@@ -44,8 +48,8 @@ export async function checkReadiness(
   site: string,
   options?: ReadinessOptions,
 ): Promise<ReadinessReport> {
-  const validated = validateOptions(options);
-  const origin = normaliseSite(site);
+  const validated = validateOptions(options, 'checkReadiness');
+  const origin = siteOrigin(site, 'checkReadiness');
   return withTransport(validated, async (http) => {
     const originContext = await originPhase(http, origin, validated.resolved);
     return pageReport(http, {
@@ -64,15 +68,15 @@ export async function checkReadiness(
  * @throws the same errors as `checkReadiness`.
  */
 export async function scanOrigin(site: string, options?: ReadinessOptions): Promise<OriginScan> {
-  const validated = validateOptions(options);
-  const origin = normaliseSite(site);
+  const validated = validateOptions(options, 'scanOrigin');
+  const origin = siteOrigin(site, 'scanOrigin');
   return withTransport(validated, async (http) => {
     const context = await originPhase(http, origin, validated.resolved);
     const snapshot = http.budget.snapshot();
     return {
       origin: context.origin,
       finalOrigin: context.finalOrigin,
-      checkedAt: nowIso(),
+      checkedAt: new Date().toISOString(),
       coverage: {
         pagesSampled: 1 + context.readable.length,
         requestsMade: snapshot.requestsMade,
@@ -97,7 +101,7 @@ export async function scanPage(
   origin: OriginScan,
   options?: ReadinessOptions,
 ): Promise<ReadinessReport> {
-  const validated = validateOptions(options);
+  const validated = validateOptions(options, 'scanPage');
   const pageUrl = pageOn(url, origin.origin);
   const resolved: ResolvedReadinessOptions = {
     ...validated.resolved,
@@ -132,8 +136,8 @@ export async function verifyCheck(
   checkId: string,
   options?: ReadinessOptions,
 ): Promise<CheckVerification> {
-  const validated = validateOptions(options);
-  const origin = normaliseSite(site);
+  const validated = validateOptions(options, 'verifyCheck');
+  const origin = siteOrigin(site, 'verifyCheck');
   const position = CHECKS.findIndex((check) => check.id === checkId);
   const definition = CHECKS[position];
   if (definition === undefined) {

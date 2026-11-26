@@ -10,7 +10,6 @@ import { roundToTenth, scoreBuckets } from '../scoring/buckets.js';
 import { computeProfiles } from '../scoring/profiles.js';
 import { applyTier } from '../scoring/tiers.js';
 import { SCORING_VERSION } from '../scoring/version.js';
-import { nowIso } from '../analysis/time.js';
 import type {
   PageProbeResult,
   ReadinessReport,
@@ -73,7 +72,7 @@ export async function pageReport(http: HttpClient, scan: PageScan): Promise<Read
     site: originContext.origin,
     finalUrl: new URL(response.url).href,
     ...(isHomepage ? {} : { page: pageUrl }),
-    checkedAt: nowIso(),
+    checkedAt: new Date().toISOString(),
     access: 'ok',
     score,
     tier,

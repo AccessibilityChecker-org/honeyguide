@@ -340,7 +340,7 @@ interface CheckGuidance {
 
 ### `CheckResult`
 
-The return value of a check. `runOneCheck` reports each other value as an unmeasured check.
+The return value of a check.
 
 ```ts
 interface CheckResult {

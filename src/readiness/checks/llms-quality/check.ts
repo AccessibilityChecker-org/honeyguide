@@ -1,6 +1,8 @@
 import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import { linkTargets } from '../../analysis/markdown.js';
 import { pageDocument } from '../../analysis/pages.js';
 import { looksLikeText } from '../../analysis/responses.js';
+import { CONTENT_PAGE_MIN_CHARS } from '../../limits.js';
 import { noteIfNoEvidence, probeBytes } from '../shared.js';
 
 const LLMS_MAX_CHARS = 30_000;
@@ -62,19 +64,15 @@ function isSameOrigin(href: string, origin: string): boolean {
   return URL.parse(href)?.origin === origin;
 }
 
-/** The absolute URLs in markdown links. Sliced: a greedy `[^)\s]+` backtracks from each `](`. */
+/** The absolute URLs in Markdown links. */
 function markdownLinks(body: string): string[] {
   const links: string[] = [];
-  let at = 0;
-  for (;;) {
-    at = body.indexOf('](', at);
-    if (at === -1) return links;
-    const close = body.indexOf(')', at + 2);
-    if (close === -1) return links;
-    const target = body.slice(at + 2, close);
-    if (/^https?:\/\//i.test(target) && !/[\s)]/.test(target)) links.push(target);
-    at = close + 1;
+  for (const line of body.split('\n')) {
+    for (const { target, closed } of linkTargets(line)) {
+      if (closed && /^https?:\/\//i.test(target) && !/\s/.test(target)) links.push(target);
+    }
   }
+  return links;
 }
 
 /** The number of code fence lines. Line by line: `/^\s*(?:```|~~~)/gm` is quadratic. */
@@ -101,9 +99,6 @@ function formatProblems(body: string, links: readonly string[]): string[] {
   return problems;
 }
 
-/** The rendered text that a linked page needs before an agent without rendering can use it. */
-const LINKED_PAGE_MIN_CHARS = 200;
-
 /**
  * Probe the linked documents and report those that an agent cannot read. A 200 with a JavaScript
  * shell is not the linked content. The probes run in parallel: the HTTP gate limits the requests
@@ -124,7 +119,7 @@ async function probeLinks(context: ScanContext, links: readonly string[]): Promi
       // A probe that the budget of an earlier scan refused is not evidence here.
       noteIfNoEvidence(context, probe);
       if (!probe.ok || probe.body === '') return href;
-      const readable = pageDocument(probe).text.length >= LINKED_PAGE_MIN_CHARS;
+      const readable = pageDocument(probe).text.length >= CONTENT_PAGE_MIN_CHARS;
       return readable ? null : href;
     }),
   );

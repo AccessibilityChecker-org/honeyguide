@@ -2,7 +2,8 @@ import { HtmlDocument } from '../../html/document.js';
 import type { HtmlElement } from '../../html/document.js';
 import type { HttpResponse } from '../../net/http-client.js';
 import type { ScanContext } from '../types.js';
-import { PAGE_TEXT_SAMPLE_CHARS } from '../limits.js';
+/** The characters of the main text that tell one page from another, and are cheap to compare. */
+const PAGE_TEXT_SAMPLE_CHARS = 2000;
 
 /** Normalised page text, to tell one page from another. */
 export function normalisedText(response: HttpResponse): string {
@@ -34,12 +35,6 @@ export function isCatchAllPage(context: ScanContext, response: HttpResponse): bo
   }
   return body === normalisedText(context.originHome);
 }
-
-/**
- * The least `mainText` that a trust page needs. A shared menu makes all pages look alike, and a
- * real contact page has a few hundred characters of address, hours and email.
- */
-export const TRUST_PAGE_MIN_CHARS = 200;
 
 /** The elements with an attribute, except those inside a code-sample container. */
 export function elementsWithAttribute(

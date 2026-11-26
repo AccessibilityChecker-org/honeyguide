@@ -1,6 +1,8 @@
 import { isRecord } from '../../validate.js';
 import type { ScanContext } from '../types.js';
-import { MAX_TOOLS_ARRAY_CHARS } from '../limits.js';
+
+/** The characters of a `tools` array in which the scan looks for the closing bracket. */
+const MAX_TOOLS_ARRAY_CHARS = 1_000_000;
 
 /** What a storefront platform declares inline about its MCP and WebMCP support. */
 export interface StorefrontMcp {

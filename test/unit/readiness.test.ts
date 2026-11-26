@@ -18,9 +18,11 @@ import {
   SCORING_VERSION,
   TIERS,
   checkReadiness,
+  normaliseSite,
   scanOrigin,
   scanPage,
   tierForScore,
+  verifyCheck,
 } from '../../src/readiness/index.js';
 import { isChallengePage } from '../../src/readiness/bot-protection.js';
 import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
@@ -969,6 +971,22 @@ describe('readiness: option validation', () => {
       honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: undefined }),
     );
   });
+
+  it('names the function that the caller called in the path of an argument error', async () => {
+    await assert.rejects(
+      // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+      () => scanOrigin('example.com', { fetch: validFetch, probe: 'yes' }),
+      honeyguideError('INVALID_ARGUMENT', { path: 'scanOrigin(options).probe' }),
+    );
+    await assert.rejects(
+      () => verifyCheck('   ', 'llms-txt', { fetch: validFetch }),
+      honeyguideError('INVALID_ARGUMENT', { path: 'verifyCheck(site)' }),
+    );
+    assert.throws(
+      () => normaliseSite(42),
+      honeyguideError('INVALID_ARGUMENT', { path: 'normaliseSite(site)' }),
+    );
+  });
 });
 
 describe('readiness: robots.txt parsing', () => {
@@ -1329,6 +1347,17 @@ describe('readiness: the page text that a check reads', () => {
       await evidence(199),
       /1 of the 2 links that the scanner requested gave no readable content: https:/,
     );
+  });
+
+  it('reads the llms.txt link on the line after a link with no closing parenthesis', async () => {
+    const report = await scanRoutes('https://store.example', {
+      ...GOOD_ROUTES,
+      '/llms.txt': {
+        chunks: ['# Example Store\n\n- [Broken](/missing\n- [Docs](https://store.example/docs)\n'],
+      },
+    });
+
+    assert.match(requireCheck(report, 'llms-quality').evidence, /has 1 links/);
   });
 
   it('reads no content from the body of an error page', async () => {

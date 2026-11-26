@@ -209,6 +209,29 @@ describe('redirect to another site: the trust pages', () => {
     );
   });
 
+  it('leaves the trust pages of the typed host unmeasured when its missing-path probe gets no answer', async () => {
+    // The verdict compares each page of the typed host with that probe. Without
+    // an answer to the probe, a page can be the 404 page of the host.
+    const named: Routes = {
+      '/': redirect(`${OTHER}/`),
+      '/privacy': html(page('Privacy')),
+      '/contact-us': html(page('Contact')),
+    };
+    const limitedProbe = new Proxy(named, {
+      get: (routes, path: string) =>
+        path.startsWith('/honeyguide-probe-') ? { status: 429 } : routes[path],
+    });
+    const { report } = await scan(SITE, {
+      [SITE]: limitedProbe,
+      [OTHER]: { '/': html(page('Player')) },
+    });
+
+    const trust = requireCheck(report, 'trust-pages');
+    assert.equal(trust.status, 'na');
+    assert.equal(trust.unmeasured, true);
+    assert.match(trust.evidence, /rate limited \(HTTP 429\)/);
+  });
+
   it('does not count a page of the typed host that redirects to another site', async () => {
     const third = 'https://help.third.example';
     const { report, requests } = await scan(SITE, {

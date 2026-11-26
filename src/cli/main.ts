@@ -17,7 +17,8 @@ import {
 import type { HoneyguideError, HoneyguideErrorCode } from '../errors.js';
 import { checkReadiness, verifyCheck } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
-import { DEFAULT_DEADLINE_MS, DEFAULT_TIMEOUT_MS } from '../readiness/limits.js';
+import { DEFAULT_TIMEOUT_MS } from '../net/defaults.js';
+import { DEFAULT_DEADLINE_MS } from '../readiness/limits.js';
 import type {
   CheckCategory,
   CheckStatus,
@@ -97,7 +98,7 @@ export interface MainDependencies {
   readonly progress?: ProgressWriter | null;
   readonly colour?: boolean;
   /** A transport in place of the default, which pins DNS answers and ignores `globalThis.fetch`. */
-  readonly fetch?: FetchLike;
+  readonly fetch?: typeof fetch;
   /** Stops the scan. The bin shim aborts it on SIGINT. */
   readonly signal?: AbortSignal;
   readonly domChild?: DomChildOverrides;
@@ -245,7 +246,7 @@ const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
 function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): ReadinessOptions {
   const { fetch: transport, signal } = dependencies;
   return {
-    ...(transport === undefined ? {} : { fetch: transport as typeof fetch }),
+    ...(transport === undefined ? {} : { fetch: transport }),
     ...(signal === undefined ? {} : { signal }),
     probe: args.probe,
     probeAllowCrossOrigin: args.probeAllowCrossOrigin,

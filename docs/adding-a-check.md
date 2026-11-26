@@ -29,7 +29,7 @@ the check.
 | The definition          | `check.ts` in the folder                                                                              |
 | The guidance            | `guidance.ts` in the folder                                                                           |
 | The tests               | `check.test.ts` in the folder                                                                         |
-| The fixtures            | `fixtures.ts` in the folder, when the tests serve long documents                                      |
+| The fixtures            | `test/support/fixtures.ts`, when the tests serve long documents                                       |
 | The audience            | `audiences` in the definition                                                                         |
 | The entry in the lists  | Two imports, and one entry each in `DEFINITIONS` and `GUIDANCE` in `src/readiness/checks/registry.ts` |
 | A document to fetch     | `RESOURCE_PATHS` in `src/readiness/types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts`      |

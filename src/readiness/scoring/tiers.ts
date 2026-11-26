@@ -1,4 +1,3 @@
-import { TIER_MINIMUM_SCORE } from '../limits.js';
 import type { CheckId, CheckStatus, ReadinessCheck, Tier } from '../types.js';
 
 /** One tier, with the lowest score that reaches it. */
@@ -12,9 +11,9 @@ const NOT_READY: TierBand = { minimum: 0, id: 'not-ready', label: 'Not agent-rea
 
 /** Score to named tier, best first. Thresholds are Honeyguide's own calibration. */
 export const TIERS: readonly TierBand[] = [
-  { minimum: TIER_MINIMUM_SCORE['agent-ready'], id: 'agent-ready', label: 'Agent-ready' },
-  { minimum: TIER_MINIMUM_SCORE.operable, id: 'operable', label: 'Operable with friction' },
-  { minimum: TIER_MINIMUM_SCORE.struggling, id: 'struggling', label: 'Agents will struggle' },
+  { minimum: 85, id: 'agent-ready', label: 'Agent-ready' },
+  { minimum: 65, id: 'operable', label: 'Operable with friction' },
+  { minimum: 40, id: 'struggling', label: 'Agents will struggle' },
   NOT_READY,
 ];
 

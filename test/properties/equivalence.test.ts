@@ -31,7 +31,7 @@ import type { ScanContext } from '../../src/readiness/types.js';
 import { partialResponse, partialContext } from '../support/readiness.js';
 
 /** The pattern that `linkTargetMentionsApi` must agree with. */
-const LINK_TARGET_REGEX = /\]\([^)\n]{0,2048}\bapi\b/i;
+const LINK_TARGET_REGEX = /\]\([^)\n]*\bapi\b/i;
 
 function contextFor(body: string): ScanContext {
   const response = partialResponse({
@@ -72,7 +72,7 @@ function contextFor(body: string): ScanContext {
   });
 }
 
-describe('equivalence: the bounded link-target scan', () => {
+describe('equivalence: the link-target scan', () => {
   it('agrees with the regex it replaced on every realistic llms.txt line', () => {
     const lines = [
       '- [API reference](/docs/api): our REST API.',
@@ -88,10 +88,9 @@ describe('equivalence: the bounded link-target scan', () => {
       'no links at all',
       '- [a](b) - [c](api)',
       '- [a](api) - [c](b)',
-      // A word boundary before `api`: `xapi` has none, so both implementations return false on such
-      // a line and the test does not reach the limit.
-      `- [Past the bound](${'x'.repeat(3_000)}/api)`,
-      `- [Just inside](${'x'.repeat(2_000)}/api)`,
+      // The scan has no length limit for a target.
+      `- [Long](${'x'.repeat(3_000)}/api)`,
+      `- [Long, no close](${'x'.repeat(3_000)}/api`,
       `- [Well inside](${'x'.repeat(100)}/api)`,
     ];
 
@@ -104,12 +103,10 @@ describe('equivalence: the bounded link-target scan', () => {
       }
     }
 
-    // The reference pattern has the same limit of 2,048 characters, so the two must agree on each
-    // of these inputs.
     assert.deepEqual(
       divergences,
       [],
-      `the bounded scan disagrees with the regex:\n  ${divergences.join('\n  ')}`,
+      `the link-target scan disagrees with the regex:\n  ${divergences.join('\n  ')}`,
     );
   });
 });

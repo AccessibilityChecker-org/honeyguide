@@ -26,7 +26,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/types/**', 'src/**/*.test.ts', 'src/**/fixtures.ts'],
+      exclude: ['src/types/**', 'src/**/*.test.ts'],
       reporter: ['text', ['text', { file: 'coverage.txt', maxCols: NO_COLUMN_LIMIT }], 'html'],
     },
   },
