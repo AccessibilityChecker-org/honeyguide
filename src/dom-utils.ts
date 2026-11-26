@@ -1,9 +1,7 @@
 /**
  * DOM helpers for the element-level rules, for a browser and for jsdom, which has no layout.
  *
- * `document.body` and `ownerDocument` can be null in a document that Honeyguide did not build. So
- * the runtime guards stay, and .oxlintrc.json turns off the lint rule that calls them redundant
- * here.
+ * `document.body` can be null in a document that Honeyguide did not build. Read it with `bodyOf`.
  */
 
 import { computeAccessibleName, isSubtreeInaccessible } from 'dom-accessibility-api';
@@ -39,6 +37,11 @@ const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
   'searchbox',
   'treeitem',
 ]);
+
+/** The DOM types call `body` non-null, but a document with no body has null. */
+export function bodyOf(doc: Document): HTMLElement | null {
+  return doc.body;
+}
 
 export function tagName(node: Element): string {
   return (node.tagName || '').toLowerCase();
@@ -245,7 +248,7 @@ function subtreeInaccessible(element: Element): boolean {
     if (getComputedStyle(element).visibility !== 'hidden') return false;
     // The computed value is inherited: a root that hides the page until its script runs gives
     // `hidden` to each element.
-    const { body } = element.ownerDocument;
+    const body = bodyOf(element.ownerDocument);
     if (body === null || getComputedStyle(body).visibility !== 'hidden') return true;
     return (element as Partial<HTMLElement>).style?.visibility === 'hidden';
   } catch {
@@ -349,8 +352,8 @@ export function looksClickableByCursor(node: Element): boolean | undefined {
 
 /** The length of the rendered text, without script, style, noscript, template and hidden text. */
 export function visibleTextLength(doc: Document): number {
-  const body = doc.body;
-  if (body == null) return 0;
+  const body = bodyOf(doc);
+  if (body === null) return 0;
   // The walk reads the page in place: an insert in jsdom costs the depth of the node.
   const walker = doc.createTreeWalker(body, SHOW_ELEMENTS_AND_TEXT, (node) =>
     node.nodeType === ELEMENT_NODE && isUnrendered(node as Element) ? FILTER_REJECT : FILTER_ACCEPT,

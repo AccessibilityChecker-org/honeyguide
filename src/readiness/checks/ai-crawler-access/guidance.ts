@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const aiCrawlerAccessGuidance: GuidanceEntry = {
   problem: 'robots.txt disallows AI crawlers',

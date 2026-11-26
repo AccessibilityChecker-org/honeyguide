@@ -184,7 +184,24 @@ interface EnrichedResults {
   readonly incomplete: EnrichedFinding[];
   readonly passes: EnrichedFinding[];
   readonly inapplicable: EnrichedFinding[];
+  /** The rules that threw during the scan. Empty for the results of axe. */
+  readonly errors: readonly RuleError[];
   readonly honeyguide: ResultsSummary;
+}
+```
+
+### `RuleError`
+
+A rule that threw during a scan. The scan goes on, and the node of the error is in no result
+list, so the normal message of the rule makes no claim about it.
+
+```ts
+interface RuleError {
+  readonly ruleId: string;
+  /** The CSS path of the node. `null` when the selector or `matches` of the rule threw. */
+  readonly target: string | null;
+  /** The `name` of the thrown value, or `'Error'` when the value has no string `name`. */
+  readonly errorName: string;
 }
 ```
 
@@ -218,6 +235,8 @@ interface SerializableResults {
   readonly incomplete: readonly SerializableFinding[];
   readonly passes: readonly string[];
   readonly inapplicable: readonly string[];
+  /** The rules that threw during the scan. */
+  readonly errors: readonly RuleError[];
   readonly summary: EnrichedResults['honeyguide'];
 }
 ```

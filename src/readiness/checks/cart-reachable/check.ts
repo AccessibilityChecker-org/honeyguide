@@ -1,5 +1,5 @@
 import { isChallengePage } from '../../bot-protection.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { looksLikeCommerce } from '../../analysis/commerce.js';
 import { isCatchAllPage, pageDocument } from '../../analysis/pages.js';
 import { describeResponse } from '../../analysis/responses.js';

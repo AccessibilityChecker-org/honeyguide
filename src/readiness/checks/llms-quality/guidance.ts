@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const llmsQualityGuidance: GuidanceEntry = {
   problem: 'llms.txt is not a short list of links to the important pages',

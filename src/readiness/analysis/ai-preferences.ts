@@ -8,7 +8,7 @@
  *   https://datatracker.ietf.org/doc/html/draft-ietf-aipref-vocab-08
  */
 
-import type { ScanContext } from '../types.js';
+import type { ScanContext } from '../scan-types.js';
 
 /** The categories of vocab-08, section 4. A reader ignores each other label. */
 const CATEGORIES = ['train-ai', 'ai-use', 'search'] as const;

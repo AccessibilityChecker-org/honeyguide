@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const semanticLandmarksGuidance: GuidanceEntry = {
   problem: 'The page has no landmarks, so an agent cannot tell the content from the navigation',

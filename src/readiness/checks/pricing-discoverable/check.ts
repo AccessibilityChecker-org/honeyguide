@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { hasApiSurface } from '../../analysis/api-surface.js';
 import { looksLikeCommerce } from '../../analysis/commerce.js';
 import { isCatchAllPage, pageDocument } from '../../analysis/pages.js';

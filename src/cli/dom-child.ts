@@ -34,9 +34,24 @@ export interface DomFindings {
     targets: readonly string[];
   }[];
   readonly incomplete: readonly { id: string; nodes: number }[];
+  /** The rules that threw, with the number of errors. Only present when a rule threw. */
+  readonly errors?: readonly DomRuleErrors[];
   readonly readStyleSheets: number;
   /** The external style sheets that a browser applies and this scan did not read. */
   readonly unreadStyleSheets: number;
+}
+
+/** The errors of one rule: each is a node or a candidate list that the rule could not test. */
+export interface DomRuleErrors {
+  readonly id: string;
+  readonly count: number;
+}
+
+/** The errors of the scan, one entry for each rule, in the order of the first error. */
+function errorsByRule(errors: readonly { readonly ruleId: string }[]): DomRuleErrors[] {
+  const counts = new Map<string, number>();
+  for (const error of errors) counts.set(error.ruleId, (counts.get(error.ruleId) ?? 0) + 1);
+  return [...counts].map(([id, count]) => ({ id, count }));
 }
 
 /**
@@ -114,6 +129,7 @@ async function scanPage(
       ? await loadStyleSheets(doc, sheetFromCommand)
       : { read: 0, unread: countStyleSheets(doc) };
     const results = scanDom(doc);
+    const errors = errorsByRule(results.errors);
     return {
       violations: results.violations.map((finding) => ({
         id: finding.id,
@@ -125,6 +141,8 @@ async function scanPage(
         id: finding.id,
         nodes: finding.nodes.length,
       })),
+      // Only when a rule threw, so the output of a scan without errors stays the same.
+      ...(errors.length > 0 ? { errors } : {}),
       readStyleSheets: sheets.read,
       unreadStyleSheets: sheets.unread,
     };

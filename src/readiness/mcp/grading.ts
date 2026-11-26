@@ -1,5 +1,6 @@
 import { asRecord, asString } from '../../validate.js';
-import type { CheckStatus, McpQualityCheck, McpReport, ScanContext } from '../types.js';
+import type { CheckStatus, McpQualityCheck, McpReport } from '../report.js';
+import type { ScanContext } from '../scan-types.js';
 import type { RpcOutcome } from './rpc.js';
 import { rpc } from './rpc.js';
 import type { Session } from './session.js';

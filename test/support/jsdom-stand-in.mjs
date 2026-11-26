@@ -11,6 +11,8 @@
  *   sends the ID of its process. The connection closes when the process ends.
  * - `?stderr=<text>`: the parse writes this text to stderr.
  * - `?exit=<code>`: the parse ends its process with this exit code.
+ * - `?throwing=<selector>`: each element that matches the selector gets a
+ *   `parentElement` getter that throws, as a hostile page script can give.
  */
 import { once } from 'node:events';
 import { connect } from 'node:net';
@@ -35,6 +37,16 @@ export class JSDOM extends Installed {
     if (code !== null) process.exit(Number(code));
     while (query.has('endless'));
     super(html, options);
+    const throwing = query.get('throwing');
+    if (throwing !== null) {
+      for (const element of this.window.document.querySelectorAll(throwing)) {
+        Object.defineProperty(element, 'parentElement', {
+          get() {
+            throw new TypeError('page getter');
+          },
+        });
+      }
+    }
     const major = query.get('major');
     if (major === null) return;
     Object.defineProperty(this.window.navigator, 'userAgent', {

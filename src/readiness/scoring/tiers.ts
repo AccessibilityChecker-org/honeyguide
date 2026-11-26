@@ -1,4 +1,4 @@
-import type { CheckId, CheckStatus, ReadinessCheck, Tier } from '../types.js';
+import type { CheckId, CheckStatus, ReadinessCheck, Tier } from '../report.js';
 
 /** One tier, with the lowest score that reaches it. */
 export interface TierBand {

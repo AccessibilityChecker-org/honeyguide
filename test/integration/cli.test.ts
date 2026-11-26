@@ -224,6 +224,76 @@ describe('CLI: --dom says what it cannot measure without a browser', () => {
   });
 });
 
+describe('CLI: --dom shows the rules that threw an error', () => {
+  /** A canvas whose `parentElement` throws, so `canvas-no-fallback` records two errors. */
+  const HOSTILE = jsdomStandIn('throwing=canvas');
+  const CANVASES = '<canvas></canvas><canvas></canvas>';
+
+  async function outputOf(flags: readonly string[], content = CANVASES): Promise<string> {
+    currentFetch = routedFetch(routesWith('', content)).fetch;
+    const sink = collector();
+    assert.equal(
+      await main([...DOM_ARGS, ...flags], dependenciesFor(sink, { jsdom: HOSTILE })),
+      0,
+      sink.err.join('\n'),
+    );
+    return sink.out.join('\n');
+  }
+
+  it('gives the rule id and the count in the JSON output', async () => {
+    const { dom } = JSON.parse(await outputOf(['--json'])) as { dom: Record<string, unknown> };
+    assert.deepEqual(dom['errors'], [{ id: 'honeyguide-canvas-no-fallback', count: 2 }]);
+  });
+
+  it('gives the rule id and the count in the text output', async () => {
+    const text = await outputOf([]);
+    assert.match(
+      text,
+      /! honeyguide-canvas-no-fallback {2}2 node\(s\) not tested: the rule threw an error/,
+    );
+    assert.doesNotMatch(text, /no violations in server HTML/);
+  });
+
+  it('gives the rule id and the count in the Markdown output', async () => {
+    assert.match(
+      await outputOf(['--format=markdown']),
+      /^- Rules with an error: 1, nodes: 2 \(`honeyguide-canvas-no-fallback`: 2\)$/m,
+    );
+  });
+
+  it('gives the rule id and the count in a SARIF notification', async () => {
+    const log = JSON.parse(await outputOf(['--sarif'])) as {
+      runs: {
+        invocations: {
+          toolExecutionNotifications?: { level: string; message: { text: string } }[];
+        }[];
+      }[];
+    };
+    const notifications = log.runs[0]?.invocations[0]?.toolExecutionNotifications ?? [];
+    assert.deepEqual(
+      notifications.filter((notification) => notification.message.text.includes('threw')),
+      [
+        {
+          level: 'warning',
+          message: {
+            text: 'honeyguide-canvas-no-fallback: 2 node(s) not tested: the rule threw an error',
+          },
+        },
+      ],
+    );
+  });
+
+  it('keeps each output the same when no rule threw', async () => {
+    const { dom } = JSON.parse(await outputOf(['--json'], '')) as {
+      dom: Record<string, unknown>;
+    };
+    assert.equal('errors' in dom, false);
+    assert.doesNotMatch(await outputOf([], ''), /threw/);
+    assert.doesNotMatch(await outputOf(['--format=markdown'], ''), /Rules with an error/);
+    assert.doesNotMatch(await outputOf(['--sarif'], ''), /threw/);
+  });
+});
+
 const CSS = { 'content-type': 'text/css' };
 const VAGUE_LINK =
   '<a class="vague" href="/more">click here</a><div class="card">Trail boots</div>';

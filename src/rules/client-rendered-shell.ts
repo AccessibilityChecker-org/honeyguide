@@ -1,6 +1,6 @@
 import { defineRule } from '../define-rule.js';
 import { AGENT_IMPACT } from '../severity.js';
-import { visibleTextLength } from '../dom-utils.js';
+import { bodyOf, visibleTextLength } from '../dom-utils.js';
 
 /**
  * Page level: the HTML is an empty single-page-app shell, so an agent that runs no JavaScript gets
@@ -26,7 +26,8 @@ export const clientRenderedShell = defineRule({
   evaluate(node: Element) {
     const doc = node.ownerDocument;
     const textLength = visibleTextLength(doc);
-    const elementCount = doc.body === null ? 0 : doc.body.querySelectorAll('*').length;
+    const body = bodyOf(doc);
+    const elementCount = body === null ? 0 : body.querySelectorAll('*').length;
     const spaRoot = hasSpaMountPoint(doc);
     this.data({ textLength, hasSpaRoot: spaRoot, elementCount });
 

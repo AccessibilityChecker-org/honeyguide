@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const a2aAgentCardGuidance: GuidanceEntry = {
   problem: 'The site has no A2A agent card, so no agent can give a task to your agent',

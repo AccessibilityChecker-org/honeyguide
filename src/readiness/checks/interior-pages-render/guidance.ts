@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const interiorPagesRenderGuidance: GuidanceEntry = {
   problem: 'The other pages have no content without JavaScript, but the homepage has',

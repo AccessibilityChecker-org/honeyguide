@@ -17,13 +17,8 @@ import {
   audiencesFor,
   checkImpact,
 } from '../../src/readiness/index.js';
-import type {
-  AudienceKey,
-  CheckDefinition,
-  CheckId,
-  CheckResult,
-  Impact,
-} from '../../src/readiness/types.js';
+import type { AudienceKey, CheckId, Impact } from '../../src/readiness/report.js';
+import type { CheckDefinition, CheckResult } from '../../src/readiness/scan-types.js';
 import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { scanRoutes } from '../support/readiness.js';
 

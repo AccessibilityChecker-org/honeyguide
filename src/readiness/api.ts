@@ -1,20 +1,21 @@
 import { InvalidArgumentError } from '../errors.js';
 import { assertNonEmptyString } from '../validate.js';
-import { CHECKS } from './checks/registry.js';
+import { CHECK_DEFINITIONS } from './checks/registry.js';
 import { buildPageContext } from './context.js';
 import type { OriginContext } from './context.js';
 import { validateOptions } from './options.js';
-import type { ReadinessOptions, ScanEntry } from './options.js';
+import type { ScanEntry } from './options.js';
 import { runCheckAt } from './pipeline/check-runner.js';
 import { originPhase } from './pipeline/origin-step.js';
 import { pageReport, rateLimitWarnings } from './pipeline/page-report.js';
 import { withTransport } from './pipeline/transport.js';
 import type {
   CheckVerification,
+  ReadinessOptions,
   ReadinessReport,
-  ResolvedReadinessOptions,
   ScanCoverage,
-} from './types.js';
+} from './report.js';
+import type { ResolvedReadinessOptions } from './scan-types.js';
 
 /**
  * Normalise a bare domain or a URL into an origin.
@@ -90,8 +91,7 @@ export async function scanOrigin(site: string, options?: ReadinessOptions): Prom
         elapsedMs: http.budget.elapsedMs,
       },
       warnings: [...context.warnings, ...rateLimitWarnings(context.rateLimited)],
-      context,
-      resolved: validated.resolved,
+      state: sealState({ context, resolved: validated.resolved }),
     };
   });
 }
@@ -109,15 +109,16 @@ export async function scanPage(
 ): Promise<ReadinessReport> {
   const validated = validateOptions(options, 'scanPage');
   const pageUrl = pageOn(url, origin.origin);
+  const state = openState(origin.state);
   const resolved: ResolvedReadinessOptions = {
     ...validated.resolved,
-    probe: origin.resolved.probe,
-    uaProbes: origin.resolved.uaProbes,
-    interiorPageLimit: origin.resolved.interiorPageLimit,
+    probe: state.resolved.probe,
+    uaProbes: state.resolved.uaProbes,
+    interiorPageLimit: state.resolved.interiorPageLimit,
   };
   return withTransport(validated, (http) =>
     pageReport(http, {
-      originContext: origin.context,
+      originContext: state.context,
       pageUrl,
       resolved,
       originRequests: origin.coverage.requestsMade,
@@ -144,12 +145,12 @@ export async function verifyCheck(
 ): Promise<CheckVerification> {
   const validated = validateOptions(options, 'verifyCheck');
   const origin = siteOrigin(site, 'verifyCheck');
-  const position = CHECKS.findIndex((check) => check.id === checkId);
-  const definition = CHECKS[position];
+  const position = CHECK_DEFINITIONS.findIndex((check) => check.id === checkId);
+  const definition = CHECK_DEFINITIONS[position];
   if (definition === undefined) {
     throw new InvalidArgumentError(
       `verifyCheck(checkId): no check has the id ${JSON.stringify(checkId)}. ` +
-        `The ids are: ${CHECKS.map((check) => check.id).join(', ')}`,
+        `The ids are: ${CHECK_DEFINITIONS.map((check) => check.id).join(', ')}`,
       { details: { checkId } },
     );
   }
@@ -186,10 +187,32 @@ export interface OriginScan {
     'pagesSampled' | 'requestsMade' | 'bytesRead' | 'elapsedMs'
   >;
   readonly warnings: readonly string[];
-  /** @internal The material `scanPage` reads. Treat as opaque. */
+  /**
+   * The data that `scanPage` reads. A caller can store it and give it to `scanPage`, but cannot
+   * read it.
+   */
+  readonly state: OriginState;
+}
+
+declare const originStateBrand: unique symbol;
+
+/** The scan state of an origin. Opaque: only `scanOrigin` makes one, and only `scanPage` reads it. */
+export interface OriginState {
+  readonly [originStateBrand]: never;
+}
+
+/** What an `OriginState` holds. The package does not publish this shape. */
+interface OpenOriginState {
   readonly context: OriginContext;
-  /** @internal */
   readonly resolved: ResolvedReadinessOptions;
+}
+
+function sealState(state: OpenOriginState): OriginState {
+  return state as unknown as OriginState;
+}
+
+function openState(state: OriginState): OpenOriginState {
+  return state as unknown as OpenOriginState;
 }
 
 function pageOn(url: unknown, origin: string): string {

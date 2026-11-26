@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const agentsJsonGuidance: GuidanceEntry = {
   problem: 'The site has no agents.json, so no file connects the goals of a customer to your API',

@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const jsonErrorResponsesGuidance: GuidanceEntry = {
   problem: 'The API answers an error with HTML, so an agent cannot read the cause and tries again',

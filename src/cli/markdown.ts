@@ -15,7 +15,7 @@ import type {
   McpReport,
   ReadinessCheck,
   ReadinessReport,
-} from '../readiness/types.js';
+} from '../readiness/report.js';
 import type { BaselineChange } from './baseline.js';
 import { STATUS_WORDS, statusWord, wasRedirected } from './status.js';
 import { visible } from './terminal.js';
@@ -66,6 +66,7 @@ export interface MarkdownDom {
   readonly error?: string;
   readonly violations?: readonly { readonly nodes: number }[];
   readonly incomplete?: readonly { readonly nodes: number }[];
+  readonly errors?: readonly { readonly id: string; readonly count: number }[];
   readonly hosts?: readonly string[];
 }
 
@@ -156,6 +157,14 @@ function mcpLines(mcp: McpReport | undefined): string[] {
   return lines;
 }
 
+/** The rules that threw. No line when no rule threw, so that report stays the same. */
+function errorLines(errors: NonNullable<MarkdownDom['errors']>): string[] {
+  if (errors.length === 0) return [];
+  const total = errors.reduce((sum, error) => sum + error.count, 0);
+  const each = errors.map((error) => `\`${error.id}\`: ${error.count}`).join(', ');
+  return [`- Rules with an error: ${errors.length}, nodes: ${total} (${each})`];
+}
+
 function domLines(dom: MarkdownDom | null): string[] {
   if (dom === null) return [];
   const lines = ['## DOM rules (homepage HTML)', ''];
@@ -165,6 +174,7 @@ function domLines(dom: MarkdownDom | null): string[] {
   lines.push(
     `- Rules with a violation: ${dom.violations?.length ?? 0}, nodes: ${nodes(dom.violations)}`,
     `- Rules that need a person: ${dom.incomplete?.length ?? 0}, nodes: ${nodes(dom.incomplete)}`,
+    ...errorLines(dom.errors ?? []),
     '',
     'Use `--json` for the rule ids.',
     '',

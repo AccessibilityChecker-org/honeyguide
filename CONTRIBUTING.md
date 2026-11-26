@@ -33,6 +33,8 @@ file:
    - `evaluate` must work in a browser and in jsdom. Use attributes and structure, not
      `getComputedStyle`, because jsdom gives no real computed style. A signal that only a
      browser gives can cause needs-review, and never a violation.
+   - Read `document.body` with `bodyOf(doc)` from `src/dom-utils.ts`. The DOM types call
+     `body` non-null, but a page with no body has null.
 2. Add the rule to `src/registry.ts`: import it, and add it to `rules`.
 3. Add tests to `test/unit/rules.test.ts`. The minimum is one fixture with a violation
    and one fixture that passes. Add one fixture with the result incomplete if the rule
@@ -108,11 +110,12 @@ short:
 
 A readiness check is one folder, `src/readiness/checks/<id>/`, with three files: the
 definition in `check.ts`, the guidance in `guidance.ts`, and the tests in `check.test.ts`.
-To add the check to the scanner, add two imports to `src/readiness/checks/registry.ts`,
-and one entry each in `DEFINITIONS` and `GUIDANCE`. The type check fails without the
-`GUIDANCE` entry. The core weights must sum to 75. A new core check thus needs a lower
+To add the check to the scanner, add one import and one entry to `CHECK_DEFINITIONS` in
+`src/readiness/checks/registry.ts`, and one import and one entry to `GUIDANCE` in
+`src/readiness/checks/guidance.ts`. The keys of `GUIDANCE` are the `CheckId` union, so the
+type check fails without the `GUIDANCE` entry. The core weights must sum to 75. A new core check thus needs a lower
 weight on another core check. If your check needs a document that the scanner does not
-fetch yet, add one line to `RESOURCE_PATHS` in `src/readiness/types.ts` and one line to
+fetch yet, add one line to `RESOURCE_PATHS` in `src/readiness/scan-types.ts` and one line to
 `RESOURCE_KINDS` in `src/readiness/context.ts`. Then update
 [docs/requests.md](docs/requests.md).
 

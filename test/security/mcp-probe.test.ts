@@ -12,12 +12,8 @@ import type { FetchLike } from '../../src/net/http-client.js';
 import { allowedEndpoints } from '../../src/readiness/mcp/discovery.js';
 import { probeMcpQuality } from '../../src/readiness/mcp/probe.js';
 import type { EndpointCandidate } from '../../src/readiness/mcp/discovery.js';
-import type {
-  McpQualityCheck,
-  McpReport,
-  ReadinessReport,
-  ScanContext,
-} from '../../src/readiness/types.js';
+import type { McpQualityCheck, McpReport, ReadinessReport } from '../../src/readiness/report.js';
+import type { ScanContext } from '../../src/readiness/scan-types.js';
 import { assertLinearCost } from '../support/cost.js';
 import { GOOD_ROUTES, MINIMAL_HOME } from '../support/fixtures.js';
 import { testClient } from '../support/net.js';

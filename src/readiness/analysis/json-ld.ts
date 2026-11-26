@@ -1,6 +1,6 @@
 import type { HtmlDocument } from '../../html/document.js';
 import { isRecord } from '../../validate.js';
-import type { JsonLdSummary } from '../types.js';
+import type { JsonLdSummary } from '../scan-types.js';
 import { isOrganizationType } from '../organization-types.js';
 
 /** The limits of a JSON-LD walk: a deep remote document can exhaust the stack or the time. */

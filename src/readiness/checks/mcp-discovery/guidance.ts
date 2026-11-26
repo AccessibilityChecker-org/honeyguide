@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const mcpDiscoveryGuidance: GuidanceEntry = {
   problem: 'The MCP server has no discovery document, so an agent cannot find your tools',

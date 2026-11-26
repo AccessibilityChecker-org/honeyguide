@@ -268,8 +268,15 @@ You can import the full guidance catalog without a scan, for example to build a 
 table:
 
 ```js
-import { GUIDANCE } from 'honeyguide/readiness';
+import { CHECKS, GUIDANCE } from 'honeyguide/readiness';
+
+for (const check of CHECKS)
+  console.log(check.id, check.bucket, check.weight, GUIDANCE[check.id].problem);
 ```
+
+`CHECKS` gives the metadata of each check: the id, the name, the category, the bucket, the
+weight, the audiences and the remediation. `EMERGING_SIGNALS` gives the id of each emerging
+signal. The two lists do not contain the code of the checks. To run one check on a site, call `verifyCheck(site, checkId)`.
 
 ## Severity: two scales
 

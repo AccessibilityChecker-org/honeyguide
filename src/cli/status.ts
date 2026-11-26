@@ -1,6 +1,6 @@
 /** The words, colours and icons that the CLI renderers use for a check status. */
 
-import type { CheckStatus, ReadinessCheck } from '../readiness/types.js';
+import type { CheckStatus, ReadinessCheck } from '../readiness/report.js';
 import { DIM, GREEN, RED, YELLOW } from './ansi.js';
 
 /** The colour and the icon of each status in the terminal. */

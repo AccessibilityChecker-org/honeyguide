@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 
 import { InvalidArgumentError, errorMessage } from '../errors.js';
 import { SCORING_VERSION } from '../readiness/index.js';
-import type { CheckStatus, ReadinessReport } from '../readiness/types.js';
+import type { CheckStatus, ReadinessReport } from '../readiness/report.js';
 import { isRecord } from '../validate.js';
 
 const STATUSES: readonly string[] = ['pass', 'partial', 'fail', 'na'] satisfies CheckStatus[];

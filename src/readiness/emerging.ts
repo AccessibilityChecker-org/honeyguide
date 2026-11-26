@@ -5,7 +5,8 @@
 
 import { errorMessage } from '../errors.js';
 import { CODE_CONTAINERS } from '../html/document.js';
-import type { ScanContext, EmergingSignal } from './types.js';
+import type { EmergingSignal } from './report.js';
+import type { ScanContext } from './scan-types.js';
 import { REQUIRED_FIELDS } from './required-fields.js';
 import { AI_BOTS } from './bots.js';
 import { detectAiPreferences } from './analysis/ai-preferences.js';
@@ -16,16 +17,13 @@ import { looksLikeText } from './analysis/responses.js';
 import { storefrontMcp } from './analysis/storefront-mcp.js';
 import { escapeRegExp } from './analysis/text.js';
 
-/** The maximum number of points from emerging signals. */
-export const EMERGING_CAP = 5;
-
 export interface EmergingDefinition {
   readonly id: string;
   detect(context: ScanContext): string | null;
 }
 
 /** The emerging signals, in report order. */
-export const EMERGING_SIGNALS: readonly EmergingDefinition[] = [
+export const EMERGING_DETECTORS: readonly EmergingDefinition[] = [
   {
     id: 'llms-full-txt',
     detect: (context: ScanContext): string | null =>
@@ -355,7 +353,7 @@ function skipStringLiteral(source: string, start: number, quote: string): number
 /** Run each signal. A signal that throws counts as absent, and a warning gives the reason. */
 export function collectEmerging(context: ScanContext): EmergingSignal[] {
   const found: EmergingSignal[] = [];
-  for (const signal of EMERGING_SIGNALS) {
+  for (const signal of EMERGING_DETECTORS) {
     let evidence: string | null;
     try {
       evidence = signal.detect(context);

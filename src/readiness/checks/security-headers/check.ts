@@ -1,5 +1,5 @@
 import parsePolicy from 'content-security-policy-parser';
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 
 /** Duplicate headers arrive joined as `"value, value"`. Browsers apply an identical duplicate. */
 const VALID_XCTO = /^\s*nosniff\s*(?:,\s*nosniff\s*)*$/i;

@@ -13,7 +13,7 @@ import { looksLikeCommerce } from '../../src/readiness/analysis/commerce.js';
 import { hasPlausibleDateDeep } from '../../src/readiness/analysis/json-ld.js';
 import { parseOpenApi } from '../../src/readiness/analysis/openapi.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
-import type { ScanContext } from '../../src/readiness/types.js';
+import type { ScanContext } from '../../src/readiness/scan-types.js';
 import { OPENAPI_GOOD } from '../support/fixtures.js';
 import { partialResponse, partialContext } from '../support/readiness.js';
 

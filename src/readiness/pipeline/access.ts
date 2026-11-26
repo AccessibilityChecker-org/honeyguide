@@ -8,7 +8,7 @@ import type { HoneyguideError } from '../../errors.js';
 import type { HttpResponse, RequestFailure } from '../../net/http-client.js';
 import { NO_ADDRESS_REASONS } from '../../net/url-policy.js';
 import { describeBlock } from '../bot-protection.js';
-import type { PageAccess } from '../types.js';
+import type { PageAccess } from '../scan-types.js';
 
 /** A page that the scanner cannot fetch, or that answers with a block, is not a scan result. */
 export function assertReadable(

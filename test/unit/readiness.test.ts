@@ -25,11 +25,13 @@ import {
   verifyCheck,
 } from '../../src/readiness/index.js';
 import { isChallengePage } from '../../src/readiness/bot-protection.js';
+import { CHECK_DEFINITIONS } from '../../src/readiness/checks/registry.js';
+import { EMERGING_DETECTORS } from '../../src/readiness/emerging.js';
 import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
 import { parseRobots } from '../../src/readiness/analysis/robots.js';
 import { HtmlDocument } from '../../src/html/document.js';
 import { discoverMcpEndpoints } from '../../src/readiness/mcp/discovery.js';
-import type { ScanContext } from '../../src/readiness/types.js';
+import type { ScanContext } from '../../src/readiness/scan-types.js';
 import type { StubResponseSpec } from '../support/net.js';
 import { assertLinearCost } from '../support/cost.js';
 import { honeyguideError } from '../support/errors.js';
@@ -1123,10 +1125,36 @@ describe('readiness: registry integrity', () => {
     ]);
   });
 
+  it('publishes the metadata of each check and signal, without a function', () => {
+    // JSON drops `run`, so this is each definition without its code and its scheduling flag.
+    assert.deepEqual(
+      CHECKS,
+      CHECK_DEFINITIONS.map(({ probesOrigin: _probesOrigin, ...meta }) =>
+        JSON.parse(JSON.stringify(meta)),
+      ),
+    );
+    assert.deepEqual(
+      EMERGING_SIGNALS.map((signal) => signal.id),
+      EMERGING_DETECTORS.map((signal) => signal.id),
+    );
+    for (const entry of [...CHECKS, ...EMERGING_SIGNALS]) {
+      assert.ok(Object.isFrozen(entry));
+      for (const value of Object.values(entry)) assert.notEqual(typeof value, 'function');
+    }
+  });
+
+  it('keeps the scoring profiles when a caller changes the audiences of CHECKS', () => {
+    const [first] = CHECKS;
+    const definition = CHECK_DEFINITIONS.find((check) => check.id === first?.id);
+    assert.ok(first !== undefined && definition !== undefined);
+    assert.ok(Object.isFrozen(first.audiences));
+    assert.notEqual(first.audiences, definition.audiences);
+  });
+
   it('has unique ids and complete definitions', () => {
-    const ids = CHECKS.map((check) => check.id);
+    const ids = CHECK_DEFINITIONS.map((check) => check.id);
     assert.equal(new Set(ids).size, ids.length, 'duplicate check id');
-    for (const check of CHECKS) {
+    for (const check of CHECK_DEFINITIONS) {
       assert.ok(check.name !== '' && check.remediation !== '');
       assert.ok(typeof check.run === 'function');
       assert.ok(['core', 'extended', 'emerging'].includes(check.bucket));
@@ -1145,7 +1173,7 @@ describe('readiness: registry integrity', () => {
   });
 
   it('counts a failed emerging detector as absent, and says why in a warning', async () => {
-    const signal = EMERGING_SIGNALS[0];
+    const signal = EMERGING_DETECTORS[0];
     assert.ok(signal !== undefined);
     const detect = vi.spyOn(signal, 'detect').mockImplementation(() => {
       throw new Error('detector bug');

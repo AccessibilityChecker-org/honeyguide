@@ -1,11 +1,11 @@
 import { errorMessage } from '../../errors.js';
 import type { HttpClient } from '../../net/http-client.js';
-import { CHECKS } from '../checks/registry.js';
+import { CHECK_DEFINITIONS } from '../checks/registry.js';
 import { buildOriginContext, buildPageContext } from '../context.js';
 import type { OriginContext } from '../context.js';
 import { probeOrigin } from '../mcp/discovery.js';
 import { probeMcpQuality } from '../mcp/probe.js';
-import type { ResolvedReadinessOptions } from '../types.js';
+import type { ResolvedReadinessOptions } from '../scan-types.js';
 import { gateError, rejectUnreadable } from './access.js';
 
 export async function originPhase(
@@ -40,7 +40,7 @@ async function runOriginProbes(
   // This run puts the check-time responses about the origin in its memo, so a page scan sends one
   // request.
   await Promise.all(
-    CHECKS.filter((check) => check.probesOrigin === true).map(async (definition) => {
+    CHECK_DEFINITIONS.filter((check) => check.probesOrigin === true).map(async (definition) => {
       try {
         await definition.run(homepage);
       } catch {

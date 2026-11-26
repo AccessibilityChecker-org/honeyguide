@@ -7,6 +7,10 @@
  * the scan sends a probe with its user agent, and the robots.txt check does not score its token.
  */
 
+/** The User-Agent of the requests of the scanner. */
+export const DEFAULT_USER_AGENT =
+  'Honeyguide-Readiness/1.0 (+https://github.com/AccessibilityChecker-org/honeyguide)';
+
 type BotGroup = 'search' | 'assistant' | 'fetcher' | 'training';
 
 interface KnownBot {

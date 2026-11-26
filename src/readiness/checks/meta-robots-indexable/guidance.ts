@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const metaRobotsIndexableGuidance: GuidanceEntry = {
   problem: 'A noindex rule keeps your homepage out of each index',

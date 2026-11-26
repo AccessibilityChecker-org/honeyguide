@@ -69,6 +69,9 @@ Each finding is one of:
   confirm it (e.g. hover-only behavior lives in CSS/JS). Honeyguide reports these honestly as
   needs-review rather than guessing, to keep precision high.
 
+A rule that throws on a node gives no finding for that node. The results list the failure in
+`errors`, with the rule id, the node and the name of the error.
+
 ## 5. Rules (v1)
 
 The normative per-rule definitions live in [`docs/rules/`](./docs/rules/README.md) and are

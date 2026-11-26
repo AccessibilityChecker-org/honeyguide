@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 
 function imageAltCoverage(context: ScanContext): CheckResult {
   const images = context.document.elements('img');

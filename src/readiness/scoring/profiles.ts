@@ -1,5 +1,5 @@
-import { CHECKS } from '../checks/registry.js';
-import type { AudienceKey, CheckId, ProfileScore, ReadinessCheck } from '../types.js';
+import { CHECK_DEFINITIONS } from '../checks/registry.js';
+import type { AudienceKey, CheckId, ProfileScore, ReadinessCheck } from '../report.js';
 import { isInapplicable, tally } from './buckets.js';
 
 /** The audiences that get a sub-score, with a label and a meaning. */
@@ -35,12 +35,14 @@ export const PROFILES: Readonly<Record<AudienceKey, readonly CheckId[]>> = {
 };
 
 function idsFor(audience: AudienceKey): readonly CheckId[] {
-  return CHECKS.filter((check) => check.audiences.includes(audience)).map((check) => check.id);
+  return CHECK_DEFINITIONS.filter((check) => check.audiences.includes(audience)).map(
+    (check) => check.id,
+  );
 }
 
 /** The audiences whose sub-score counts this check. */
 export function audiencesFor(id: string): readonly AudienceKey[] {
-  return CHECKS.find((check) => check.id === id)?.audiences ?? [];
+  return CHECK_DEFINITIONS.find((check) => check.id === id)?.audiences ?? [];
 }
 
 export function computeProfiles(

@@ -28,10 +28,12 @@ src/
   adapters/axe.ts    Optional adapter for teams that run axe-core.
 
   readiness/
-    types.ts         Every shape the audit produces or consumes.
+    report.ts        The public types: the options, the report and its parts.
+    scan-types.ts    The internal types: the scan context and the shape of a check.
+    catalog.ts       The public metadata of the checks and the emerging signals.
     context.ts       Fetches what a scan needs, once, and parses it.
     checks/          The 37 site-level checks, one folder each: definition, guidance, tests.
-                     registry.ts lists the checks and builds the fix catalog.
+                     registry.ts lists the checks. guidance.ts is the fix catalog.
     emerging.ts      Signals for standards that are too new to require.
     analysis/        Helpers that read remote documents, one file for each topic. No function throws on its input.
     mcp/             The opt-in live MCP quality suite: discovery, session, RPC, SSE reader, grading.
@@ -194,9 +196,10 @@ function applies it, and a comment in that function gives the reason.
 `test/unit/rules.test.ts`. Then run `npm run docs` to generate the docs again.
 
 **A readiness check**: one folder, `src/readiness/checks/<id>/`, with the definition, the
-guidance and the tests. In `checks/registry.ts`, add two imports, and one entry each in
-`DEFINITIONS` and `GUIDANCE`. If the check needs a document that the scanner does not
-fetch yet, add one line to `RESOURCE_PATHS` in `types.ts` and one line to
+guidance and the tests. Add one import and one entry to `CHECK_DEFINITIONS` in
+`checks/registry.ts`, and to `GUIDANCE` in `checks/guidance.ts`. The keys of `GUIDANCE`
+are the `CheckId` union. If the check needs a document that the scanner does not
+fetch yet, add one line to `RESOURCE_PATHS` in `scan-types.ts` and one line to
 `RESOURCE_KINDS` in `context.ts`. Then update [requests.md](./requests.md).
 
 **Code that sends a request**: use `context.http`. Do not call `fetch` directly, because

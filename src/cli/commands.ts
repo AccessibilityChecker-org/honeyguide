@@ -5,13 +5,11 @@
  * a check, which quotes the site, so `main` makes it printable first.
  */
 
-import { CHECKS, GUIDANCE, audiencesFor, checkImpact } from '../readiness/index.js';
-import type {
-  CheckDefinition,
-  CheckVerification,
-  CodeSample,
-  ReadinessCheck,
-} from '../readiness/types.js';
+import { GUIDANCE } from '../readiness/checks/guidance.js';
+import { CHECK_DEFINITIONS } from '../readiness/checks/registry.js';
+import { audiencesFor, checkImpact } from '../readiness/index.js';
+import type { CheckVerification, CodeSample, ReadinessCheck } from '../readiness/report.js';
+import type { CheckDefinition } from '../readiness/scan-types.js';
 import { BOLD, DIM } from './ansi.js';
 import { EXIT } from './args.js';
 import { STATUS_STYLE, statusWord, wasRedirected } from './status.js';
@@ -20,7 +18,7 @@ export type Paint = (code: string, text: string) => string;
 
 /** `parseExplainArgs` and `parseVerifyArgs` accept only an id of the registry. */
 function definitionOf(checkId: string): CheckDefinition {
-  const definition = CHECKS.find((check) => check.id === checkId);
+  const definition = CHECK_DEFINITIONS.find((check) => check.id === checkId);
   if (definition === undefined) throw new TypeError(`no check has the id ${checkId}`);
   return definition;
 }

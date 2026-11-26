@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 import { scanOrigin, scanPage } from '../../index.js';
-import type { ReadinessCheck } from '../../types.js';
+import type { ReadinessCheck } from '../../report.js';
 import { stubResolver } from '../../../../test/support/net.js';
 import { GOOD_ROUTES } from '../../../../test/support/fixtures.js';
 import type { Route, Routes } from '../../../../test/support/readiness.js';

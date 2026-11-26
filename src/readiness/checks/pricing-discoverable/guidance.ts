@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const pricingDiscoverableGuidance: GuidanceEntry = {
   problem: 'A machine cannot read your prices, so an assistant omits you from a comparison',

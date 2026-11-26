@@ -8,7 +8,8 @@
  * origin, unless the operator names the other hosts. Each request also passes the URL policy.
  */
 
-import type { McpReport, ScanContext } from '../types.js';
+import type { McpReport } from '../report.js';
+import type { ScanContext } from '../scan-types.js';
 import { allowedEndpoints, discoverMcpEndpoints, probeOrigin } from './discovery.js';
 import { gradeSession } from './grading.js';
 import { openSession } from './session.js';

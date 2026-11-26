@@ -224,6 +224,7 @@ interface EnrichableResults {
   readonly incomplete?: unknown;
   readonly passes?: unknown;
   readonly inapplicable?: unknown;
+  readonly errors?: unknown;
 }
 ```
 
@@ -280,6 +281,8 @@ interface EnrichedResults {
   readonly incomplete: EnrichedFinding[];
   readonly passes: EnrichedFinding[];
   readonly inapplicable: EnrichedFinding[];
+  /** The rules that threw during the scan. Empty for the results of axe. */
+  readonly errors: readonly RuleError[];
   readonly honeyguide: ResultsSummary;
 }
 ```
@@ -380,6 +383,21 @@ interface RuleContext {
 }
 ```
 
+### `RuleError`
+
+A rule that threw during a scan. The scan goes on, and the node of the error is in no result
+list, so the normal message of the rule makes no claim about it.
+
+```ts
+interface RuleError {
+  readonly ruleId: string;
+  /** The CSS path of the node. `null` when the selector or `matches` of the rule threw. */
+  readonly target: string | null;
+  /** The `name` of the thrown value, or `'Error'` when the value has no string `name`. */
+  readonly errorName: string;
+}
+```
+
 ### `RuleMessages`
 
 ```ts
@@ -409,7 +427,7 @@ interface RuleResult {
 
 ### `ScanResults`
 
-The results of a DOM scan, in the four lists of axe.
+The results of a DOM scan, in the four lists of axe, plus the errors of the rules.
 
 ```ts
 interface ScanResults {
@@ -417,6 +435,7 @@ interface ScanResults {
   readonly incomplete: RuleResult[];
   readonly passes: RuleResult[];
   readonly inapplicable: RuleResult[];
+  readonly errors: readonly RuleError[];
 }
 ```
 

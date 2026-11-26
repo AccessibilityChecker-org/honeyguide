@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
-import type { ReadinessCheck } from '../../types.js';
+import type { ReadinessCheck } from '../../report.js';
 import type { ReadinessOptions } from '../../index.js';
 import {
   requireCheck,

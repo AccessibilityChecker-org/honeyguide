@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const orgSchemaCompletenessGuidance: GuidanceEntry = {
   problem: 'The Organization data does not say who you are and how to contact you',

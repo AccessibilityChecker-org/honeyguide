@@ -11,7 +11,7 @@ import { describe, it } from 'vitest';
 
 import { InvalidArgumentError } from '../../src/errors.js';
 import { checkReadiness, scanOrigin, scanPage } from '../../src/readiness/index.js';
-import type { ReadinessReport } from '../../src/readiness/types.js';
+import type { ReadinessReport } from '../../src/readiness/report.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import { stubResolver } from '../support/net.js';
 import { routedFetch } from '../support/readiness.js';

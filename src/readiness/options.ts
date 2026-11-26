@@ -12,84 +12,10 @@ import {
   optionsObject,
 } from '../validate.js';
 import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS } from '../net/defaults.js';
+import { DEFAULT_USER_AGENT } from './bots.js';
 import { DEFAULT_DEADLINE_MS } from './limits.js';
-import type { PageProbeResult, ResolvedReadinessOptions, ScanProgress } from './types.js';
-
-/** The User-Agent of the requests of the scanner. */
-export const DEFAULT_USER_AGENT =
-  'Honeyguide-Readiness/1.0 (+https://github.com/AccessibilityChecker-org/honeyguide)';
-
-/** The options of `checkReadiness`, `scanOrigin`, `scanPage` and `verifyCheck`. */
-export interface ReadinessOptions {
-  /** The fetch implementation. Defaults to the global. */
-  fetch?: typeof fetch;
-  /** Run the active protocol probes (a live MCP session). Default false. */
-  probe?: boolean;
-  /**
-   * Let the MCP probe contact endpoints on other origins that the target names. Default false: a
-   * manifest of the site must not select the hosts that your scanner contacts.
-   */
-  probeAllowCrossOrigin?: boolean;
-  /** The exact hostnames whose cross-origin MCP endpoints the probe may contact. */
-  probeEndpointHosts?: readonly string[];
-  /**
-   * Let the probe call a tool that does not exist, to grade the error contract. Default false: a
-   * conforming server rejects the call with no side effect, but the server is not yours.
-   */
-  probeCallUnknownTool?: boolean;
-  /**
-   * Set false to skip the AI user-agent homepage fetches (one for each entry of
-   * `PROBE_USER_AGENTS`).
-   */
-  uaProbes?: boolean;
-  /** Per-request timeout in ms. Default 12000. */
-  timeoutMs?: number;
-  /** Wall-clock limit for the whole scan in ms. Default 60000. */
-  deadlineMs?: number;
-  /** Total response bytes the scan may read. Default 32 MiB. */
-  maxTotalBytes?: number;
-  /** Hard cap on outbound requests, redirect hops and retries included. Default 250. */
-  maxRequests?: number;
-  /** Requests in flight. Default 6. */
-  maxConcurrent?: number;
-  /** Per-response byte cap for pages. Default 2 MiB. */
-  maxResponseBytes?: number;
-  /** Interior pages to sample. Default 4. */
-  interiorPageLimit?: number;
-  /** Cancel the scan. The scan then rejects with `AbortedError`, at each phase. */
-  signal?: AbortSignal;
-  /** Permit non-public addresses. Only for scanning a host you control. */
-  allowPrivateAddresses?: boolean;
-  /** Restrict every outbound request to these hosts. */
-  allowedHosts?: readonly string[];
-  /** Override DNS resolution used by the URL policy. */
-  resolveDns?: (hostname: string) => Promise<readonly string[]>;
-  /** Refuse to run without DNS-based address checks. Default true. */
-  requireDns?: boolean;
-  /**
-   * Connect to the address that the policy validated, which closes DNS rebinding. Default true on
-   * Node. Ignored when you supply your own `fetch`.
-   */
-  pinResolvedAddress?: boolean;
-  /** User-Agent for the scanner's own requests. */
-  userAgent?: string;
-  /**
-   * The scan calls this function when it starts a step: the homepage, the
-   * other files of the site, the MCP session of `probe`, and each check. The
-   * scan does not wait for the function, and an error from it does not stop
-   * the scan.
-   */
-  onProgress?: (progress: ScanProgress) => void;
-  /**
-   * Hook for a caller that runs a browser: the evidence then shows the WebMCP tools that a page
-   * registers at runtime. The scan aborts `signal` at the request timeout, or earlier at the scan
-   * deadline, so pass it to your browser calls.
-   */
-  probePage?: (
-    url: string,
-    context: { readonly signal: AbortSignal },
-  ) => Promise<PageProbeResult | undefined>;
-}
+import type { ReadinessOptions, ScanProgress } from './report.js';
+import type { ResolvedReadinessOptions } from './scan-types.js';
 
 const KNOWN_OPTIONS = [
   'fetch',

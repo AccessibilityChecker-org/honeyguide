@@ -10,7 +10,7 @@
  */
 
 import { GUIDANCE } from '../readiness/index.js';
-import type { Impact, ReadinessCheck, ReadinessReport } from '../readiness/types.js';
+import type { Impact, ReadinessCheck, ReadinessReport } from '../readiness/report.js';
 import { meta } from '../registry.js';
 import type { AgentImpact } from '../severity.js';
 import { VERSION } from '../version.js';
@@ -115,6 +115,8 @@ export interface SarifDom {
     readonly nodes: number;
     readonly targets: readonly string[];
   }[];
+  /** The rules that threw, with the number of errors. */
+  readonly errors?: readonly { readonly id: string; readonly count: number }[];
 }
 
 function checkRule(check: ReadinessCheck): SarifRule {
@@ -158,6 +160,10 @@ function addChecks(report: ReadinessReport, page: SarifArtifactLocation, parts: 
 function addDomFindings(dom: SarifDom, page: SarifArtifactLocation, parts: Parts): void {
   if (dom.error !== undefined) {
     parts.notifications.push({ level: 'error', message: { text: dom.error } });
+  }
+  for (const error of dom.errors ?? []) {
+    const text = `${error.id}: ${error.count} node(s) not tested: the rule threw an error`;
+    parts.notifications.push({ level: 'warning', message: { text } });
   }
   for (const rule of meta) {
     const finding = dom.violations?.find((violation) => violation.id === rule.id);

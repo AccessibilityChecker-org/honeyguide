@@ -1,5 +1,5 @@
 import { parseJsonObject } from '../../../validate.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { hasApiSurface } from '../../analysis/api-surface.js';
 import { describeResponse } from '../../analysis/responses.js';
 import { NO_API, noteIfNoEvidence, probeBytes } from '../shared.js';

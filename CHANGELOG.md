@@ -50,16 +50,23 @@ pages by default, scored from 0 to 100 and mapped to a named tier: `agent-ready`
 - **Fix guidance on every finding**: an `impact` level, the standards the check measures
   against, a `problem` sentence and ordered fix steps. Most checks also have a good
   example that you can copy, and some have a bad example. The full catalog is importable
-  without running a scan (`GUIDANCE` from `honeyguide/readiness`).
+  without running a scan (`GUIDANCE` from `honeyguide/readiness`). `CHECKS` and
+  `EMERGING_SIGNALS` give the metadata of each check and signal, without the check code.
+- **A closed set of public types**: `honeyguide/readiness` exports only the report types
+  and the options. The internal types of the scanner are not part of the API, and
+  `OriginScan.state` is an opaque value that only `scanPage` reads.
 
 ### The DOM rules
 
 `import { scanDom } from 'honeyguide'`. Eight element-level rules that run against a real
 document and name the node that stops an agent, each with an `agentImpact` severity
-(blocker, serious, moderate, advisory). `scanDom` is synchronous and sends no request. The rules use
-one library, `dom-accessibility-api`, for accessible names. An optional one-line adapter
-(`honeyguide/axe`) registers them on an existing axe-core setup; axe-core is an optional
-peer dependency and is never bundled.
+(blocker, serious, moderate, advisory). `scanDom` is synchronous and sends no request. A rule
+that throws does not stop the scan. The results list the rule in `errors`, and its node is in
+no result list. A rule that threw on its candidates is not in `inapplicable`, because
+`inapplicable` says that a rule found no candidates. `enrich()` reads and validates the
+`errors` of its input. The rules use one library, `dom-accessibility-api`, for accessible names.
+An optional one-line adapter (`honeyguide/axe`) registers them on an existing axe-core
+setup; axe-core is an optional peer dependency and is never bundled.
 
 [docs/validation.md](./docs/validation.md) gives the corpus results that set the rule
 set and its severities. The corpus has real browser-agent runs on more than 100 live
@@ -113,4 +120,5 @@ The audit has limits, and it sends requests only to the site that you name.
 `--fail-on=<tier|score>` and `--baseline`. `honeyguide explain <check-id>` prints the
 guidance of one check, and `honeyguide verify <domain> <check-id>` runs one check. The CI
 gate compares the tier that the report shows, so `--fail-on=struggling` passes a report
-that shows `operable`. Without `--fail-on`, the gate is `not-ready`.
+that shows `operable`. Without `--fail-on`, the gate is `not-ready`. With `--dom`, the
+text, JSON and Markdown output name each DOM rule that threw, with its error count.

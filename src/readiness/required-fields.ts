@@ -1,4 +1,4 @@
-import type { ResourceKey } from './types.js';
+import type { ResourceKey } from './scan-types.js';
 
 const MCP_FIELDS = ['servers', 'remotes', 'url', 'endpoint', 'name'] as const;
 

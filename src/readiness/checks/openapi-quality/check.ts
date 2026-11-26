@@ -1,4 +1,4 @@
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { tooLargeToCheck, unvalidatedNote } from '../shared.js';
 
 const OPERATION_ID_TARGET = 90;

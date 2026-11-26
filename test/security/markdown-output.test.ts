@@ -12,7 +12,7 @@ import { describe, it } from 'vitest';
 
 import { DATA_NOTE, MAX_QUOTE_LENGTH, quoteLine, renderMarkdown } from '../../src/cli/markdown.js';
 import { CHECKS, GUIDANCE, checkImpact } from '../../src/readiness/index.js';
-import type { ReadinessReport } from '../../src/readiness/types.js';
+import type { ReadinessReport } from '../../src/readiness/report.js';
 import { CLI_SCAN_ARGS, CLI_TARGET, runCli } from '../support/cli.js';
 import { GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
 import type { StubResponseSpec } from '../support/net.js';

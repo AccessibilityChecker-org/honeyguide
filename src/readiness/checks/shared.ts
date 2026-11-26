@@ -2,7 +2,7 @@
 
 import { carriesNoEvidence } from '../../net/http-client.js';
 import type { HttpResponse } from '../../net/http-client.js';
-import type { CheckResult, OpenApiSummary, ScanContext } from '../types.js';
+import type { CheckResult, OpenApiSummary, ScanContext } from '../scan-types.js';
 import { isCutOpenApi, openApiCandidates } from '../analysis/openapi.js';
 import { PROTOCOL_PROBE_BYTES } from '../limits.js';
 

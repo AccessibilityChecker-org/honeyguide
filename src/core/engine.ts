@@ -62,12 +62,25 @@ export interface RuleResult {
   readonly nodes: readonly NodeResult[];
 }
 
-/** The results of a DOM scan, in the four lists of axe. */
+/**
+ * A rule that threw during a scan. The scan goes on, and the node of the error is in no result
+ * list, so the normal message of the rule makes no claim about it.
+ */
+export interface RuleError {
+  readonly ruleId: string;
+  /** The CSS path of the node. `null` when the selector or `matches` of the rule threw. */
+  readonly target: string | null;
+  /** The `name` of the thrown value, or `'Error'` when the value has no string `name`. */
+  readonly errorName: string;
+}
+
+/** The results of a DOM scan, in the four lists of axe, plus the errors of the rules. */
 export interface ScanResults {
   readonly violations: RuleResult[];
   readonly incomplete: RuleResult[];
   readonly passes: RuleResult[];
   readonly inapplicable: RuleResult[];
+  readonly errors: readonly RuleError[];
 }
 
 /** The options of `scanDom`. */
@@ -207,6 +220,7 @@ function runEachRule(root: ParentNode, active: readonly Rule[]): ScanResults {
   const incomplete: RuleResult[] = [];
   const passes: RuleResult[] = [];
   const inapplicable: RuleResult[] = [];
+  const errors: RuleError[] = [];
 
   const hidden: HiddenCache = new WeakMap();
   const memo: PathMemo = {
@@ -215,17 +229,23 @@ function runEachRule(root: ParentNode, active: readonly Rule[]): ScanResults {
     ids: { built: false, counts: new Map() },
   };
   for (const rule of active) {
-    const matched = gatherCandidates(root, rule, hidden);
+    const errorsBefore = errors.length;
+    const matched = gatherCandidates(root, rule, { hidden, memo, errors });
     if (matched.length === 0) {
-      inapplicable.push(ruleResult(rule, [], null));
+      // A rule that threw on its candidates is in `errors` only: `inapplicable` claims no candidates.
+      if (errors.length === errorsBefore) inapplicable.push(ruleResult(rule, [], null));
       continue;
     }
 
     const buckets: Record<ResultKind, NodeResult[]> = { fail: [], incomplete: [], pass: [] };
     for (const node of matched) {
       const context = new CollectingRuleContext();
-      const verdict = runEvaluate(rule, node, context);
-      buckets[kindOf(verdict)].push(serializeNode(context, node, memo));
+      const outcome = runEvaluate(rule, node, context);
+      if (!outcome.ok) {
+        errors.push({ ruleId: rule.id, target: safeCssPath(node, memo), errorName: outcome.error });
+        continue;
+      }
+      buckets[kindOf(outcome.verdict)].push(serializeNode(context, node, memo));
     }
     if (buckets.fail.length > 0) violations.push(ruleResult(rule, buckets.fail, 'fail'));
     if (buckets.incomplete.length > 0) {
@@ -234,7 +254,7 @@ function runEachRule(root: ParentNode, active: readonly Rule[]): ScanResults {
     if (buckets.pass.length > 0) passes.push(ruleResult(rule, buckets.pass, 'pass'));
   }
 
-  return { violations, incomplete, passes, inapplicable };
+  return { violations, incomplete, passes, inapplicable, errors };
 }
 
 function kindOf(verdict: RuleVerdict): ResultKind {
@@ -243,16 +263,40 @@ function kindOf(verdict: RuleVerdict): ResultKind {
   return 'pass';
 }
 
-/** A rule that throws is inconclusive, never a crashed scan. */
-function runEvaluate(rule: Rule, node: Element, context: RuleContext): RuleVerdict {
+type Outcome = { readonly ok: true; readonly verdict: RuleVerdict } | ErrorOutcome;
+interface ErrorOutcome {
+  readonly ok: false;
+  readonly error: string;
+}
+
+/** A rule that throws gives a recorded error, never a crashed scan. */
+function runEvaluate(rule: Rule, node: Element, context: RuleContext): Outcome {
   try {
-    return rule.evaluate.call(context, node);
-  } catch {
-    return undefined;
+    return { ok: true, verdict: rule.evaluate.call(context, node) };
+  } catch (error) {
+    return { ok: false, error: errorName(error) };
   }
 }
 
-function gatherCandidates(root: ParentNode, rule: Rule, hidden: HiddenCache): Element[] {
+/** The page can throw any value, and a hostile `name` getter must not escape. */
+function errorName(error: unknown): string {
+  try {
+    const name = isRecord(error) ? error['name'] : undefined;
+    return typeof name === 'string' && name !== '' ? name : 'Error';
+  } catch {
+    return 'Error';
+  }
+}
+
+/** The state of one scan that `gatherCandidates` reads and writes. */
+interface GatherState {
+  readonly hidden: HiddenCache;
+  readonly memo: PathMemo;
+  readonly errors: RuleError[];
+}
+
+function gatherCandidates(root: ParentNode, rule: Rule, state: GatherState): Element[] {
+  const { errors } = state;
   const found: Element[] = [];
   try {
     // Page-level rules with an `html` selector need the root element itself as a candidate.
@@ -261,22 +305,49 @@ function gatherCandidates(root: ParentNode, rule: Rule, hidden: HiddenCache): El
       found.push(asElement);
     }
     for (const node of root.querySelectorAll(rule.selector)) found.push(node);
-  } catch {
-    return []; // an invalid selector gives no candidates
+  } catch (error) {
+    // An invalid selector gives no candidates.
+    errors.push({ ruleId: rule.id, target: null, errorName: errorName(error) });
+    return [];
   }
   // Hidden controls are not barriers, unless the rule includes them.
-  const reachable = rule.includeHidden
-    ? found
-    : found.filter((node) => !isHiddenFromAccessibility(node, hidden));
+  const reachable = rule.includeHidden ? found : reachableNodes(rule, found, state);
   if (rule.matches === null) return reachable;
-  return reachable.filter((node) => safeMatches(rule, node));
+  const kept: Element[] = [];
+  let failure: string | null = null;
+  for (const node of reachable) {
+    const result = safeMatches(rule, node);
+    if (result === true) kept.push(node);
+    else if (result !== false) failure ??= result.error;
+  }
+  // One entry for each rule: a broken `matches` usually throws on each node.
+  if (failure !== null) errors.push({ ruleId: rule.id, target: null, errorName: failure });
+  return kept;
 }
 
-function safeMatches(rule: Rule, node: Element): boolean {
+/**
+ * The candidates in the accessibility tree. A page getter such as `parentElement` can throw: that
+ * node gets an error of the rule, and the scan goes on.
+ */
+function reachableNodes(rule: Rule, found: readonly Element[], state: GatherState): Element[] {
+  const reachable: Element[] = [];
+  for (const node of found) {
+    try {
+      if (!isHiddenFromAccessibility(node, state.hidden)) reachable.push(node);
+    } catch (error) {
+      const target = safeCssPath(node, state.memo);
+      state.errors.push({ ruleId: rule.id, target, errorName: errorName(error) });
+    }
+  }
+  return reachable;
+}
+
+/** A node on which `matches` throws is dropped from the candidates. */
+function safeMatches(rule: Rule, node: Element): boolean | ErrorOutcome {
   try {
     return rule.matches?.(node) === true;
-  } catch {
-    return false;
+  } catch (error) {
+    return { ok: false, error: errorName(error) };
   }
 }
 
@@ -313,11 +384,46 @@ interface PathMemo {
 
 function serializeNode(context: CollectingRuleContext, node: Element, memo: PathMemo): NodeResult {
   return {
-    target: [cssPath(node, memo)],
-    html: shallowMarkup(node),
+    target: [safeCssPath(node, memo)],
+    html: safeMarkup(node),
     data: context.attachedData,
-    relatedTargets: context.related.map((related) => cssPath(related, memo)),
+    relatedTargets: context.related.map((related) => safeCssPath(related, memo)),
   };
+}
+
+/**
+ * The page owns the DOM, so a getter such as `textContent` or `id` can throw. A node that the
+ * engine cannot describe gets a fallback, and the scan goes on.
+ */
+function safeCssPath(node: Element, memo: PathMemo): string {
+  try {
+    return cssPath(node, memo);
+  } catch {
+    return fallbackTag(node);
+  }
+}
+
+function safeMarkup(node: Element): string {
+  try {
+    return shallowMarkup(node);
+  } catch {
+    const tag = fallbackTag(node);
+    return `<${tag}>...</${tag}>`;
+  }
+}
+
+/**
+ * The local name as a type selector, with its case kept (`foreignObject`) and its other characters
+ * escaped (`x-a\.b`). `*` when the page also broke `localName`, or when the value is not an element
+ * name, which starts with an ASCII letter.
+ */
+function fallbackTag(node: Element): string {
+  try {
+    const tag = node.localName;
+    return typeof tag === 'string' && /^[A-Za-z]/.test(tag) ? escapeIdentifier(tag) : '*';
+  } catch {
+    return '*';
+  }
 }
 
 /** The start tag of the element. `outerHTML` throws `RangeError` on a deep DOM. */
@@ -400,11 +506,24 @@ function hasUniqueId(element: Element, ids: IdCounts): boolean {
   if (!ids.built) {
     // One pass for each scan. `getElementById` finds only the first holder.
     for (const holder of element.ownerDocument.querySelectorAll('[id]')) {
-      ids.counts.set(holder.id, (ids.counts.get(holder.id) ?? 0) + 1);
+      const id = readId(holder);
+      if (id !== null) ids.counts.set(id, (ids.counts.get(id) ?? 0) + 1);
     }
     ids.built = true;
   }
   return ids.counts.get(element.id) === 1;
+}
+
+/**
+ * The `id` of an element, or `null` when a page getter throws. One broken element must not break
+ * the targets of all other nodes.
+ */
+function readId(element: Element): string | null {
+  try {
+    return element.id;
+  } catch {
+    return null;
+  }
 }
 
 interface IdCounts {

@@ -190,7 +190,123 @@ describe('scan input validation', () => {
     }
   });
 
-  it('records a throwing rule as inconclusive and keeps going', () => {
+  it('finishes a scan when a page getter throws in the serializer of the engine', () => {
+    const dom = new JSDOM(
+      '<!doctype html><body><div class="broken">Buy</div><span class="worse">x</span></body>',
+    );
+    try {
+      const { document } = dom.window;
+      const throwing = {
+        get(): never {
+          throw new TypeError('page getter');
+        },
+      };
+      const broken = document.querySelector('.broken');
+      const worse = document.querySelector('.worse');
+      assert.ok(broken && worse);
+      // `id` breaks the CSS path, and `textContent` breaks the markup.
+      Object.defineProperty(broken, 'id', throwing);
+      Object.defineProperty(broken, 'textContent', throwing);
+      for (const name of ['id', 'textContent', 'localName']) {
+        Object.defineProperty(worse, name, throwing);
+      }
+      const rule = defineRule({
+        id: 'test-fails-each',
+        name: 'Fails each node',
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: '.broken, .worse',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate: (): boolean => false,
+      });
+
+      const results = runRules(document, [rule]);
+
+      assert.deepEqual(results.errors, []);
+      assert.deepEqual(
+        results.violations.flatMap((finding) =>
+          finding.nodes.map(({ target, html }) => ({ target, html })),
+        ),
+        [
+          { target: ['div'], html: '<div>...</div>' },
+          { target: ['*'], html: '<*>...</*>' },
+        ],
+      );
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('gives a camelCase SVG name or a custom element name as the fallback target', () => {
+    const dom = new JSDOM(
+      '<!doctype html><body><svg><foreignObject></foreignObject></svg><x-a.b></x-a.b></body>',
+    );
+    try {
+      const { document } = dom.window;
+      const nodes = [...document.querySelectorAll('svg > *, body > :not(svg)')];
+      assert.equal(nodes.length, 2);
+      for (const node of nodes) {
+        Object.defineProperty(node, 'id', {
+          get(): never {
+            throw new TypeError('page getter');
+          },
+        });
+      }
+      const rule = defineRule({
+        id: 'test-fails-odd-names',
+        name: 'Fails odd names',
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: 'svg > *, body > :not(svg)',
+        includeHidden: true,
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate: (): boolean => false,
+      });
+
+      const results = runRules(document, [rule]);
+
+      const targets = results.violations.flatMap((finding) =>
+        finding.nodes.map((node) => node.target[0] ?? ''),
+      );
+      assert.deepEqual(targets, ['foreignObject', 'x-a\\.b']);
+      for (const [index, target] of targets.entries()) {
+        assert.equal(document.querySelector(target), nodes[index], target);
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  for (const getter of ['tagName', 'parentElement', 'hasAttribute']) {
+    it(`records a candidate with a throwing \`${getter}\` as an error of the rule`, () => {
+      const dom = new JSDOM('<!doctype html><body><canvas id="c"></canvas></body>');
+      try {
+        const { document } = dom.window;
+        const canvas = document.querySelector('canvas');
+        assert.ok(canvas);
+        Object.defineProperty(canvas, getter, {
+          get(): never {
+            throw new TypeError('page getter');
+          },
+        });
+
+        const results = scanDom(document, { rules: ['canvas-no-fallback'] });
+
+        assert.deepEqual(results.errors, [
+          { ruleId: 'honeyguide-canvas-no-fallback', target: '#c', errorName: 'TypeError' },
+        ]);
+        const reported = [...results.violations, ...results.incomplete, ...results.passes];
+        assert.deepEqual(reported, []);
+        assert.deepEqual(results.inapplicable, []);
+      } finally {
+        dom.window.close();
+      }
+    });
+  }
+
+  it('records a throwing rule in `errors`, not in `incomplete`, and keeps going', () => {
     // An assertion that `violations` is an array holds with and without exception isolation. This
     // test runs a rule that throws, proves that the engine called it, and proves that the next rule
     // ran.
@@ -230,15 +346,96 @@ describe('scan input validation', () => {
 
       assert.equal(thrown, 1, 'the throwing rule was never invoked');
       assert.equal(laterRuleRan, 1, 'the engine stopped after the exception');
+      assert.deepEqual(results.errors, [
+        { ruleId: 'honeyguide-test-exploding', target: '#target', errorName: 'Error' },
+      ]);
+      const reported = [...results.violations, ...results.incomplete, ...results.passes];
       assert.ok(
-        results.incomplete.some((finding) => finding.id === 'honeyguide-test-exploding'),
-        'a throwing rule should be reported as needs-review, not dropped',
-      );
-      assert.ok(
-        !results.violations.some((finding) => finding.id === 'honeyguide-test-exploding'),
-        'a throwing rule must not be reported as a violation',
+        !reported.some((finding) => finding.id === 'honeyguide-test-exploding'),
+        'a throwing rule must not report its node with the normal rule message',
       );
       assert.ok(results.passes.some((finding) => finding.id === 'honeyguide-test-afterwards'));
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('records an invalid selector and a throw in `matches` as one error each, and only there', () => {
+    const dom = new JSDOM('<!doctype html><body><p>hi</p><p>there</p></body>');
+    try {
+      const fixture = {
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate: (): boolean => true,
+      };
+      const badSelector = defineRule({
+        ...fixture,
+        id: 'test-bad-selector',
+        name: 'Bad selector',
+        selector: 'p[',
+      });
+      const badMatches = defineRule({
+        ...fixture,
+        id: 'test-bad-matches',
+        name: 'Bad matches',
+        selector: 'p',
+        matches() {
+          throw new RangeError('matches blew up');
+        },
+      });
+
+      const results = runRules(dom.window.document, [badSelector, badMatches]);
+
+      assert.deepEqual(results.errors, [
+        { ruleId: 'honeyguide-test-bad-selector', target: null, errorName: 'SyntaxError' },
+        { ruleId: 'honeyguide-test-bad-matches', target: null, errorName: 'RangeError' },
+      ]);
+      // A rule that threw has candidates that the engine could not test, so it is not inapplicable.
+      assert.deepEqual(results.inapplicable, []);
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('names a thrown value without a readable string `name` `Error`', () => {
+    const dom = new JSDOM('<!doctype html><body><p id="only">hi</p></body>');
+    try {
+      const fixture = {
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: 'p',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+      };
+      const throwsString = defineRule({
+        ...fixture,
+        id: 'test-throws-string',
+        name: 'Throws a string',
+        evaluate() {
+          // oxlint-disable-next-line typescript/only-throw-error -- the test needs a non-Error value.
+          throw 'plain string';
+        },
+      });
+      const throwsHostile = defineRule({
+        ...fixture,
+        id: 'test-throws-hostile',
+        name: 'Throws a value with a throwing name',
+        evaluate() {
+          // oxlint-disable-next-line typescript/only-throw-error -- the test needs a non-Error value.
+          throw {
+            get name(): never {
+              throw new TypeError('name getter');
+            },
+          };
+        },
+      });
+      const results = runRules(dom.window.document, [throwsString, throwsHostile]);
+      assert.deepEqual(results.errors, [
+        { ruleId: 'honeyguide-test-throws-string', target: '#only', errorName: 'Error' },
+        { ruleId: 'honeyguide-test-throws-hostile', target: '#only', errorName: 'Error' },
+      ]);
     } finally {
       dom.window.close();
     }
@@ -333,6 +530,46 @@ describe('messages shown to a reader', () => {
 });
 
 describe('enrich() with caller-supplied results', () => {
+  it('keeps each valid entry of `errors`, and drops an entry without a string `ruleId`', () => {
+    const enriched = enrich({
+      errors: [
+        { ruleId: 'honeyguide-a', target: '#x', errorName: 'TypeError' },
+        { ruleId: 'honeyguide-b', target: 7, errorName: 42 },
+        { ruleId: 'honeyguide-c', target: '#z', errorName: '' },
+        { target: '#y', errorName: 'Error' },
+        'not a record',
+      ],
+    });
+    assert.deepEqual(enriched.errors, [
+      { ruleId: 'honeyguide-a', target: '#x', errorName: 'TypeError' },
+      { ruleId: 'honeyguide-b', target: null, errorName: 'Error' },
+      { ruleId: 'honeyguide-c', target: '#z', errorName: 'Error' },
+    ]);
+    assert.deepEqual(enrich({ errors: 'not a list' }).errors, []);
+  });
+
+  it('passes the errors of a scan through `scanDom` and the browser entry', () => {
+    const dom = new JSDOM('<!doctype html><body><canvas id="c"></canvas></body>');
+    try {
+      const { document } = dom.window;
+      const canvas = document.querySelector('canvas');
+      assert.ok(canvas);
+      Object.defineProperty(canvas, 'parentElement', {
+        get(): never {
+          throw new TypeError('page getter');
+        },
+      });
+      const expected = [
+        { ruleId: 'honeyguide-canvas-no-fallback', target: '#c', errorName: 'TypeError' },
+      ];
+      const options = { rules: ['canvas-no-fallback'] };
+      assert.deepEqual(scanDom(document, options).errors, expected);
+      assert.deepEqual(browserEntry.scanSerializable(document, options).errors, expected);
+    } finally {
+      dom.window.close();
+    }
+  });
+
   it('counts only the four declared impact levels', () => {
     // `enrich` accepts each object shaped like a results object, so the level is caller data. An
     // unknown level must not write `undefined + 1` to a key outside ImpactTally, and the summary
@@ -504,6 +741,43 @@ describe('targets', () => {
         `targets collide: ${targets.join(' | ')}`,
       );
       for (const target of targets) assert.equal(doc.querySelectorAll(target).length, 1, target);
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it('keeps unique-id targets when the page breaks the `id` of another element', () => {
+    const dom = new JSDOM(
+      '<!doctype html><body><div id="wrap"><a id="buy">Buy</a><a>More</a></div>' +
+        '<p id="evil">x</p></body>',
+    );
+    try {
+      const { document } = dom.window;
+      const evil = document.querySelector('#evil');
+      assert.ok(evil);
+      Object.defineProperty(evil, 'id', {
+        get(): never {
+          throw new TypeError('page getter');
+        },
+      });
+      const rule = defineRule({
+        id: 'test-fails-links',
+        name: 'Fails each link',
+        agentImpact: AGENT_IMPACT.ADVISORY,
+        selector: 'a',
+        rationale: 'test fixture',
+        remediation: 'test fixture',
+        references: [],
+        evaluate: (): boolean => false,
+      });
+
+      const results = runRules(document, [rule]);
+
+      assert.deepEqual(
+        results.violations.flatMap((finding) => finding.nodes.map((node) => node.target)),
+        [['#buy'], ['#wrap > a:nth-of-type(2)']],
+      );
+      assert.deepEqual(results.errors, []);
     } finally {
       dom.window.close();
     }

@@ -272,15 +272,6 @@
       }
     },
     {
-      // TypeScript's DOM library is optimistic about nullability: `document.body` is
-      // declared non-null but is null for a document with no body. These modules run
-      // against documents Honeyguide did not build, so the runtime guards stay.
-      "files": ["src/dom-utils.ts", "src/rules/**/*.ts"],
-      "rules": {
-        "typescript/no-unnecessary-condition": "off"
-      }
-    },
-    {
       // Tests run long table-driven bodies.
       "files": ["test/**/*.ts", "src/**/*.test.ts", "src/**/fixtures.ts"],
       "rules": {

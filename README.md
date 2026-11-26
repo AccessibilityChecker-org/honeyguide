@@ -218,7 +218,8 @@ passes in part. A check that fails has the level `error` when its impact is high
 the log also has one result for each element that breaks a DOM rule, with the CSS path of
 the element as a logical location. For one rule, the log lists 100 elements at most, and
 stops when the paths have 16,384 characters. When the log cuts the list, a notification
-gives the full count.
+gives the full count. A DOM rule that threw gets a `warning` notification with the number
+of nodes that it did not test.
 
 A finding is about a URL, and not about a file of your repository. Each location is a
 URI relative to the origin of the site, such as `./` for the homepage, and
@@ -358,6 +359,14 @@ for (const violation of results.violations) {
 }
 ```
 
+A rule that throws on a node does not stop the scan. The node is in no result list, and
+`results.errors` has one entry with the `ruleId`, the `target` and the `errorName`. A rule
+whose selector or `matches` throws gets one entry with `target: null`. A rule that threw on all
+of its candidates is in `errors` only, not in `inapplicable`, because `inapplicable` says
+that a rule found no candidates. An empty `errors` list means that no rule threw. `enrich()` reads and
+validates the `errors` of its input, and gives `errors: []` for axe results. An entry with
+no `errorName`, or an empty one, gets the name `Error`, as in the results of the engine.
+
 | Rule                                     | Agent impact | What it finds                                                                       |
 | ---------------------------------------- | ------------ | ----------------------------------------------------------------------------------- |
 | `honeyguide-nonsemantic-control`         | blocker      | `<div onclick>` used as a button, which the accessibility tree does not show        |
@@ -392,7 +401,7 @@ await page.addScriptTag({ path: require.resolve('honeyguide/browser-bundle') });
 const results = await page.evaluate(() => window.Honeyguide.scanSerializable(document));
 ```
 
-`scanSerializable` returns only values that `page.evaluate` can return. The bundle
+`scanSerializable` returns only values that `page.evaluate` can return, `errors` included. The bundle
 contains `dom-accessibility-api` and no other library. It does not use Node, and it does
 not contain the readiness audit, so it cannot send a network request from a page. A
 working example is in [examples/scan-url.js](./examples/scan-url.js).
@@ -424,6 +433,9 @@ external style sheets with jsdom 31 or later, in a child process, as a 1024 by 7
 with scripts off. On 56 real pages it gives the findings that Chrome gives for the same
 bytes, except for 1 finding on 1 page. It follows an `@import` rule in a sheet of the
 page, and not in an imported sheet.
+
+`dom.errors` lists each DOM rule that threw, with its `id` and a `count` of errors. The text
+and Markdown reports give the same rule ids and counts. The field is absent when no rule threw.
 
 `dom.unreadStyleSheets` is the number of sheets that the scan could not read. The scan
 still reports a control that such a sheet hides, and it does not see a pointer cursor from

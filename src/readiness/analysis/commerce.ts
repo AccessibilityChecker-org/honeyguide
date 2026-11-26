@@ -1,6 +1,6 @@
 import type { HttpResponse } from '../../net/http-client.js';
 import { asRecord, asString, parseJsonObject, recordKeys, recordValues } from '../../validate.js';
-import type { ScanContext } from '../types.js';
+import type { ScanContext } from '../scan-types.js';
 import { REQUIRED_FIELDS } from '../required-fields.js';
 import { isUsefulJsonDocument } from './json.js';
 

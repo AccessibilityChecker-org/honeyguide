@@ -11,7 +11,7 @@
  */
 
 import type { HttpResponse } from '../net/http-client.js';
-import type { PageAccess } from './types.js';
+import type { PageAccess } from './scan-types.js';
 
 interface BotProtection {
   readonly vendor: string;

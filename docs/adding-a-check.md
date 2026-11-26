@@ -24,16 +24,16 @@ A standard that is too new to require is not a check. It is one entry in
 A check has one folder, `src/readiness/checks/<id>/`. The name of the folder is the id of
 the check.
 
-| Part                    | File                                                                                                  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- |
-| The definition          | `check.ts` in the folder                                                                              |
-| The guidance            | `guidance.ts` in the folder                                                                           |
-| The tests               | `check.test.ts` in the folder                                                                         |
-| The fixtures            | `test/support/fixtures.ts`, when the tests serve long documents                                       |
-| The audience            | `audiences` in the definition                                                                         |
-| The entry in the lists  | Two imports, and one entry each in `DEFINITIONS` and `GUIDANCE` in `src/readiness/checks/registry.ts` |
-| A document to fetch     | `RESOURCE_PATHS` in `src/readiness/types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts`      |
-| The description in docs | The check table in `docs/readiness.md`, and `docs/requests.md`                                        |
+| Part                    | File                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| The definition          | `check.ts` in the folder                                                                                                                        |
+| The guidance            | `guidance.ts` in the folder                                                                                                                     |
+| The tests               | `check.test.ts` in the folder                                                                                                                   |
+| The fixtures            | `test/support/fixtures.ts`, when the tests serve long documents                                                                                 |
+| The audience            | `audiences` in the definition                                                                                                                   |
+| The entry in the lists  | One import and one entry each in `CHECK_DEFINITIONS` in `src/readiness/checks/registry.ts` and `GUIDANCE` in `src/readiness/checks/guidance.ts` |
+| A document to fetch     | `RESOURCE_PATHS` in `src/readiness/scan-types.ts`, and `RESOURCE_KINDS` in `src/readiness/context.ts`                                           |
+| The description in docs | The check table in `docs/readiness.md`, and `docs/requests.md`                                                                                  |
 
 `src/readiness/checks/openapi-spec/` has each file. A helper that two or more checks use is in `src/readiness/checks/shared.ts`.
 
@@ -75,7 +75,7 @@ make sure that it fails.
 ### 2. Fetch a new document, if the check needs one
 
 If the check reads a document that the scanner does not fetch yet, add one line to
-`RESOURCE_PATHS` in `src/readiness/types.ts`:
+`RESOURCE_PATHS` in `src/readiness/scan-types.ts`:
 
 ```ts
 export const RESOURCE_PATHS = {
@@ -105,7 +105,7 @@ Write the function and the definition in `src/readiness/checks/my-check/check.ts
 function gets the scan context and returns a status and an evidence string:
 
 ```ts
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { describeStatus } from '../../analysis/responses.js';
 
 function myCheck(context: ScanContext): CheckResult {
@@ -132,8 +132,8 @@ export const myCheckCheck: CheckDefinition<'my-check'> = {
 };
 ```
 
-Then add the definition to `DEFINITIONS` in `src/readiness/checks/registry.ts`, at the
-position that the check must have in the report.
+Then add the definition to `CHECK_DEFINITIONS` in `src/readiness/checks/registry.ts`, at
+the position that the check must have in the report.
 
 Rules for the result:
 
@@ -149,7 +149,7 @@ Rules for the result:
 ### 4. Write the guidance
 
 Export the entry from `src/readiness/checks/my-check/guidance.ts`, with the type
-`GuidanceEntry`. Then add it to `GUIDANCE` in `src/readiness/checks/registry.ts`, with the
+`GuidanceEntry`. Then add it to `GUIDANCE` in `src/readiness/checks/guidance.ts`, with the
 id of the check as the key. The type check fails without that line. The entry has:
 
 - `problem`: one sentence that names the fault.

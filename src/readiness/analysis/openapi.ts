@@ -10,7 +10,7 @@ import {
   recordValues,
   stringsOf,
 } from '../../validate.js';
-import type { OpenApiSummary, ResourceKey, ResourceMap, ScanContext } from '../types.js';
+import type { OpenApiSummary, ResourceKey, ResourceMap, ScanContext } from '../scan-types.js';
 import { parseJsonBody } from './json.js';
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'] as const;

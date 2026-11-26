@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const headingHierarchyGuidance: GuidanceEntry = {
   problem: 'The headings do not make an outline, so an agent cannot find the parts of the page',

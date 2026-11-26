@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const redirectHygieneGuidance: GuidanceEntry = {
   problem: 'A page that only redirects uses the steps that an agent has for a task',

@@ -1,5 +1,5 @@
 import type { HttpResponse } from '../../../net/http-client.js';
-import type { CheckDefinition, CheckResult, ScanContext } from '../../types.js';
+import type { CheckDefinition, CheckResult, ScanContext } from '../../scan-types.js';
 import { hasApiSurface } from '../../analysis/api-surface.js';
 import { isUsefulJsonDocument } from '../../analysis/json.js';
 import { describeMissing } from '../../analysis/responses.js';

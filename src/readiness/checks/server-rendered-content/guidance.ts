@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const serverRenderedContentGuidance: GuidanceEntry = {
   problem: 'The page has no content until JavaScript runs, and many agents do not run it',

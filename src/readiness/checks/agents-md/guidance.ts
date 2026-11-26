@@ -1,4 +1,4 @@
-import type { GuidanceEntry } from '../../types.js';
+import type { GuidanceEntry } from '../../report.js';
 
 export const agentsMdGuidance: GuidanceEntry = {
   problem: 'The site has no AGENTS.md, so each agent uses its own default rules',

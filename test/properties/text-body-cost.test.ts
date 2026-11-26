@@ -18,7 +18,7 @@ import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
 import { looksLikeText } from '../../src/readiness/analysis/responses.js';
 import { parseRobots } from '../../src/readiness/analysis/robots.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
-import type { ScanContext } from '../../src/readiness/types.js';
+import type { ScanContext } from '../../src/readiness/scan-types.js';
 import { fetchWith, stubResolver } from '../support/net.js';
 import { assertLinearCost } from '../support/cost.js';
 import { RICH_HOME } from '../support/fixtures.js';

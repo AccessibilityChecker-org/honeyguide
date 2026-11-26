@@ -4,10 +4,11 @@
  */
 
 import { InvalidArgumentError } from '../errors.js';
-import { CHECKS, TIER_ORDER, tierRank } from '../readiness/index.js';
+import { CHECK_DEFINITIONS } from '../readiness/checks/registry.js';
+import { TIER_ORDER, tierRank } from '../readiness/index.js';
 import { DEFAULT_TIMEOUT_MS } from '../net/defaults.js';
 import { DEFAULT_DEADLINE_MS } from '../readiness/limits.js';
-import type { ReadinessReport, Tier } from '../readiness/types.js';
+import type { ReadinessReport, Tier } from '../readiness/report.js';
 
 export type Gate =
   | { readonly kind: 'tier'; readonly tier: Tier }
@@ -195,10 +196,10 @@ export function parseVerifyArgs(argv: readonly string[]): VerifyArgs {
   return { ...scanArgs(target, flags), checkId };
 }
 
-const CHECK_IDS = `The check ids are: ${CHECKS.map((check) => check.id).join(', ')}`;
+const CHECK_IDS = `The check ids are: ${CHECK_DEFINITIONS.map((check) => check.id).join(', ')}`;
 
 function assertCheckId(checkId: string): void {
-  if (CHECKS.some((check) => check.id === checkId)) return;
+  if (CHECK_DEFINITIONS.some((check) => check.id === checkId)) return;
   throw new InvalidArgumentError(`no check has the id "${checkId}". ${CHECK_IDS}`);
 }
 
