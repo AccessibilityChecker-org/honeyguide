@@ -236,7 +236,6 @@ const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
   URL_REFUSED: EXIT.usage,
   TARGET_UNREACHABLE: EXIT.unreachable,
   TARGET_BLOCKED: EXIT.blocked,
-  RESPONSE_TOO_LARGE: EXIT.incomplete,
   BUDGET_EXCEEDED: EXIT.incomplete,
   DEADLINE_EXCEEDED: EXIT.incomplete,
   ABORTED: EXIT.interrupted,

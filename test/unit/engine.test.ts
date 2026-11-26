@@ -201,10 +201,12 @@ describe('scan input validation', () => {
 
       const exploding = defineRule({
         id: 'test-exploding',
+        name: 'Exploding',
         agentImpact: AGENT_IMPACT.SERIOUS,
         selector: 'p',
         rationale: 'test fixture',
         remediation: 'test fixture',
+        references: [],
         evaluate() {
           thrown += 1;
           throw new Error('rule blew up');
@@ -212,10 +214,12 @@ describe('scan input validation', () => {
       });
       const afterwards = defineRule({
         id: 'test-afterwards',
+        name: 'Afterwards',
         agentImpact: AGENT_IMPACT.ADVISORY,
         selector: 'p',
         rationale: 'test fixture',
         remediation: 'test fixture',
+        references: [],
         evaluate() {
           laterRuleRan += 1;
           return true;
@@ -282,11 +286,12 @@ describe('messages shown to a reader', () => {
     try {
       const rule = defineRule({
         id: 'test-filled-token',
+        name: 'Filled token',
         agentImpact: AGENT_IMPACT.SERIOUS,
         selector: 'p',
         rationale: 'test fixture',
         remediation: 'test fixture',
-        help: 'This control needs a name an agent can read.',
+        references: [],
         messages: { fail: 'expected "{{expected}}" here' },
         evaluate() {
           this.data({ expected: 'Buy now' });
@@ -305,11 +310,12 @@ describe('messages shown to a reader', () => {
     try {
       const rule = defineRule({
         id: 'test-unfilled-token',
+        name: 'Unfilled token',
         agentImpact: AGENT_IMPACT.SERIOUS,
         selector: 'p',
         rationale: 'test fixture',
-        remediation: 'test fixture',
-        help: 'This control needs a name an agent can read.',
+        remediation: 'This control needs a name an agent can read. Add an aria-label.',
+        references: [],
         messages: { fail: 'expected "{{expected}}" here' },
         evaluate() {
           // Reports a failure without a call of this.data(...), on purpose.
@@ -370,10 +376,12 @@ describe('what a rule records reaches the result', () => {
       const doc = dom.window.document;
       const rule = defineRule({
         id: 'test-related',
+        name: 'Related',
         agentImpact: AGENT_IMPACT.SERIOUS,
         selector: 'button',
         rationale: 'test fixture',
         remediation: 'test fixture',
+        references: [],
         evaluate(node) {
           const label = node.ownerDocument?.getElementById('lab');
           if (label !== null && label !== undefined) this.relatedNodes([label]);

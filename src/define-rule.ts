@@ -30,17 +30,15 @@ export interface RuleMessages {
 export interface RuleDefinitionInput {
   /** The id without the `honeyguide-` prefix. */
   readonly id: string;
-  readonly name?: string;
+  readonly name: string;
   readonly agentImpact: AgentImpact;
   /** The WCAG criterion that the rule restates, if one exists. */
   readonly wcag?: string | null;
   /** The failure-mode code of Honeyguide, if the rule has one. */
   readonly failureCode?: string | null;
-  readonly description?: string;
-  readonly help?: string;
   readonly rationale: string;
   readonly remediation: string;
-  readonly references?: readonly string[];
+  readonly references: readonly string[];
   readonly selector: string;
   readonly matches?: (node: Element) => boolean;
   readonly evaluate: (this: RuleContext, node: Element) => RuleVerdict;
@@ -81,8 +79,8 @@ const DOCS_BASE = 'https://github.com/AccessibilityChecker-org/honeyguide/blob/m
 
 export function defineRule(definition: RuleDefinitionInput): Rule {
   const id = `${HONEYGUIDE_TAG}-${definition.id}`;
-  const name = definition.name ?? titleize(definition.id);
-  const help = definition.help ?? firstSentence(definition.remediation);
+  const { name } = definition;
+  const help = firstSentence(definition.remediation);
 
   return {
     id,
@@ -91,12 +89,12 @@ export function defineRule(definition: RuleDefinitionInput): Rule {
     axeImpact: toAxeImpact(definition.agentImpact),
     wcag: definition.wcag ?? null,
     failureCode: definition.failureCode ?? null,
-    description: definition.description ?? describeRule(name, definition.failureCode),
+    description: describeRule(name, definition.failureCode),
     help,
     helpUrl: `${DOCS_BASE}/${id}.md`,
     rationale: definition.rationale,
     remediation: definition.remediation,
-    references: definition.references ?? [],
+    references: definition.references,
     tags: buildTags(definition.wcag),
     selector: definition.selector,
     matches: definition.matches ?? null,
@@ -137,10 +135,6 @@ export function formatMessage(template: string, data: RuleData, fallback: string
 
 /** Not global: a global regexp keeps `lastIndex` between calls. */
 const UNFILLED_TOKEN = /\{\{\w+\}\}/;
-
-function titleize(id: string): string {
-  return id.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
 
 function firstSentence(text: string): string {
   const match = /^[^.]*\./.exec(text);

@@ -25,11 +25,11 @@ file:
 1. Create `src/rules/<your-rule-id>.ts`. The id has no `honeyguide-` prefix. Use a rule
    that exists as a template, for example `src/rules/disclosure-missing-expanded.ts`.
    Give these values:
-   - `id`, `agentImpact`, `selector`, and `matches` if the rule needs it.
+   - `id`, `name`, `agentImpact`, `selector`, and `matches` if the rule needs it.
    - `evaluate(node)`, which returns `true` (pass), `false` (violation) or `undefined`
      (needs review).
    - `rationale` (why the barrier stops an agent) and `remediation` (how to correct it).
-   - `wcag` and `failureCode` if they apply, and `references`.
+   - `references`, which can be an empty list, and `wcag` and `failureCode` if they apply.
    - `evaluate` must work in a browser and in jsdom. Use attributes and structure, not
      `getComputedStyle`, because jsdom gives no real computed style. A signal that only a
      browser gives can cause needs-review, and never a violation.

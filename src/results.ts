@@ -9,7 +9,10 @@ import { isRecord, stringsOf } from './validate.js';
 /** The number of findings for each agent-impact level. */
 export type ImpactTally = Record<AgentImpact, number>;
 
-/** The metadata block of an enriched finding. Its fields are null for a rule of another source. */
+/**
+ * The metadata block of an enriched finding. For a rule of another source, each field is null and
+ * `references` is empty.
+ */
 export interface EnrichedFindingMeta {
   readonly agentImpact: AgentImpact | null;
   readonly wcag: string | null;

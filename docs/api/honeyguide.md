@@ -214,6 +214,62 @@ interface DomScanOptions {
 }
 ```
 
+### `EnrichableResults`
+
+An object with sufficient shape of a results object to enrich. The results of axe fit.
+
+```ts
+interface EnrichableResults {
+  readonly violations?: unknown;
+  readonly incomplete?: unknown;
+  readonly passes?: unknown;
+  readonly inapplicable?: unknown;
+}
+```
+
+### `EnrichedFinding`
+
+A finding of one of the two engines. axe sets `impact` to null on `passes` and `inapplicable`.
+
+```ts
+interface EnrichedFinding extends Omit<RuleResult, 'honeyguide' | 'impact' | 'nodes'> {
+  readonly impact: RuleResult['impact'] | null;
+  readonly nodes: readonly EnrichedNodeResult[];
+  readonly honeyguide: EnrichedFindingMeta;
+}
+```
+
+### `EnrichedFindingMeta`
+
+The metadata block of an enriched finding. For a rule of another source, each field is null and
+`references` is empty.
+
+```ts
+interface EnrichedFindingMeta {
+  readonly agentImpact: AgentImpact | null;
+  readonly wcag: string | null;
+  readonly failureCode: string | null;
+  readonly rationale: string | null;
+  readonly remediation: string | null;
+  readonly references: readonly string[];
+}
+```
+
+### `EnrichedNodeResult`
+
+A node in an enriched result: the fields of this engine, plus the fields that axe supplies.
+
+```ts
+interface EnrichedNodeResult extends NodeResult {
+  readonly failureSummary?: string;
+  /** The severity that axe gives the node. `null` on a rule that passes. */
+  readonly impact?: AxeImpact | null;
+  readonly any?: readonly unknown[];
+  readonly all?: readonly unknown[];
+  readonly none?: readonly unknown[];
+}
+```
+
 ### `EnrichedResults`
 
 Not `extends ScanResults`: the metadata block of an `EnrichedFinding` can have null fields.
@@ -237,6 +293,19 @@ interface HoneyguideErrorOptions {
   /** Structured context for logs. It must not contain secrets. */
   readonly details?: Readonly<Record<string, unknown>>;
   readonly cause?: unknown;
+}
+```
+
+### `HoneyguideFindingMeta`
+
+```ts
+interface HoneyguideFindingMeta {
+  readonly agentImpact: AgentImpact;
+  readonly wcag: string | null;
+  readonly failureCode: string | null;
+  readonly rationale: string;
+  readonly remediation: string;
+  readonly references: readonly string[];
 }
 ```
 
@@ -311,6 +380,16 @@ interface RuleContext {
 }
 ```
 
+### `RuleMessages`
+
+```ts
+interface RuleMessages {
+  readonly pass: string;
+  readonly fail: string;
+  readonly incomplete: string;
+}
+```
+
 ### `RuleResult`
 
 The result of one rule: its metadata and its nodes.
@@ -377,8 +456,6 @@ type HoneyguideErrorCode =
   | 'TARGET_UNREACHABLE'
   /** The target answered the scanner with a block or a bot challenge, not with the site. */
   | 'TARGET_BLOCKED'
-  /** A response was larger than its size cap. */
-  | 'RESPONSE_TOO_LARGE'
   | 'BUDGET_EXCEEDED'
   | 'DEADLINE_EXCEEDED'
   | 'ABORTED';

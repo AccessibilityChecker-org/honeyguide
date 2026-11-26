@@ -987,6 +987,17 @@ describe('readiness: option validation', () => {
       honeyguideError('INVALID_ARGUMENT', { path: 'normaliseSite(site)' }),
     );
   });
+
+  it('rejects a site that is not a domain or URL as an argument error', async () => {
+    assert.throws(
+      () => normaliseSite('exa mple.com'),
+      honeyguideError('INVALID_ARGUMENT', { path: 'normaliseSite(site)' }),
+    );
+    await assert.rejects(
+      () => checkReadiness('exa mple.com', { fetch: validFetch }),
+      honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)' }),
+    );
+  });
 });
 
 describe('readiness: robots.txt parsing', () => {

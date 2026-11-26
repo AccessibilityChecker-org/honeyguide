@@ -88,9 +88,6 @@ export interface AxeRawResults {
   readonly inapplicable: readonly unknown[];
 }
 
-/** @deprecated Use `AxeRawResults`. */
-export type AxeResults = AxeRawResults;
-
 /** The two axe methods this adapter calls. */
 export interface AxeLike {
   configure(payload: AxeConfigurePayload): void;

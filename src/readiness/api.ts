@@ -1,4 +1,4 @@
-import { InvalidArgumentError, TargetUnreachableError } from '../errors.js';
+import { InvalidArgumentError } from '../errors.js';
 import { assertNonEmptyString } from '../validate.js';
 import { CHECKS } from './checks/registry.js';
 import { buildPageContext } from './context.js';
@@ -16,7 +16,11 @@ import type {
   ScanCoverage,
 } from './types.js';
 
-/** Normalise a bare domain or a URL into an origin. */
+/**
+ * Normalise a bare domain or a URL into an origin.
+ *
+ * @throws {InvalidArgumentError} `site` is not a string, is empty, or is not a domain or URL
+ */
 export function normaliseSite(site: unknown): string {
   return siteOrigin(site, 'normaliseSite');
 }
@@ -29,8 +33,9 @@ function siteOrigin(site: unknown, entry: ScanEntry | 'normaliseSite'): string {
   try {
     return new URL(withScheme).origin;
   } catch {
-    throw new TargetUnreachableError(
+    throw new InvalidArgumentError(
       `"${trimmed}" is not a domain or URL Honeyguide can scan. Try example.com or https://example.com.`,
+      { details: { path: `${entry}(site)` } },
     );
   }
 }
@@ -38,7 +43,8 @@ function siteOrigin(site: unknown, entry: ScanEntry | 'normaliseSite'): string {
 /**
  * Audit a site's agent readiness.
  *
- * @throws {InvalidArgumentError}   an option is the wrong type or out of range
+ * @throws {InvalidArgumentError}   an option is the wrong type or out of range, or `site` is
+ *                                  not a domain or URL
  * @throws {TargetUnreachableError} the homepage could not be fetched at all
  * @throws {TargetBlockedError}     the site answered the scanner with a block or a bot challenge
  * @throws {UrlRefusedError}        the target itself is not a permitted destination

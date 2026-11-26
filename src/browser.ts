@@ -78,5 +78,7 @@ export function configureAxe(axe: { configure(payload: AxeConfigurePayload): voi
 
 export { AGENT_IMPACT, HONEYGUIDE_TAG, getRule, meta, metaById, rules, scanDom, toAxePayload };
 export type { AgentImpact, AxeConfigurePayload, EnrichedResults, RuleMeta, DomScanOptions };
+export type { EnrichedNodeResult } from './core/engine.js';
+export type { EnrichedFinding, EnrichedFindingMeta } from './results.js';
 
 export { VERSION } from './version.js';
