@@ -14,7 +14,7 @@ Agents poll the accessibility tree for state. A trigger with aria-haspopup but n
 Add aria-expanded to the trigger and keep it in sync (true when the controlled menu or region is open, false when closed). Pair it with aria-controls pointing at the region.
 
 ## Result type
-This rule reports **violations (and needs-review on ambiguous cases)**.
+This rule reports **needs review (incomplete)**.
 
 ## References
 - https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/

@@ -4,7 +4,9 @@
  * a `Content-Length` that is not trusted.
  */
 
-import type { FetchInit } from '../../src/net/http-client.js';
+import { HttpClient } from '../../src/net/http-client.js';
+import type { FetchInit, HttpClientOptions } from '../../src/net/http-client.js';
+import { UrlPolicy } from '../../src/net/url-policy.js';
 
 export interface StubResponseSpec {
   readonly status?: number;
@@ -107,6 +109,24 @@ export function stubResolver(
     if (answers.length === 0) throw new Error('ENOTFOUND');
     return answers;
   };
+}
+
+/** The options of `testClient`: a transport and a budget, and any option to replace a default. */
+export type TestClientOptions = Partial<HttpClientOptions> &
+  Pick<HttpClientOptions, 'fetchImpl' | 'budget'>;
+
+/**
+ * An HTTP client for tests. Each hostname resolves to a public address, the retry jitter is 0, and
+ * a retry does not wait. The client defaults apply to each other option.
+ */
+export function testClient(options: TestClientOptions): HttpClient {
+  return new HttpClient({
+    policy: new UrlPolicy({ resolve: stubResolver({}) }),
+    userAgent: 'honeyguide-test',
+    random: () => 0,
+    sleep: async () => undefined,
+    ...options,
+  });
 }
 
 /** A manually advanced clock, so deadlines can be tested without waiting. */

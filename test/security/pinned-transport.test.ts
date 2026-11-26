@@ -13,12 +13,13 @@ import { afterAll, beforeAll, describe, it } from 'vitest';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 
 import { ScanBudget } from '../../src/net/budget.js';
-import { HttpClient } from '../../src/net/http-client.js';
+import type { HttpClient } from '../../src/net/http-client.js';
 import { createPinnedFetch } from '../../src/net/pinned-fetch.js';
 import type { PinnedFetch } from '../../src/net/pinned-fetch.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import type { AllowedDestination } from '../../src/net/url-policy.js';
 import { honeyguideError } from '../support/errors.js';
+import { testClient } from '../support/net.js';
 
 const BODY = `<html><body><p>${'Real copy that was gzipped on the wire. '.repeat(40)}</p></body></html>`;
 
@@ -155,14 +156,12 @@ describe('pinned transport: under the HTTP client', () => {
     maxBytes = CAP,
     budget = new ScanBudget({ deadlineMs: 10_000, maxTotalBytes: 1024 * 1024, maxRequests: 10 }),
   ): HttpClient {
-    return new HttpClient({
+    return testClient({
       fetchImpl: pinned.fetch,
       policy: new UrlPolicy({ allowPrivateAddresses: true }),
       budget,
-      userAgent: 'honeyguide-test',
       defaultMaxBytes: maxBytes,
       maxRetries: 0,
-      sleep: async () => undefined,
     });
   }
 
@@ -549,7 +548,7 @@ describe('pinned transport under the HTTP client', () => {
   ): Promise<{ client: HttpClient; transport: PinnedFetch }> => {
     const policy = new StartIsPublic({});
     const transport = await createPinnedFetch({ policy });
-    const client = new HttpClient({
+    const client = testClient({
       fetchImpl: transport.fetch,
       policy,
       budget: new ScanBudget({
@@ -557,7 +556,6 @@ describe('pinned transport under the HTTP client', () => {
         maxTotalBytes: 32 * 1024 * 1024,
         maxRequests: 20,
       }),
-      userAgent: 'honeyguide-test',
       requestTimeoutMs: options.timeoutMs ?? 5_000,
       defaultMaxBytes: options.maxBytes ?? 1024 * 1024,
       maxRetries: 0,
