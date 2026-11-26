@@ -2,7 +2,7 @@
 
 import type { Routes } from './readiness.js';
 
-export const UCP_JSON = JSON.stringify({
+const UCP_JSON = JSON.stringify({
   ucp: { version: '2026-04-08' },
   services: {
     'dev.ucp.shopping': {
@@ -14,9 +14,9 @@ export const UCP_JSON = JSON.stringify({
   },
 });
 
-export const JWKS = JSON.stringify({ keys: [{ kty: 'OKP', crv: 'Ed25519', x: 'abc' }] });
+const JWKS = JSON.stringify({ keys: [{ kty: 'OKP', crv: 'Ed25519', x: 'abc' }] });
 
-export const ROBOTS_GOOD = [
+const ROBOTS_GOOD = [
   'User-agent: GPTBot',
   'Disallow:',
   'User-agent: PerplexityBot',
@@ -30,8 +30,8 @@ export const ROBOTS_GOOD = [
 
 export const OPENAPI_GOOD = JSON.stringify({
   openapi: '3.1.0',
-  // A well-built store publishes a VALID document: `info` and a description on
-  // every response are required, and the validator now says so.
+  // A well-built store publishes a valid document: the validator requires `info`, and a description
+  // on each response.
   info: { title: 'Store API', version: '1.0.0' },
   paths: {
     '/products': {
@@ -75,7 +75,7 @@ export const OPENAPI_GOOD = JSON.stringify({
   },
 });
 
-export const TRUST_PAGE = `<html><body><main><h1>About us</h1><p>${'We make durable hiking gear with honest materials. '.repeat(15)}</p></main></body></html>`;
+const TRUST_PAGE = `<html><body><main><h1>About us</h1><p>${'We make durable hiking gear with honest materials. '.repeat(15)}</p></main></body></html>`;
 
 const JSON_LD = JSON.stringify({
   '@context': 'https://schema.org',
@@ -127,7 +127,17 @@ export const GOOD_ROUTES: Routes = {
     chunks: ['# Example Store'],
   },
   '/robots.txt': { chunks: [ROBOTS_GOOD] },
-  '/sitemap.xml': { chunks: ['<urlset/>'] },
+  '/sitemap.xml': {
+    headers: { 'content-type': 'application/xml' },
+    chunks: [
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+        ['/about', '/docs', '/shipping']
+          .map((path) => `<url><loc>https://store.example${path}</loc></url>`)
+          .join('') +
+        '</urlset>',
+    ],
+  },
   '/llms.txt': {
     chunks: [
       '# Example Store\n\nWelcome agents. We sell hiking gear.\n\n- [Product API reference](https://store.example/docs)\n- [Shipping policy](https://store.example/shipping)\n',

@@ -7,8 +7,8 @@ autonomous software agent (an AI "browser agent" such as those that navigate and
 transact on a user's behalf) can perceive and operate a web page.
 
 This document is the normative definition of the rules. The [reference
-implementation](./src) is a **standalone engine** (its only runtime dependency is
-`dom-accessibility-api`, for accessible names), plus an
+implementation](./src) is a **standalone engine** (the rule engine uses one of the six
+runtime dependencies of the package, `dom-accessibility-api`, for accessible names), plus an
 optional [axe-core](https://github.com/dequelabs/axe-core) adapter for teams already
 running axe. The rules are engine-independent: any engine may implement this spec.
 
@@ -22,10 +22,10 @@ already detects an issue (e.g. a button with no accessible name), Honeyguide doe
 it. Honeyguide only adds rules for barriers that are **agent-specific or agent-critical** and
 not covered by conformance tooling today.
 
-Out of scope for the rule engine (tracked separately: see [ROADMAP](./ROADMAP.md)):
-network- and infrastructure-level agent readiness (robots.txt AI directives,
-`llms.txt`, Schema.org completeness, bot-management posture). Those are not DOM rules and
-belong to a companion "readiness" checker.
+Out of scope for the rule engine: network- and infrastructure-level agent readiness
+(robots.txt AI directives, `llms.txt`, Schema.org completeness, bot-management posture).
+Those are not DOM rules. The readiness audit of the package (`honeyguide/readiness`,
+[docs/readiness.md](./docs/readiness.md)) covers them.
 
 ## 2. Why agent accessibility is distinct from WCAG
 

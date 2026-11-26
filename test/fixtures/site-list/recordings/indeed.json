@@ -1,0 +1,23 @@
+{
+  "site": "https://www.indeed.com",
+  "exchanges": [
+    {
+      "request": "GET https://www.indeed.com/",
+      "status": 403,
+      "headers": "h1",
+      "body": "b1"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "cf-mitigated": "challenge",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "SAMEORIGIN"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE5VSu24DIRD8FUx/Ru4iZ9kmjzYpnCLViRzYIPHSQXy5v48OiOIo8kWhADSzsztogE3XkX449oO2fYiZdB3C5v7p7vD6/EB0dhZh2YkV/sSp8hRBKyERUp6tQmDtdCoLMmgxJpU5fTk8djcUIZtsFX5cX8BqCaRhNDHjLbB2awjJc1ScuiDfraKXPKs+3oKcEYw7keKEU2lStGLe++AVXWN8+Gqld2sem1G9Q4h/1l3Xx0UOguhRHTnVOce0Z2yapq3xUim5HYJjtA0gVSOw6Ni3VWnOxEhOxxAyRWDSnAtYmTEs73TCLDkV9IcSIUXh8R+mS32bcuGiAbXlr+Qu8ZX8anKsfLJPePB/UYgCAAA="
+  }
+}

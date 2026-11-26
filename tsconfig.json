@@ -1,14 +1,10 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "baseUrl": ".",
-    "paths": { "robots-parser": ["./src/types/robots-parser.d.ts"] },
 
-    /* Every strictness switch TypeScript offers. The point of moving to
-     * TypeScript was static guarantees, so we do not opt out of any of them. */
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
@@ -27,5 +23,5 @@
     "sourceMap": true,
     "noEmit": true
   },
-  "include": ["src", "test", "scripts"]
+  "include": ["src", "test", "scripts", "tools", "vitest.config.ts"]
 }

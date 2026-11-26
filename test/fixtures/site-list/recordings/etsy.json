@@ -1,0 +1,21 @@
+{
+  "site": "https://www.etsy.com",
+  "exchanges": [
+    {
+      "request": "GET https://www.etsy.com/",
+      "status": 403,
+      "headers": "h1",
+      "body": "b1"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "text/html;charset=utf-8",
+      "set-cookie": "datadome=x",
+      "x-dd-b": "x"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE42PQQ7DIAwEvxJxL763jv9CjRWoSILAqsrvqwjaXLOX8a7Wko1B1zQlty2zkc0QBnGeUKMmoc8QQvdYtR2AH3v5uftGmP/1C0LIhJVLzEoPhDGNZKqFZxNUc70DsFp2WTm4m5cU31Ka5X0Ftq9q6NyFfgYcD9EXF+EndtcAAAA="
+  }
+}

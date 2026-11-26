@@ -1,21 +1,21 @@
-/**
- * The `honeyguide` command.
- *
- * `main` returns an exit code rather than calling `process.exit`, so the whole
- * command is testable in-process: the bin shim is a few lines and everything
- * interesting happens here.
- */
-
-import type { JSDOM as JsdomConstructor } from 'jsdom';
+/** The `honeyguide` command. `main` returns an exit code, so tests run the command in-process. */
 
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
 import type { FetchLike } from '../net/http-client.js';
 import { createPinnedFetch } from '../net/pinned-fetch.js';
-import type { PinnedFetch } from '../net/pinned-fetch.js';
 import { UrlPolicy } from '../net/url-policy.js';
-import { errorMessage, isHoneyguideError } from '../errors.js';
-import { checkReadiness } from '../readiness/index.js';
+import { capNestingDepth } from '../html/document.js';
+import {
+  AbortedError,
+  TargetBlockedError,
+  TargetUnreachableError,
+  UrlRefusedError,
+  errorMessage,
+  isHoneyguideError,
+} from '../errors.js';
+import type { HoneyguideError, HoneyguideErrorCode } from '../errors.js';
+import { checkReadiness, verifyCheck } from '../readiness/index.js';
 import type { ReadinessOptions } from '../readiness/index.js';
 import type {
   CheckCategory,
@@ -23,21 +23,34 @@ import type {
   Impact,
   ReadinessCheck,
   ReadinessReport,
+  ScanProgress,
 } from '../readiness/types.js';
-import { USAGE, describeGate, gateFails, parseArgs } from './args.js';
-import type { ParsedArgs } from './args.js';
-
-const EXIT_OK = 0;
-const EXIT_GATE_FAILED = 1;
-const EXIT_ERROR = 2;
-
-const BOLD = '\u001b[1m';
-const DIM = '\u001b[2m';
-const RESET = '\u001b[0m';
-const GREEN = '\u001b[32m';
-const YELLOW = '\u001b[33m';
-const RED = '\u001b[31m';
-const CYAN = '\u001b[36m';
+import { BOLD, CYAN, DIM, GREEN, RED, RESET, YELLOW } from './ansi.js';
+import {
+  EXIT,
+  USAGE,
+  describeGate,
+  gateFails,
+  parseArgs,
+  parseExplainArgs,
+  parseVerifyArgs,
+} from './args.js';
+import type { Format, ParsedArgs } from './args.js';
+import { explainDocument, explainLines, verificationExit, verificationLines } from './commands.js';
+import { compareWithBaseline, readBaseline } from './baseline.js';
+import type { BaselineChange } from './baseline.js';
+import type { DomFindings } from './dom-child.js';
+import { scanInChild } from './dom-scan.js';
+import type { DomChildOverrides, DomStop } from './dom-scan.js';
+import {
+  MAX_STYLE_SHEETS,
+  MAX_STYLE_SHEET_REQUESTS,
+  MAX_STYLE_SHEET_TOTAL_BYTES,
+  requestSheet,
+} from './style-sheets.js';
+import { renderMarkdown } from './markdown.js';
+import { renderSarif } from './sarif.js';
+import { printable, printableCopy, toJson } from './terminal.js';
 
 const CATEGORY_LABELS: Readonly<Record<CheckCategory, string>> = {
   discovery: 'Discovery',
@@ -53,30 +66,43 @@ const IMPACT_COLOUR: Readonly<Record<Impact, string>> = { high: RED, medium: YEL
 
 const MAX_LISTED_FIXES = 5;
 const DOM_HTML_CAP = 2 * 1024 * 1024;
+/** The home page and its redirect hops. */
+const DOM_PAGE_REQUESTS = 4;
 
-// The library's own defaults, restated so the banner, the audit and `--dom`
-// cannot disagree about what the user was promised.
+// The defaults of the library, so the banner, the audit and `--dom` use the same values.
 const DEFAULT_DEADLINE_MS = 60_000;
 const DEFAULT_TIMEOUT_MS = 12_000;
 
-/** Below this there is no point starting a request, so `--dom` is skipped. */
+/** The request estimate that README.md and docs/readiness.md also state. */
+export const ESTIMATED_REQUESTS = 47;
+
+/** With less time than this left, `--dom` does not start. */
 const MIN_DOM_DEADLINE_MS = 500;
 
-interface OutputStream {
+export interface OutputStream {
   log(message: string): void;
   error(message: string): void;
 }
 
+/** Where the progress line goes. `write` adds no line end. */
+export interface ProgressWriter {
+  write(text: string): void;
+}
+
 export interface MainDependencies {
   readonly output?: OutputStream;
-  readonly colour?: boolean;
   /**
-   * A transport to use instead of the default.
-   *
-   * The default pins DNS answers and deliberately ignores `globalThis.fetch`,
-   * so a test or an embedder that wants a stub has to hand it in here.
+   * The terminal for the progress line, or `null` for no progress line. The
+   * default is stderr when stderr is a terminal. A log file gets no line,
+   * because each step would add a line to it.
    */
+  readonly progress?: ProgressWriter | null;
+  readonly colour?: boolean;
+  /** A transport in place of the default, which pins DNS answers and ignores `globalThis.fetch`. */
   readonly fetch?: FetchLike;
+  /** Stops the scan. The bin shim aborts it on SIGINT. */
+  readonly signal?: AbortSignal;
+  readonly domChild?: DomChildOverrides;
 }
 
 export async function main(
@@ -89,29 +115,140 @@ export async function main(
 
   if (argv.includes('--help') || argv.length === 0) {
     output.error(USAGE);
-    return argv.includes('--help') ? EXIT_OK : EXIT_ERROR;
+    return argv.includes('--help') ? EXIT.ok : EXIT.usage;
   }
+
+  const command = COMMANDS.get(argv[0] ?? '');
+  if (command !== undefined) return runCommand(command, argv, { output, paint }, dependencies);
 
   let args: ParsedArgs;
   try {
     args = parseArgs(argv);
   } catch (error) {
-    output.error(`honeyguide: ${errorMessage(error)}`);
-    return EXIT_ERROR;
+    printArgumentError(error, output);
+    // The arguments did not parse, so the token is the only sign that the caller reads JSON.
+    if (argv.some((argument) => JSON_ARGUMENTS.has(argument))) output.log(errorDocument(error));
+    return EXIT.usage;
   }
 
   try {
-    return await runScan(args, { output, paint }, dependencies.fetch);
+    return await runScan(args, { output, paint }, dependencies);
   } catch (error) {
-    const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
-    output.error(`honeyguide: ${errorMessage(error)}${code}`);
-    return EXIT_ERROR;
+    return scanFailure(error, output, args.json);
   }
 }
 
-function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): ReadinessOptions {
+const JSON_ARGUMENTS: ReadonlySet<string> = new Set(['--json', '--format=json']);
+
+type Command = (
+  argv: readonly string[],
+  renderer: Renderer,
+  dependencies: MainDependencies,
+) => number | Promise<number>;
+
+/** The first argument that starts a command. Each other first argument is a site to scan. */
+const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
+  ['explain', explain],
+  ['verify', verify],
+]);
+
+async function runCommand(
+  command: Command,
+  argv: readonly string[],
+  renderer: Renderer,
+  dependencies: MainDependencies,
+): Promise<number> {
+  try {
+    return await command(argv.slice(1), renderer, dependencies);
+  } catch (error) {
+    return scanFailure(error, renderer.output, argv.includes('--json'));
+  }
+}
+
+function explain(argv: readonly string[], { output, paint }: Renderer): number {
+  const args = parseExplainArgs(argv);
+  if (args.json) output.log(toJson(explainDocument(args.checkId)));
+  else for (const line of explainLines(args.checkId, paint)) output.log(line);
+  return EXIT.ok;
+}
+
+async function verify(
+  argv: readonly string[],
+  { output, paint }: Renderer,
+  dependencies: MainDependencies,
+): Promise<number> {
+  const args = parseVerifyArgs(argv);
+  if (!args.json) {
+    const cost = `1 request, or about ${ESTIMATED_REQUESTS} more when the check needs other files of the site`;
+    output.error(paint(DIM, `  running ${args.checkId} on ${printable(args.target)}: ${cost}`));
+  }
+  const line = progressLine(dependencies);
+  const result = await verifyCheck(args.target, args.checkId, {
+    ...scanOptionsFrom(args, dependencies),
+    onProgress: (progress) => {
+      line.show(progressText(progress));
+    },
+  }).finally(line.erase);
+
+  if (args.json) output.log(toJson(result));
+  else for (const text of verificationLines(printableCopy(result), paint)) output.log(text);
+  return verificationExit(result.check);
+}
+
+/** The usage text at the end of the message keeps its lines. The part before it has user text. */
+function printArgumentError(error: unknown, output: OutputStream): void {
+  const message = errorMessage(error);
+  const usage = message.endsWith(USAGE) ? USAGE : '';
+  const text = message.slice(0, message.length - usage.length).trimEnd();
+  output.error(`honeyguide: ${printable(text)}`);
+  if (usage === '') return;
+  for (const line of ['', ...usage.split('\n')]) output.error(line);
+}
+
+function scanFailure(error: unknown, output: OutputStream, json: boolean): number {
+  const code = isHoneyguideError(error) ? ` [${error.code}]` : '';
+  output.error(`honeyguide: ${printable(errorMessage(error))}${code}`);
+  if (json) output.log(errorDocument(error));
+  return isHoneyguideError(error) ? EXIT_BY_ERROR[error.code] : EXIT.incomplete;
+}
+
+/** The `--json` document of a run without a report. Only it has the key `error`. */
+function errorDocument(error: unknown): string {
+  const fields = isHoneyguideError(error)
+    ? { code: error.code, message: errorMessage(error), ...classFields(error) }
+    : { code: 'INTERNAL_ERROR', message: errorMessage(error) };
+  return toJson({ error: fields });
+}
+
+function classFields(error: HoneyguideError): Readonly<Record<string, unknown>> {
+  if (error instanceof TargetBlockedError) {
+    return { access: error.access, status: error.status, vendor: error.vendor };
+  }
+  if (error instanceof TargetUnreachableError) {
+    return { access: error.details['access'], kind: error.details['kind'] };
+  }
+  if (error instanceof UrlRefusedError) return { reason: error.reason };
+  return {};
+}
+
+/** A record over each code, so a new error code without an exit code is a compile error. */
+const EXIT_BY_ERROR: Readonly<Record<HoneyguideErrorCode, number>> = {
+  INVALID_ARGUMENT: EXIT.usage,
+  URL_REFUSED: EXIT.usage,
+  TARGET_UNREACHABLE: EXIT.unreachable,
+  TARGET_BLOCKED: EXIT.blocked,
+  RESPONSE_TOO_LARGE: EXIT.incomplete,
+  BUDGET_EXCEEDED: EXIT.incomplete,
+  DEADLINE_EXCEEDED: EXIT.incomplete,
+  ABORTED: EXIT.interrupted,
+  UNSUPPORTED_ENVIRONMENT: EXIT.incomplete,
+};
+
+function scanOptionsFrom(args: ParsedArgs, dependencies: MainDependencies): ReadinessOptions {
+  const { fetch: transport, signal } = dependencies;
   return {
     ...(transport === undefined ? {} : { fetch: transport as typeof fetch }),
+    ...(signal === undefined ? {} : { signal }),
     probe: args.probe,
     probeAllowCrossOrigin: args.probeAllowCrossOrigin,
     probeCallUnknownTool: args.probeCallUnknownTool,
@@ -122,37 +259,140 @@ function scanOptionsFrom(args: ParsedArgs, transport: FetchLike | undefined): Re
   };
 }
 
+function banner(args: ParsedArgs): string {
+  const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
+  const sheets = args.styleSheets ? ` and at most ${MAX_STYLE_SHEETS} style sheets` : '';
+  const dom = args.dom ? `, plus the home page${sheets} for --dom` : '';
+  return `  scanning ${printable(args.target)}: about ${ESTIMATED_REQUESTS} requests plus redirect hops${dom}, at most ${seconds}s`;
+}
+
 async function runScan(
   args: ParsedArgs,
   renderer: Renderer,
-  transport: FetchLike | undefined,
+  dependencies: MainDependencies,
 ): Promise<number> {
   const { output, paint } = renderer;
+  // Before the first request: a file that does not compare must not cost a scan.
+  const baseline = args.baseline === undefined ? null : await readBaseline(args.baseline);
+  if (!args.json) output.error(paint(DIM, banner(args)));
+
+  const { report, dom } = await scanWithProgress(args, dependencies, output);
+  // The DOM phase reports each failure in its summary, so an abort needs this.
+  if (dependencies.signal?.aborted === true) throw new AbortedError();
+  const change = baseline === null ? null : compareWithBaseline(report, baseline);
+  const failures = gateFailures(report, args, change);
+
+  printReport(args.format, report, { dom, change }, renderer);
   if (!args.json) {
-    const seconds = Math.round((args.deadlineMs ?? DEFAULT_DEADLINE_MS) / 1000);
-    output.error(
-      paint(
-        DIM,
-        `  scanning ${args.target}: about 40 polite requests plus redirect hops, at most ${seconds}s`,
-      ),
-    );
+    for (const failure of failures) output.error(paint(RED, `  gate failed: ${failure}`));
   }
+  return exitCodeOf(failures.length > 0, dom);
+}
 
-  const report = await checkReadiness(args.target, scanOptionsFrom(args, transport));
-  const dom = args.dom ? await domPhase(args, report, transport) : null;
-  const failed = gateFails(report, args.gate);
-
-  if (args.json) {
-    output.log(JSON.stringify({ ...report, dom }, null, 2));
-    return failed ? EXIT_GATE_FAILED : EXIT_OK;
+function printReport(
+  format: Format,
+  report: ReadinessReport,
+  extras: ReportExtras,
+  renderer: Renderer,
+): void {
+  const { dom, change } = extras;
+  if (format === 'json') {
+    renderer.output.log(toJson({ ...report, dom, baseline: change }));
+  } else if (format === 'markdown') {
+    renderer.output.log(renderMarkdown(report, extras));
+  } else if (format === 'sarif') {
+    renderer.output.log(toJson(renderSarif(report, dom)));
+  } else {
+    renderReport(printableCopy(report), { dom: printableCopy(dom), change }, renderer);
   }
+}
 
-  renderReport(report, dom, renderer);
-  if (failed) {
-    const detail = `${describeGate(args.gate)} (got ${report.score}, ${report.tier})`;
-    output.error(paint(RED, `  gate failed: ${detail}`));
+/** Carriage return, then the escape sequence that erases the line. */
+const ERASE_LINE = '\r\u001b[2K';
+
+const PHASE_TEXT: Readonly<Record<Exclude<ScanProgress['phase'], 'check'>, string>> = {
+  homepage: 'reading the homepage',
+  site: 'reading the files of the site',
+  probe: 'opening the MCP session',
+};
+
+function progressText(progress: ScanProgress): string {
+  if (progress.phase !== 'check') return PHASE_TEXT[progress.phase];
+  return `check ${progress.index}/${progress.total}: ${progress.name}`;
+}
+
+interface ProgressLine {
+  readonly show: (text: string) => void;
+  readonly erase: () => void;
+}
+
+/** The line of the terminal that shows the current step. Without a terminal, it does nothing. */
+function progressLine(dependencies: MainDependencies): ProgressLine {
+  const terminal =
+    dependencies.progress === undefined
+      ? process.stderr.isTTY
+        ? process.stderr
+        : null
+      : dependencies.progress;
+  return {
+    show: (text) => {
+      terminal?.write(`${ERASE_LINE}  ${text}`);
+    },
+    erase: () => {
+      terminal?.write(ERASE_LINE);
+    },
+  };
+}
+
+/** The audit and the DOM phase, with the current step on one line of the terminal. */
+async function scanWithProgress(
+  args: ParsedArgs,
+  dependencies: MainDependencies,
+  output: OutputStream,
+): Promise<{ report: ReadinessReport; dom: DomSummary | null }> {
+  const { show, erase } = progressLine(dependencies);
+  try {
+    const report = await checkReadiness(args.target, {
+      ...scanOptionsFrom(args, dependencies),
+      onProgress: (progress) => {
+        show(progressText(progress));
+      },
+    });
+    if (!args.dom) return { report, dom: null };
+    show('running the DOM rules');
+    // jsdom can print during this phase. Its text must not start on the progress line.
+    const below = {
+      error: (message: string): void => {
+        erase();
+        output.error(message);
+      },
+    };
+    return { report, dom: await domPhase(args, report, dependencies, below) };
+  } finally {
+    erase();
   }
-  return failed ? EXIT_GATE_FAILED : EXIT_OK;
+}
+
+/** Each reason for exit code 1: the `--fail-on` gate, and a score below the baseline score. */
+function gateFailures(
+  report: ReadinessReport,
+  args: ParsedArgs,
+  change: BaselineChange | null,
+): string[] {
+  const failures: string[] = [];
+  if (gateFails(report, args.gate)) {
+    failures.push(`${describeGate(args.gate)} (got ${report.score}, ${report.tier})`);
+  }
+  if (change !== null && report.score < change.score) {
+    failures.push(`the score ${report.score} is lower than the baseline score ${change.score}`);
+  }
+  return failures;
+}
+
+/** A limit that stops the DOM phase leaves the run incomplete, which has priority over the gate. */
+function exitCodeOf(gateFailed: boolean, dom: DomSummary | null): number {
+  if (dom?.stopped !== undefined) return EXIT.incomplete;
+  return gateFailed ? EXIT.gateFailed : EXIT.ok;
 }
 
 interface Renderer {
@@ -160,14 +400,29 @@ interface Renderer {
   readonly paint: (code: string, text: string) => string;
 }
 
-export interface DomSummary {
+interface DomSummary {
   readonly error?: string;
-  readonly violations?: readonly { id: string; agentImpact: string | null; nodes: number }[];
+  /** With `error`, when a limit or the caller stopped the DOM phase. */
+  readonly stopped?: DomStop;
+  readonly violations?: DomFindings['violations'];
   readonly incomplete?: readonly { id: string; nodes: number }[];
+  /** The external style sheets that jsdom applied for the findings. */
+  readonly readStyleSheets?: number;
+  /** The external style sheets that a browser applies and this scan did not read. */
+  readonly unreadStyleSheets?: number;
+  /** The requests of the DOM phase: the home page, the sheets, and each redirect hop. */
+  readonly requests?: number;
+  readonly hosts?: readonly string[];
 }
 
-function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer: Renderer): void {
+interface ReportExtras {
+  readonly dom: DomSummary | null;
+  readonly change: BaselineChange | null;
+}
+
+function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: Renderer): void {
   const { output, paint } = renderer;
+  const { dom, change } = extras;
   const statusIcon: Readonly<Record<CheckStatus, string>> = {
     pass: paint(GREEN, '✓'),
     partial: paint(YELLOW, '~'),
@@ -179,6 +434,9 @@ function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer:
     report.tier === 'agent-ready' ? GREEN : report.tier === 'operable' ? YELLOW : RED;
   output.log('');
   output.log(`  ${paint(BOLD, report.site)}`);
+  if (report.finalUrl !== new URL(report.site).href) {
+    output.log(`  ${paint(DIM, `redirected to ${report.finalUrl}`)}`);
+  }
   output.log(`  ${paint(tierColour + BOLD, `${report.score} / 100 · ${report.label}`)}`);
   if (report.tierNote !== undefined) output.log(`  ${paint(DIM, report.tierNote)}`);
 
@@ -199,6 +457,7 @@ function renderReport(report: ReadinessReport, dom: DomSummary | null, renderer:
   renderProfiles(report, renderer);
   renderFixes(report, renderer);
   if (dom !== null) renderDom(dom, renderer);
+  if (change !== null) renderChange(report, change, renderer);
   renderWarnings(report, renderer);
   output.log('');
 }
@@ -285,8 +544,7 @@ function renderProfiles(report: ReadinessReport, { output, paint }: Renderer): v
 }
 
 function renderFixes(report: ReadinessReport, { output, paint }: Renderer): void {
-  // Ordered by impact, which is the scoring weight restated, so this is also
-  // the order that moves the score most.
+  // In impact order, which is also the order of the scoring weight.
   const fixes = report.checks
     .filter(
       (check): check is ReadinessCheck & { remediation: string } =>
@@ -338,9 +596,41 @@ function renderDom(dom: DomSummary, { output, paint }: Renderer): void {
       `    ${paint(YELLOW, '~')} ${finding.id}  ${paint(DIM, `${finding.nodes} node(s) need review`)}`,
     );
   }
+  renderStyleSheets(dom, { output, paint });
   output.log(
     `    ${paint(DIM, 'Static HTML only: run the browser example for the hydrated DOM.')}`,
   );
+}
+
+function renderStyleSheets(dom: DomSummary, { output, paint }: Renderer): void {
+  const plural = (count: number, noun: string): string =>
+    `${count} ${noun}${count === 1 ? '' : 's'}`;
+  const read = plural(dom.readStyleSheets ?? 0, 'external style sheet');
+  const sent = `${plural(dom.requests ?? 0, 'request')} to ${(dom.hosts ?? []).join(', ')}`;
+  output.log(`    ${paint(DIM, `${read} read. ${sent}.`)}`);
+
+  const unread = dom.unreadStyleSheets ?? 0;
+  if (unread === 0) return;
+  const sheets = plural(unread, 'external style sheet');
+  output.log(`    ${paint(YELLOW, '!')} Not measured without a browser: the effect of ${sheets}.`);
+  output.log(
+    `      ${paint(DIM, 'They can hide an element that has a finding here, and they can give a pointer cursor.')}`,
+  );
+}
+
+function renderChange(
+  report: ReadinessReport,
+  change: BaselineChange,
+  { output, paint }: Renderer,
+): void {
+  const sign = change.scoreChange > 0 ? '+' : '';
+  const difference = change.scoreChange === 0 ? 'no change' : `${sign}${change.scoreChange}`;
+  output.log('');
+  output.log(`  ${paint(BOLD, 'Change from the baseline')}`);
+  output.log(`    score ${report.score}, was ${change.score} (${difference})`);
+  for (const check of change.checks) {
+    output.log(`    ${check.id}  ${paint(DIM, `${check.from} → ${check.to}`)}`);
+  }
 }
 
 function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): void {
@@ -350,114 +640,130 @@ function renderWarnings(report: ReadinessReport, { output, paint }: Renderer): v
   for (const warning of report.warnings) output.log(`    ${paint(DIM, warning)}`);
 }
 
-/**
- * Run the DOM phase inside what is LEFT of the deadline.
- *
- * The banner promises one wall clock for the whole command. Giving this phase
- * a fresh budget of the same size made the worst case twice what was printed,
- * so a spent deadline skips it and says so rather than quietly doubling.
- */
+/** Run the DOM phase in the time left of the deadline: the banner promises one wall clock. */
 async function domPhase(
   args: ParsedArgs,
   report: ReadinessReport,
-  transport: FetchLike | undefined,
+  dependencies: MainDependencies,
+  output: Pick<OutputStream, 'error'>,
 ): Promise<DomSummary> {
   const total = args.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const remaining = total - report.coverage.elapsedMs;
   if (remaining < MIN_DOM_DEADLINE_MS) {
-    return { error: `DOM scan skipped: the audit used the whole ${total}ms deadline` };
+    return {
+      error: `DOM scan skipped: the audit used the whole ${total}ms deadline`,
+      stopped: 'deadline',
+    };
   }
-  // The same pinned transport the audit used, unless one was injected: `--dom`
-  // is not a side door around address pinning any more than around the budget.
+  // The same pinned transport as the audit, unless the caller supplied one.
   const policy = new UrlPolicy({ allowPrivateAddresses: args.allowPrivateAddresses });
-  const chosen = await transportFor(transport, policy);
+  const timeoutMs = args.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const chosen = await transportFor(dependencies.fetch, policy, timeoutMs);
+  const stop = AbortSignal.any([
+    AbortSignal.timeout(remaining),
+    ...(dependencies.signal === undefined ? [] : [dependencies.signal]),
+  ]);
   try {
-    return await runDomScan({
-      site: report.site,
+    const summary = await runDomScan({
+      site: report.finalUrl,
       policy,
       fetchImpl: chosen.fetch,
       deadlineMs: remaining,
-      timeoutMs: args.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+      totalDeadlineMs: total,
+      timeoutMs,
+      styleSheets: args.styleSheets,
+      stop,
+      child: dependencies.domChild ?? {},
+      // jsdom prints text of the page, so each line passes the same filter as the report.
+      stderr: (text) => {
+        for (const line of text.split('\n')) output.error(printable(line));
+      },
     });
+    // A request of this phase can meet the deadline before the child process does. The exit code
+    // must not depend on that order.
+    const atDeadline = stop.aborted && dependencies.signal?.aborted !== true;
+    return summary.error !== undefined && atDeadline
+      ? { ...summary, stopped: 'deadline' }
+      : summary;
   } finally {
     await chosen.close();
   }
 }
 
-/** An injected transport as given, or the pinned default, behind one shape. */
 async function transportFor(
   transport: FetchLike | undefined,
   policy: UrlPolicy,
-): Promise<PinnedFetch> {
+  connectTimeoutMs: number,
+): Promise<{ readonly fetch: FetchLike; close(): Promise<void> }> {
   if (transport !== undefined) return { fetch: transport, close: () => Promise.resolve() };
-  return createPinnedFetch({ policy });
+  return createPinnedFetch({ policy, connectTimeoutMs });
 }
 
-/**
- * Fetch the homepage and run the DOM rules over it.
- *
- * The fetch goes through the same URL policy, byte cap, deadline and
- * per-request timeout as the readiness audit, so `--dom` is not a side door
- * around any of them. It had its own hardcoded 30-second budget and never saw
- * `--deadline` or `--timeout`, so `--deadline=2000` was honoured for the audit
- * and ignored for the phase that then took ten seconds.
- */
-interface DomScanOptions {
+interface RunDomScanOptions {
   readonly site: string;
   readonly policy: UrlPolicy;
   readonly fetchImpl: FetchLike;
-  /** The same wall-clock limit the banner promised, not a second hidden one. */
+  /** The time that is left of the deadline of the command. */
   readonly deadlineMs: number;
+  /** The `--deadline` value of the whole command. */
+  readonly totalDeadlineMs: number;
   readonly timeoutMs: number;
+  /** False for `--no-style-sheets`: the scan then sends one request, for the home page. */
+  readonly styleSheets: boolean;
+  /** Stops the requests and the child process: the deadline, or the signal of the caller. */
+  readonly stop: AbortSignal;
+  readonly child: DomChildOverrides;
+  readonly stderr: (text: string) => void;
 }
 
-async function runDomScan(options: DomScanOptions): Promise<DomSummary> {
-  const { site } = options;
-  let JSDOM: typeof JsdomConstructor;
-  try {
-    ({ JSDOM } = await import('jsdom'));
-  } catch {
-    return { error: 'jsdom not installed: run `npm i -D jsdom` to enable --dom' };
-  }
-
+/**
+ * Fetch the homepage and its style sheets, and run the DOM rules over them. Each fetch goes through
+ * the same URL policy, byte cap, deadline and request timeout as the readiness audit.
+ */
+async function runDomScan(options: RunDomScanOptions): Promise<DomSummary> {
   try {
     const budget = new ScanBudget({
       deadlineMs: options.deadlineMs,
-      maxTotalBytes: DOM_HTML_CAP,
-      maxRequests: 4,
+      maxTotalBytes: DOM_HTML_CAP + MAX_STYLE_SHEET_TOTAL_BYTES,
+      maxRequests: DOM_PAGE_REQUESTS + MAX_STYLE_SHEET_REQUESTS,
+      signal: options.stop,
     });
+    // A sheet can be on a host that the user did not name, so the report lists each host.
+    const hosts = new Set<string>();
     const client = new HttpClient({
-      fetchImpl: options.fetchImpl,
+      fetchImpl: async (url, init) => {
+        hosts.add(new URL(url).host);
+        return options.fetchImpl(url, init);
+      },
       policy: options.policy,
       budget,
       userAgent: 'Honeyguide-DOM/1.0',
       defaultMaxBytes: DOM_HTML_CAP,
       requestTimeoutMs: options.timeoutMs,
     });
-    const response = await client.get(site, { headers: { accept: 'text/html' } });
-    if (!response.ok) {
-      const reason = response.failure?.message ?? `HTTP ${response.status}`;
-      return { error: `DOM scan skipped: ${reason}` };
-    }
-
-    const { scan } = await import('../index.js');
-    const dom = new JSDOM(response.body, { url: `${site}/` });
-    try {
-      const results = scan(dom.window.document);
-      return {
-        violations: results.violations.map((finding) => ({
-          id: finding.id,
-          agentImpact: finding.honeyguide.agentImpact,
-          nodes: finding.nodes.length,
-        })),
-        incomplete: results.incomplete.map((finding) => ({
-          id: finding.id,
-          nodes: finding.nodes.length,
-        })),
-      };
-    } finally {
-      dom.window.close();
-    }
+    const result = await scanInChild({
+      overrides: options.child,
+      stop: options.stop,
+      deadlineMs: options.totalDeadlineMs,
+      stderr: options.stderr,
+      page: async () => {
+        const response = await client.get(options.site, { headers: { accept: 'text/html' } });
+        if (!response.ok) {
+          const reason = response.failure?.message ?? `HTTP ${response.status}`;
+          return { error: `DOM scan skipped: ${reason}` };
+        }
+        // jsdom has no depth limit. The rules read the ancestors of each node, so a deeper tree
+        // costs seconds.
+        return {
+          html: capNestingDepth(response.body),
+          url: response.url,
+          styleSheets: options.styleSheets,
+        };
+      },
+      sheet: async (url, origins) => requestSheet(client, url, origins),
+    });
+    if ('error' in result) return result;
+    return { ...result, requests: budget.snapshot().requestsMade, hosts: [...hosts] };
   } catch (error) {
     return { error: `DOM scan failed: ${errorMessage(error)}` };
   }

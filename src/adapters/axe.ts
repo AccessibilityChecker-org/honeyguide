@@ -1,24 +1,16 @@
 /**
- * Optional axe-core adapter: an alternative front end for Honeyguide's rules,
- * for teams already running axe. It converts the engine-neutral rule
- * descriptors into axe rule and check objects and registers them.
+ * The optional axe-core adapter: another front end for the rules, for teams that run axe.
  *
  *   import axe from 'axe-core';
  *   import { run } from 'honeyguide/axe';
  *   const results = await run(axe);
  *
- * The standalone engine needs none of this. axe-core is an optional peer
- * dependency and is never bundled, forked or modified.
- *
- * The axe surface used here is declared structurally rather than imported, so
- * the adapter depends on neither axe-core nor its type package. Declared, not
- * widened to `unknown`: a caller reading `toAxePayload()` should be able to see
- * the shape it produces, and the compiler should catch a field renamed on one
- * side and not the other.
+ * The adapter declares the axe surface that it uses as structural types, so it imports neither
+ * axe-core nor its types.
  */
 
 import { InvalidArgumentError } from '../errors.js';
-import type { Rule, RuleContext, RuleOptions, RuleVerdict } from '../define-rule.js';
+import type { Rule, RuleContext, RuleVerdict } from '../define-rule.js';
 import { HONEYGUIDE_TAG } from '../define-rule.js';
 import { rules } from '../registry.js';
 import type { EnrichedResults } from '../results.js';
@@ -26,34 +18,28 @@ import { enrich } from '../results.js';
 import type { AxeImpact } from '../severity.js';
 import { isRecord } from '../validate.js';
 
-// ---------------------------------------------------------------------------
-// The slice of axe-core's surface this adapter produces and consumes
-// ---------------------------------------------------------------------------
-
-/** A check's messages, as axe renders them. */
+/** The messages of a check, in the format of axe. */
 export interface AxeCheckMessages {
   readonly pass: string;
   readonly fail: string;
   readonly incomplete: string;
 }
 
-/** An axe check: the function that decides a single node's verdict. */
+/** An axe check: the function that decides the result of one node. */
 export interface AxeCheck {
   readonly id: string;
-  readonly evaluate: (this: RuleContext, node: Element, options: RuleOptions) => RuleVerdict;
-  readonly options: RuleOptions;
+  readonly evaluate: (this: RuleContext, node: Element) => RuleVerdict;
   readonly metadata: {
     readonly impact: AxeImpact;
     readonly messages: AxeCheckMessages;
   };
 }
 
-/** An axe rule: what to select, and which checks decide it. */
+/** An axe rule: the selector, and the checks that decide the result. */
 export interface AxeRule {
   readonly id: string;
   readonly selector: string;
   readonly matches: ((node: Element) => boolean) | undefined;
-  readonly enabled: boolean;
   readonly tags: readonly string[];
   readonly metadata: {
     readonly description: string;
@@ -65,18 +51,19 @@ export interface AxeRule {
   readonly none: readonly string[];
 }
 
-/** What `axe.configure` is given. */
+/** The argument of `axe.configure`. */
 export interface AxeConfigurePayload {
   readonly rules: readonly AxeRule[];
   readonly checks: readonly AxeCheck[];
 }
 
-/** The `runOnly` filter axe accepts. */
+/** The `runOnly` filter that axe accepts. */
 export interface AxeRunOnly {
   readonly type: 'tag' | 'rule' | 'rules' | 'tags';
   readonly values: readonly string[];
 }
 
+/** The options of `run`. */
 export interface AxeRunOptions {
   readonly runOnly?: AxeRunOnly;
   readonly rules?: Readonly<Record<string, { readonly enabled: boolean }>>;
@@ -86,18 +73,14 @@ export interface AxeRunOptions {
   readonly iframes?: boolean;
 }
 
-/** What axe may be pointed at: a document, an element, or a selector context. */
+/** The context that axe accepts: a document, an element, or a selector context. */
 export type AxeContext =
-  Document | Element | string | { readonly include?: unknown; readonly exclude?: unknown };
+  | Document
+  | Element
+  | string
+  | { readonly include?: unknown; readonly exclude?: unknown };
 
-/**
- * What `axe.run` resolves to, as axe produces it.
- *
- * Deliberately not `RuleResult`: raw axe findings carry no `honeyguide` block
- * and nest per-check data under `node.any[]`, so typing them as enriched
- * results promised fields that were not there and conflicted with axe-core's
- * own declarations. `run()` below is what turns these into `EnrichedResults`.
- */
+/** The result of `axe.run`, with no `honeyguide` block. `run()` makes `EnrichedResults` from it. */
 export interface AxeRawResults {
   readonly violations: readonly unknown[];
   readonly incomplete: readonly unknown[];
@@ -105,7 +88,7 @@ export interface AxeRawResults {
   readonly inapplicable: readonly unknown[];
 }
 
-/** @deprecated Renamed `AxeRawResults`; it never held enriched results. */
+/** @deprecated Use `AxeRawResults`. */
 export type AxeResults = AxeRawResults;
 
 /** The two axe methods this adapter calls. */
@@ -113,10 +96,6 @@ export interface AxeLike {
   configure(payload: AxeConfigurePayload): void;
   run(context?: AxeContext, options?: AxeRunOptions): Promise<AxeRawResults>;
 }
-
-// ---------------------------------------------------------------------------
-// Adapter
-// ---------------------------------------------------------------------------
 
 function assertAxe(candidate: unknown): asserts candidate is AxeLike {
   if (
@@ -135,7 +114,6 @@ function toAxeCheck(rule: Rule): AxeCheck {
   return {
     id: `${rule.id}-check`,
     evaluate: rule.evaluate,
-    options: { ...rule.options },
     metadata: { impact: rule.axeImpact, messages: { ...rule.messages } },
   };
 }
@@ -145,7 +123,6 @@ function toAxeRule(rule: Rule, checkId: string): AxeRule {
     id: rule.id,
     selector: rule.selector,
     matches: rule.matches ?? undefined,
-    enabled: rule.enabled,
     tags: [...rule.tags],
     metadata: { description: rule.description, help: rule.help, helpUrl: rule.helpUrl },
     all: [],
@@ -154,9 +131,7 @@ function toAxeRule(rule: Rule, checkId: string): AxeRule {
   };
 }
 
-/**
- * The `axe.configure` payload. Fresh copies each call, so re-registering is safe.
- */
+/** The `axe.configure` payload. Each call makes new copies, so a second registration is safe. */
 export function toAxePayload(): AxeConfigurePayload {
   const axeChecks: AxeCheck[] = [];
   const axeRules: AxeRule[] = [];
@@ -169,26 +144,23 @@ export function toAxePayload(): AxeConfigurePayload {
 }
 
 /**
- * Register Honeyguide's rules on an axe instance.
- *
- * `axe.configure` is global to that instance and may reset its reporter and
- * locale, so configure Honeyguide first and apply your own axe settings after.
+ * Register the Honeyguide rules on an axe instance. `axe.configure` can reset the reporter and the
+ * locale, so apply your own axe settings after this call.
  *
  * @throws {InvalidArgumentError} when the argument is not an axe instance.
  */
 export function configure<T>(axe: T): T & AxeLike {
   assertAxe(axe);
   axe.configure(toAxePayload());
-  // The caller keeps their own instance type -- axe-core's, if that is what
-  // they passed -- with only the two methods this adapter needs asserted.
+  // The caller keeps the type of its own instance.
   return axe;
 }
 
 /**
- * Register, run ONLY Honeyguide's rules unless told otherwise, and enrich the results.
+ * Register the rules, run only the Honeyguide rules by default, and enrich the results.
  *
- * @throws {InvalidArgumentError} when the argument is not an axe instance, or
- *         when axe resolves to something that is not a results object.
+ * @throws {InvalidArgumentError} when the argument is not an axe instance, or when axe resolves to
+ * a value that is not a results object.
  */
 export async function run(
   axe: unknown,
@@ -208,14 +180,7 @@ export async function run(
   return enrich(normaliseAxeResults(results));
 }
 
-/**
- * Lift axe's per-check node data into the shape Honeyguide's results use.
- *
- * axe nests what a check recorded under `node.any[].data` and `node.any[].message`,
- * while Honeyguide's own engine puts them on the node. Without this the adapter
- * silently returns findings with no `data`, so every `{{token}}` in a message
- * has nothing to interpolate and anything reading `node.data` gets nothing.
- */
+/** Move the check data of each axe node from `node.any[]` to the node, for `{{token}}` values. */
 function normaliseAxeResults(results: Record<string, unknown>): Record<string, unknown> {
   const buckets = ['violations', 'incomplete', 'passes', 'inapplicable'] as const;
   const normalised: Record<string, unknown> = { ...results };
@@ -238,7 +203,7 @@ function normaliseNode(node: unknown): unknown {
   if (!isRecord(node)) return node;
   if (node['data'] != null && node['message'] != null) return node;
 
-  // A Honeyguide rule contributes exactly one check, registered under `any`.
+  // A Honeyguide rule has exactly one check, registered under `any`.
   const checkResults = [node['any'], node['all'], node['none']]
     .filter((group): group is unknown[] => Array.isArray(group))
     .flat()

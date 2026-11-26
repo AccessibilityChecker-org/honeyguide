@@ -6,9 +6,10 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { describeGate, gateFails, parseArgs, parseGate } from '../../src/cli/args.js';
+import { honeyguideError } from '../support/errors.js';
 
 describe('CLI: argument parsing', () => {
   it('parses a plain invocation', () => {
@@ -16,6 +17,7 @@ describe('CLI: argument parsing', () => {
     assert.equal(args.target, 'example.com');
     assert.equal(args.json, false);
     assert.equal(args.uaProbes, true);
+    assert.equal(args.styleSheets, true);
     assert.deepEqual(args.gate, { kind: 'tier', tier: 'not-ready' });
   });
 
@@ -26,6 +28,7 @@ describe('CLI: argument parsing', () => {
       '--probe',
       '--probe-error-contract',
       '--no-ua-probes',
+      '--no-style-sheets',
       '--timeout=5000',
       '--fail-on=65',
     ]);
@@ -33,32 +36,39 @@ describe('CLI: argument parsing', () => {
     assert.equal(args.probe, true);
     assert.equal(args.probeCallUnknownTool, true);
     assert.equal(args.uaProbes, false);
+    assert.equal(args.styleSheets, false);
     assert.equal(args.timeoutMs, 5000);
     assert.deepEqual(args.gate, { kind: 'score', minimum: 65 });
   });
 
   it('rejects an unknown flag instead of ignoring it', () => {
-    assert.throws(() => parseArgs(['example.com', '--jsno']), /unknown option --jsno/);
+    assert.throws(() => parseArgs(['example.com', '--jsno']), honeyguideError('INVALID_ARGUMENT'));
   });
 
   it('rejects a value on a boolean flag', () => {
-    assert.throws(() => parseArgs(['example.com', '--json=yes']), /does not take a value/);
+    assert.throws(
+      () => parseArgs(['example.com', '--json=yes']),
+      honeyguideError('INVALID_ARGUMENT'),
+    );
   });
 
   it('rejects a value flag with no value', () => {
-    assert.throws(() => parseArgs(['example.com', '--fail-on']), /needs a value/);
+    assert.throws(
+      () => parseArgs(['example.com', '--fail-on']),
+      honeyguideError('INVALID_ARGUMENT'),
+    );
   });
 
   it('rejects more than one target', () => {
-    assert.throws(() => parseArgs(['a.com', 'b.com']), /one site at a time/);
+    assert.throws(() => parseArgs(['a.com', 'b.com']), honeyguideError('INVALID_ARGUMENT'));
   });
 
   it('rejects no target at all', () => {
-    assert.throws(() => parseArgs(['--json']), /no site given/);
+    assert.throws(() => parseArgs(['--json']), honeyguideError('INVALID_ARGUMENT'));
   });
 
   it('rejects a nonsense timeout', () => {
-    assert.throws(() => parseArgs(['a.com', '--timeout=abc']), /positive number of milliseconds/);
+    assert.throws(() => parseArgs(['a.com', '--timeout=abc']), honeyguideError('INVALID_ARGUMENT'));
   });
 });
 
@@ -72,16 +82,16 @@ describe('CLI: --fail-on parsing', () => {
   });
 
   it('rejects a score outside 0 to 100', () => {
-    assert.throws(() => parseGate('120'), /between 0 and 100/);
-    assert.throws(() => parseGate('-5'), /between 0 and 100/);
+    assert.throws(() => parseGate('120'), honeyguideError('INVALID_ARGUMENT'));
+    assert.throws(() => parseGate('-5'), honeyguideError('INVALID_ARGUMENT'));
   });
 
   it('rejects an unknown tier', () => {
-    assert.throws(() => parseGate('mediocre'), /unknown --fail-on value/);
+    assert.throws(() => parseGate('mediocre'), honeyguideError('INVALID_ARGUMENT'));
   });
 
   it('explains why agent-ready is not a usable gate', () => {
-    assert.throws(() => parseGate('agent-ready'), /would fail every scan/);
+    assert.throws(() => parseGate('agent-ready'), honeyguideError('INVALID_ARGUMENT'));
   });
 });
 

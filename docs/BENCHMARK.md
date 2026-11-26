@@ -35,7 +35,7 @@ Where the two overlap and differ:
 | WebMCP                                                                                                                                 | presence                    | which route (declarative forms with a count, in-page registration, manifest), and an optional hook for runtime tools |
 | Accessibility tree                                                                                                                     | aggregate quality           | 8 element-level rules that name the offending nodes                                                                  |
 | CLS                                                                                                                                    | measured in the browser     | not covered (fetch-based scanner; needs a rendered page)                                                             |
-| Crawler access, server rendering, structured data, trust pages, API contracts, OAuth discovery, commerce protocols, MCP server quality | not covered                 | 30+ checks                                                                                                           |
+| Crawler access, server rendering, structured data, trust pages, API contracts, OAuth discovery, commerce protocols, MCP server quality | not covered                 | 37 checks                                                                                                            |
 
 Different tools for different moments: Lighthouse runs in the browser you already have
 open; Honeyguide runs from a terminal or CI against any URL, goes deeper on agent
@@ -43,7 +43,8 @@ surfaces, and adds the element-level layer. Run both.
 
 ## What Honeyguide deliberately does not test
 
-Some checks in this space need infrastructure a zero-dependency library can't ship.
+Some checks in this space need infrastructure that a library with six runtime
+dependencies and no service behind it can't ship.
 Listed here rather than silently absent:
 
 - Search discoverability (does your brand come up for relevant queries): needs a search

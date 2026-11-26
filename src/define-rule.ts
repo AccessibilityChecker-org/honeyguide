@@ -1,25 +1,18 @@
 /**
- * Rule definition: an engine-neutral descriptor executed either by Honeyguide's
- * own core (src/core/engine.ts) or, through the optional adapter, by axe-core.
- *
- * A rule's `evaluate` returns true (pass), false (violation) or undefined
- * (needs review). Inside it, `this.data()` attaches structured data to the
- * finding and `this.relatedNodes()` links other elements; both engines supply a
- * compatible `this` and both keep what it records — Honeyguide's core reports
- * related elements as CSS paths in `node.relatedTargets`, axe keeps them as
- * element references. Keep `matches` and `evaluate` dependent only on DOM APIs
- * present on the node, so they run unchanged in a browser and in jsdom.
+ * Rule definition: a descriptor that the Honeyguide engine or the axe adapter runs. `matches` and
+ * `evaluate` must use only DOM APIs, so they run in a browser and in jsdom.
  */
 
 import type { AgentImpact, AxeImpact } from './severity.js';
 import { toAxeImpact } from './severity.js';
 
+/** The tag and the id prefix of each Honeyguide rule. */
 export const HONEYGUIDE_TAG = 'honeyguide';
 
-/** Structured facts a rule attaches to a finding, interpolated into messages. */
+/** The structured facts that a rule attaches to a finding. Messages interpolate them. */
 export type RuleData = Readonly<Record<string, string | number | boolean | null | undefined>>;
 
-/** The `this` both engines provide to `matches` and `evaluate`. */
+/** The `this` that both engines give to `matches` and `evaluate`. */
 export interface RuleContext {
   data(value: RuleData): void;
   relatedNodes(nodes: readonly Element[]): void;
@@ -28,8 +21,6 @@ export interface RuleContext {
 /** true = pass, false = violation, undefined = needs review. */
 export type RuleVerdict = boolean | undefined;
 
-export type RuleOptions = Readonly<Record<string, unknown>>;
-
 export interface RuleMessages {
   readonly pass: string;
   readonly fail: string;
@@ -37,13 +28,13 @@ export interface RuleMessages {
 }
 
 export interface RuleDefinitionInput {
-  /** Bare id, without the `honeyguide-` prefix. */
+  /** The id without the `honeyguide-` prefix. */
   readonly id: string;
   readonly name?: string;
   readonly agentImpact: AgentImpact;
-  /** The WCAG criterion this restates, when there is one. */
+  /** The WCAG criterion that the rule restates, if one exists. */
   readonly wcag?: string | null;
-  /** Honeyguide's own failure-mode code, when the rule has one. */
+  /** The failure-mode code of Honeyguide, if the rule has one. */
   readonly failureCode?: string | null;
   readonly description?: string;
   readonly help?: string;
@@ -52,22 +43,13 @@ export interface RuleDefinitionInput {
   readonly references?: readonly string[];
   readonly selector: string;
   readonly matches?: (node: Element) => boolean;
-  readonly evaluate: (this: RuleContext, node: Element, options: RuleOptions) => RuleVerdict;
-  readonly options?: RuleOptions;
-  readonly enabled?: boolean;
+  readonly evaluate: (this: RuleContext, node: Element) => RuleVerdict;
   readonly messages?: Partial<RuleMessages>;
-  /**
-   * Evaluate elements that are outside the accessibility tree too.
-   *
-   * Off by default: a control nobody can see or reach is not a barrier, and
-   * reporting a `display: none` menu item as a blocker sent people to fix
-   * menus that were closed. Page-level rules whose selector is `html` set this,
-   * because an anti-flicker `<html style="display:none">` is still the page.
-   */
+  /** Also evaluate elements outside the accessibility tree: a hidden `<html>` is still the page. */
   readonly includeHidden?: boolean;
 }
 
-/** A rule after defaults are filled in. This is what both engines execute. */
+/** A rule with its defaults. Both engines run this. */
 export interface Rule {
   readonly id: string;
   readonly name: string;
@@ -84,25 +66,15 @@ export interface Rule {
   readonly tags: readonly string[];
   readonly selector: string;
   readonly matches: ((node: Element) => boolean) | null;
-  readonly evaluate: (this: RuleContext, node: Element, options: RuleOptions) => RuleVerdict;
-  readonly options: RuleOptions;
-  readonly enabled: boolean;
+  readonly evaluate: (this: RuleContext, node: Element) => RuleVerdict;
   readonly messages: RuleMessages;
   readonly includeHidden: boolean;
 }
 
-/** The metadata half of a rule: everything except the executable parts. */
+/** The metadata of a rule: each part except the executable parts. */
 export type RuleMeta = Omit<
   Rule,
-  | 'selector'
-  | 'matches'
-  | 'evaluate'
-  | 'options'
-  | 'enabled'
-  | 'messages'
-  | 'tags'
-  | 'axeImpact'
-  | 'includeHidden'
+  'selector' | 'matches' | 'evaluate' | 'messages' | 'tags' | 'axeImpact' | 'includeHidden'
 >;
 
 const DOCS_BASE = 'https://github.com/AccessibilityChecker-org/honeyguide/blob/main/docs/rules';
@@ -129,8 +101,6 @@ export function defineRule(definition: RuleDefinitionInput): Rule {
     selector: definition.selector,
     matches: definition.matches ?? null,
     evaluate: definition.evaluate,
-    options: definition.options ?? {},
-    enabled: definition.enabled !== false,
     messages: resolveMessages(definition.messages, help),
     includeHidden: definition.includeHidden === true,
   };
@@ -156,24 +126,16 @@ function resolveMessages(messages: Partial<RuleMessages> | undefined, help: stri
   };
 }
 
-/**
- * Fill `{{token}}` placeholders in a message from a rule's structured data.
- *
- * A rule that failed before recording its data leaves placeholders with nothing
- * to fill them, and template syntax must not reach a reader. When `fallback` is
- * given (the rule's own help text, which is a complete sentence saying the same
- * thing) an unresolved message is replaced by it rather than shipped raw.
- */
-export function formatMessage(template: string, data: RuleData = {}, fallback = ''): string {
+/** Fill the `{{token}}` placeholders of a message, or use `fallback` when a value is missing. */
+export function formatMessage(template: string, data: RuleData, fallback: string): string {
   const filled = template.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => {
     const value = data[key];
     return value == null ? whole : String(value);
   });
-  if (fallback !== '' && UNFILLED_TOKEN.test(filled)) return fallback;
-  return filled;
+  return UNFILLED_TOKEN.test(filled) ? fallback : filled;
 }
 
-/** Deliberately not global: a global regexp carries `lastIndex` between calls. */
+/** Not global: a global regexp keeps `lastIndex` between calls. */
 const UNFILLED_TOKEN = /\{\{\w+\}\}/;
 
 function titleize(id: string): string {

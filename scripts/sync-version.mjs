@@ -2,12 +2,10 @@
 /**
  * Write `src/version.ts` from package.json.
  *
- * The version used to be a bundler `define` substituted by esbuild only, so the
- * TypeScript build emitted the bare identifier and `import "honeyguide/browser"`
- * threw `__HONEYGUIDE_VERSION__ is not defined` -- a published export that could
- * not be imported. A generated module works the same in every build. Runs
- * before `build` and `test`; `check-version.mjs` refuses a release where the
- * committed file and package.json disagree.
+ * A generated module works the same in each build. A bundler `define` does not: only esbuild
+ * substitutes it, so the TypeScript build would emit the bare identifier and `import
+ * "honeyguide/browser"` would throw. Runs before `build` and `test`. `check-version.mjs` refuses a
+ * release where the committed file and package.json disagree.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 

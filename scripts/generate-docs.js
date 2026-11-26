@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 /**
- * Generate per-rule docs (docs/rules/<id>.md) and the shared rule table
- * (docs/rules/README.md) from the rule registry: the single source of truth.
- * Reads the COMPILED registry, so the docs describe what ships.
- * Run: npm run docs
+ * Generate the docs of each rule (docs/rules/<id>.md) and the shared rule table
+ * (docs/rules/README.md) from the rule registry. Reads the compiled registry, so the docs describe
+ * the published rules. Run: npm run docs
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { meta } from '../dist/registry.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(import.meta.dirname, '..');
 const rulesDir = path.join(root, 'docs', 'rules');
 fs.mkdirSync(rulesDir, { recursive: true });
 

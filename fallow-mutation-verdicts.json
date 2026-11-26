@@ -1,0 +1,145 @@
+{
+  "schema_version": "1",
+  "verdicts": [
+    {
+      "review_key": "590d5af64b0c8fa2",
+      "verdict": "equivalent",
+      "note": "src/net/ip.ts parseIpv6: a text without `::` has no second `::`, so the first condition changes nothing."
+    },
+    {
+      "review_key": "92d5a8446d5141a4",
+      "verdict": "equivalent",
+      "note": "src/net/ip.ts parseIpv6: a second `::` leaves an empty group in the tail, and groupsToBytes then gives null."
+    },
+    {
+      "review_key": "28e13ce0f4a0d36c",
+      "verdict": "equivalent",
+      "note": "src/net/ip.ts parseIpv6: a second `::` leaves an empty group in the tail, and groupsToBytes then gives null."
+    },
+    {
+      "review_key": "2b2e7960c3fad466",
+      "verdict": "equivalent",
+      "note": "src/net/ip.ts matchesPrefix: the index starts at 0 and grows by 1, so `!=` and `<` stop at the same value."
+    },
+    {
+      "review_key": "31edf08010c50697",
+      "verdict": "equivalent",
+      "note": "src/net/pinned-fetch.ts PinTable: the count of requests in flight is never below 0, so `==` and `<=` agree."
+    },
+    {
+      "review_key": "241bcf4cd63ade9d",
+      "verdict": "equivalent",
+      "note": "src/net/pinned-fetch.ts connectToFirstReachable: a length is never below 0, so `!= 0` and `> 0` agree."
+    },
+    {
+      "review_key": "58bcb9e6c0d65184",
+      "verdict": "equivalent",
+      "note": "src/net/pinned-fetch.ts connectToFirstReachable: `<=` differs only in the one millisecond in which the clock equals the deadline."
+    },
+    {
+      "review_key": "97815c9fe79254d9",
+      "verdict": "equivalent",
+      "note": "src/net/pinned-fetch.ts connectToFirstReachable: undici gives the server name for each host name under TLS, so the fallback runs only for an IP literal."
+    },
+    {
+      "review_key": "18abe4ba9273deb6",
+      "verdict": "equivalent",
+      "note": "src/net/url-policy.ts assertHostnameAllowed: the URL parser gives no empty host name for http and https, so the guard never runs."
+    },
+    {
+      "review_key": "d5d9f89ebb9eaaba",
+      "verdict": "equivalent",
+      "note": "src/net/url-policy.ts assertHostnameAllowed: the guard for an empty host name never runs. The changed text differs only for a host with the literal name `fallow`."
+    },
+    {
+      "review_key": "c334c751fc19ed89",
+      "verdict": "equivalent",
+      "note": "src/net/url-policy.ts matchesAllowlist: an empty entry equals no host name, so the result is false with and without the guard."
+    },
+    {
+      "review_key": "5ec1a8b19fb1343e",
+      "verdict": "equivalent",
+      "note": "src/net/url-policy.ts matchesAllowlist: the changed text differs only for an allowlist entry with the literal name `fallow`."
+    },
+    {
+      "review_key": "5ab296f20c41b274",
+      "verdict": "equivalent",
+      "note": "src/net/http-client.ts retryPlan: settleRateLimit reads the reason only for a 429, and this branch is for each other status."
+    },
+    {
+      "review_key": "c41985882618e97a",
+      "verdict": "equivalent",
+      "note": "src/net/http-client.ts send: fetch gives no response with a status below 200, so the lower limit changes nothing."
+    },
+    {
+      "review_key": "f92e000c76696a2a",
+      "verdict": "equivalent",
+      "note": "src/net/http-client.ts send: the budget never grants more bytes than the request asked, so `!=` and `<` agree."
+    },
+    {
+      "review_key": "ddb674535389f662",
+      "verdict": "equivalent",
+      "note": "src/net/http-client.ts send: a cut body with a short grant leaves 0 free bytes, so the budget always has a reason and the fallback text is not used."
+    },
+    {
+      "review_key": "49ba0eced33c58db",
+      "verdict": "equivalent",
+      "note": "src/readiness/support.ts matchingBracket: the character after the end of the text is empty and changes no state, so one more step gives the same result."
+    },
+    {
+      "review_key": "644cbd323e35b9fb",
+      "verdict": "equivalent",
+      "note": "src/readiness/support.ts matchingBracket: the second limit of the loop stops the scan when the index goes past the end of the text, and the result is -1 in each case."
+    },
+    {
+      "review_key": "13e38e37d60c100b",
+      "verdict": "equivalent",
+      "note": "src/readiness/support.ts matchingBracket: with `||` the loop runs on to the second limit and reads empty characters, and the result is the same."
+    },
+    {
+      "review_key": "c3ce4159922719d8",
+      "verdict": "equivalent",
+      "note": "src/readiness/support.ts matchingBracket: `!=` differs from `<` only when an escape in a text moves the index past the limit of 1 000 000 characters in one step."
+    },
+    {
+      "review_key": "a57c21c48f30b150",
+      "verdict": "equivalent",
+      "note": "src/readiness/mcp-probe.ts mcpUrlsIn: the character after the end of the text is empty, so one more step ends the loop with the same text."
+    },
+    {
+      "review_key": "406e81472b99e355",
+      "verdict": "equivalent",
+      "note": "src/readiness/mcp-probe.ts gradeSession: a length is never below 0, so `!= 0` and `> 0` agree."
+    },
+    {
+      "review_key": "01e04ff58585d5f5",
+      "verdict": "equivalent",
+      "note": "src/readiness/checks/security.ts hstsMaxAge: the filter before this line keeps only a directive that starts with `max-age`, so the `^` anchor changes nothing."
+    },
+    {
+      "review_key": "92eba86d1c92544f",
+      "verdict": "equivalent",
+      "note": "src/readiness/support.ts walkJson: an empty stack gives no frame, and the next line then ends the loop."
+    },
+    {
+      "review_key": "5a4a41a99c968949",
+      "verdict": "equivalent",
+      "note": "src/readiness/support.ts matchingBracket: the tool list never opens in the first 2 characters of a script, so an end of 1 gives an empty text that is no JSON, and the result is the same empty list."
+    },
+    {
+      "review_key": "bd882c1f47064bde",
+      "verdict": "equivalent",
+      "note": "src/readiness/emerging.ts detectWebMcp: a length is never below 0, so `!= 0` and `> 0` agree."
+    },
+    {
+      "review_key": "fbd079f2483520a1",
+      "verdict": "equivalent",
+      "note": "src/readiness/emerging.ts skipRegexLiteral: the character after the end of the script is no special character, so one more step gives the same end."
+    },
+    {
+      "review_key": "55d9267b38469ccd",
+      "verdict": "equivalent",
+      "note": "src/readiness/emerging.ts skipStringLiteral: the character after the end of the script is no special character, so one more step gives the same end."
+    }
+  ]
+}

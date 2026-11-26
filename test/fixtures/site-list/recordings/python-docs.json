@@ -1,0 +1,437 @@
+{
+  "site": "https://docs.python.org",
+  "exchanges": [
+    {
+      "request": "GET https://docs.python.org/",
+      "status": 302,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/",
+      "status": 200,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/openapi.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/openapi.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/openapi.yaml",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/AGENTS.md",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/llms-full.txt",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/llms.txt",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/api-docs",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/mcp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/swagger.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/mcp/server-card.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/agents.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/webmcp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/skills/index.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/acp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/api-catalog",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/ucp",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/http-message-signatures-directory",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/oauth-authorization-server",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/pricing",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/x402",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/cart",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/oauth-protected-resource",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/.well-known/openid-configuration",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/about",
+      "status": 301,
+      "headers": "h4",
+      "body": "b4"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/ accept=text/markdown",
+      "status": 200,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://docs.python.org/robots.txt",
+      "status": 200,
+      "headers": "h5",
+      "body": "b5"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/x34.html",
+      "status": 200,
+      "headers": "h2",
+      "body": "b6"
+    },
+    {
+      "request": "GET https://docs.python.org/ as=Claude-User",
+      "status": 302,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.python.org/ as=ChatGPT-User",
+      "status": 302,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.python.org/ as=Perplexity-User",
+      "status": 302,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/ as=Claude-User",
+      "status": 200,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/ as=ChatGPT-User",
+      "status": 200,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://docs.python.org/ as=meta-externalfetcher",
+      "status": 302,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.python.org/ as=Google-Agent",
+      "status": 302,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/ as=Perplexity-User",
+      "status": 200,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/ as=meta-externalfetcher",
+      "status": 200,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/ as=Google-Agent",
+      "status": 200,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://docs.python.org/contact",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/honeyguide-probe-0",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/x31.15",
+      "status": 301,
+      "headers": "h6",
+      "body": "b4"
+    },
+    {
+      "request": "GET https://docs.python.org/x32.16",
+      "status": 301,
+      "headers": "h7",
+      "body": "b4"
+    },
+    {
+      "request": "GET https://docs.python.org/privacy",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/x30.14",
+      "status": 301,
+      "headers": "h8",
+      "body": "b4"
+    },
+    {
+      "request": "GET https://docs.python.org/x31.15/",
+      "status": 200,
+      "headers": "h2",
+      "body": "b7"
+    },
+    {
+      "request": "GET https://docs.python.org/sitemap.xml",
+      "status": 200,
+      "headers": "h9",
+      "body": "b8"
+    },
+    {
+      "request": "GET https://docs.python.org/x30.14/",
+      "status": 200,
+      "headers": "h10",
+      "body": "b9"
+    },
+    {
+      "request": "GET https://docs.python.org/x1/x33.html",
+      "status": 200,
+      "headers": "h2",
+      "body": "b10"
+    },
+    {
+      "request": "GET https://docs.python.org/x32.16/",
+      "status": 200,
+      "headers": "h11",
+      "body": "b11"
+    },
+    {
+      "request": "GET https://docs.python.org/x29.13/",
+      "status": 200,
+      "headers": "h12",
+      "body": "b12"
+    },
+    {
+      "request": "GET https://docs.python.org/contact-us",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/x27.11/",
+      "status": 200,
+      "headers": "h13",
+      "body": "b13"
+    },
+    {
+      "request": "GET https://docs.python.org/privacy-policy",
+      "status": 404,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://docs.python.org/x28.12/",
+      "status": 200,
+      "headers": "h14",
+      "body": "b14"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "text/html",
+      "location": "https://docs.python.org/x1/",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload"
+    },
+    "h2": {
+      "content-type": "text/html",
+      "last-modified": "Mon, 16 Nov 2026 19:53:54 GMT",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    },
+    "h3": {
+      "content-type": "text/html",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    },
+    "h4": {
+      "content-type": "text/html",
+      "location": "https://docs.python.org/x1/x34.html",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload"
+    },
+    "h5": {
+      "content-type": "text/plain",
+      "last-modified": "Mon, 16 Nov 2026 21:41:06 GMT",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    },
+    "h6": {
+      "content-type": "text/html",
+      "location": "https://docs.python.org/x31.15/",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload"
+    },
+    "h7": {
+      "content-type": "text/html",
+      "location": "https://docs.python.org/x32.16/",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload"
+    },
+    "h8": {
+      "content-type": "text/html",
+      "location": "https://docs.python.org/x30.14/",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload"
+    },
+    "h9": {
+      "content-type": "text/xml",
+      "last-modified": "Fri, 13 Nov 2026 10:41:08 GMT",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    },
+    "h10": {
+      "content-type": "text/html",
+      "last-modified": "Mon, 16 Nov 2026 20:24:04 GMT",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    },
+    "h11": {
+      "content-type": "text/html",
+      "last-modified": "Mon, 16 Nov 2026 19:44:11 GMT",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    },
+    "h12": {
+      "content-type": "text/html",
+      "last-modified": "Mon, 26 Oct 2026 13:12:23 GMT",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    },
+    "h13": {
+      "content-type": "text/html",
+      "last-modified": "Mon, 26 Oct 2026 16:24:14 GMT",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    },
+    "h14": {
+      "content-type": "text/html",
+      "last-modified": "Mon, 26 Oct 2026 15:01:54 GMT",
+      "strict-transport-security": "max-age=315360000; includeSubDomains; preload",
+      "vary": "Accept-Encoding"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE7PJKMnNsbPJSE1MsbMpySzJSbWrgAEbfYiAjT5EOik/pdLOJjk1ryS1yM4mwxBZZYahnY0+XKoIrgwqDZPRh5ihD7YVAC6z7WJ8AAAA",
+    "b2": "H4sIAAAAAAACE+1aS5OjNhC+51coymGzh5HA+LkFpLayOeS0e8glRxlrgB0MFMge+d+nhMC8x0hmp7ZSpmqwR8D3dbda/UC2f/3y9c9//v32FwjYMXJtcQYRiX0H0hi6dkDJwbWPlBHgBSTLKXPgiT0/baFrs5BF1OXjh43lLXbuZWHKQJ55DuToew5dG8ux978WhfELyGjkQI/ESRx6JIIgyOizAwPG0vwTxofEy1F6YUESoyTzMTcxX5pI2Aa6ds4uQidcfpZc7JJSBzLKGf5OzkSOwjfF+188UrhGmiUpzdjFgYn/STwNgZfEjMbMgaUvwKFbwyPxB+6deFSQMTlSBx6oFClMYiXE/oxi6fT75HBx7UN4du0wTk+VWbyAei/7hEOQJRF14P7EWCKWSkzO5VBMzqFPCklcOyJ7Grl2npJYUMiP1iDpuN/r62vT+6D7C+gcdnj0AYna+nXuszHpsD4n2bGUMKck8wKh+tkX18W5qeT1emvwtD+GTEy+QKqVicm5tNOICYpruDhLxWV0yGlEPebaSTFprowY5T/NweHRehBXQJVZA8utQ1BguXbaN/LQGresco1XT4PGWaIR18Zpi6FFdIpEgJnAZi2QucYVEzCQYYDfm1Scf5RsAm4apInMVR9SC8pA5nIeqMUOmdYwFOdPepBbZC5mhtwg05wZco1MYwBSGWeFdi0YPZQl2s6AYqHNDCgLtJ4BxUSrGVAMtLwfxdwhawaULVrMgLJB5gwoa2TMgLKaw1/MpYa/dJIo32FexSHQDufiaXyK1IN6StO8naiv4DdkC1/CtoYG5uaizjsf7oAxJQyY8HzPRORc2Rk3E+CN+aJn/xQeaM8U4vkv9EwjUfH1sQqby+IBNyqEQzhYQ7QmRzHZmphvm5ld1f8w37QLAwHAa4Thamyy4SvYDmrbJlcjVZd76L9x6IosgwzQceIW7AR1hexNC9VTcq0LZQWoXjIKHRrCvEc5yJvuVpuzdSrVO5Kw8DXz7a42MEVJye86ijIyFb1HlsS+O3pXeb24vZBWxetX4m/R8F0ZWMA1BhZlyR/FbO+zsl3gfDL2tSkWULAmgLUHtkpoQSddq+qDFNbgymgT1ku5Ibr6NGhIstx1JRElIsjoM81o7FEVofQE2PZNoUqvQ3ylGJgJHfX1lN/02GsnA/d4RUucIl6oLLblekSuSeLomWI1MBH1atNaI3qCLIcEAf3m+W0x9LitJ5KGPX4RicDnb393aMVQ01V1CBcdMt0gpMduDM75VCn6Pi5z4ngqUslBb5WCh6oU/KC/Sm9aLCXeC/HD2B8Uob1C9GPFTTHUSus78pdG7BpsW3j73RPg9yXYmwZil/TtSQKK8ZPP5/CzlmCboYSgNPdaUWLbKQ507KhFbO1UKrT7Mq617Rv3RxrV2oy9Hwbqy0XPL+/0xvVQitbq8Lm1wtyq38uUcCwBgle9wx58995vZHU9pb8cQP19mhEGYBddc2rovSwxPu+TE7updP99QO888gKluPbYGXnsjDx2Rh47I4+dkcfOyGNn5OfeGakzvawlrwXjyMbAY/fksXvyXrsnXL88vtl17rM7t1Z+NKAS7YSScrw3GbVX0WLep9fNoLfEfNV9K4Ou/a0K+W0btPpSULDJhdelGZQ6T4Mw5k+HxOtHhPKbjKPqP2/E8leAuPh17H8O9IRGLSsAAA==",
+    "b3": "H4sIAAAAAAACE7PJKMnNsbPJSE1MsbMpySzJSbWrQAY2+hBBG32IkqT8lEo7m+TUvJLUIjubDEN01RmGdjb6cOkiuFKoNExGH2KOPth2AHtJ9buEAAAA",
+    "b4": "H4sIAAAAAAACE7PJKMnNsbPJSE1MsbMpySzJSbWrwAZs9CGSNvoQpUn5KZV2NsmpeSWpRXY2GYa4dGUY2tnow5UVwbVApWEy+hDz9MGuAQDK//2rlAAAAA==",
+    "b5": "H4sIAAAAAAACE2XOOw6DMBBF0Z5VuI4UD8nkh+vsIGIBVhgBksGWx8pn9ylo4KU8oyfdeYxFJp+cGUpJ6oi6+FSbvmWIs425J10G9jOFqlXJe9/LXJzZVfdRfQjx7Qx18lozSxCvsj4daSNbgw9g3DP4BD6DL+Drxgx9hj5Dn6HP0GfoM/T5r38DN/hPTT/fZWl6mwEAAA==",
+    "b6": "H4sIAAAAAAACE+1ZS5PbKBC+z68g7DnCHj9mkkVsbSV7Tg655IhlLJFIoJKwB//7LUAPJMsz0qzXSSVWTeEZEN301/11Nx785uOnD1++fv4HJCpLCTYjSKmIQ8gEJDhhdEtwxhQFUUKLkqkQ7tXu7SOsZvNC5qxQxxDK+L065gyCSArFhAqhds/gqzyj8cC7l3pqnYJmLIRbVkYFzxWX4v9T+cMeSLDiKmXkddsxcruxwwiURRRCHXwrIcHIzV1/LeXiOyhYGsKICil4RFMIkoLtQpgolZfvEdrKqAzyo0qkCGQRIz1HerEMTARDgkt1NDah6rPSZQI0hIpphb7RA3Wz8Nnj/RJbkOPxRm6PBG/5gWAu8n0tI0pY9H0jNQSFTFkIN3ulpGG/oIdqStADj6klEMEp3bCU4DKnwuhwH51J2vPV09OT7ypI7kDvwTyLAU27tOy9hxHtad3JIqtOWDJaRInx/CE262b0jWzWO5P7TcaVQcpIao0R9FDhdAYCu4bs6Ax3VCpZyiJFsLS5hjh6VX/4k8Oz7SSqBdWwWk3J4hTZQRY8VCywqoD9qblOTTAsCN6nhmStvD80JH9vpEEm4SXoZQg6vMF/CSgJdKNqQAAyu5ER4/1m7XLGLUk/LyVLgvORJr/zTW5U5udVTBK/7koHzdBTU/Htz5Z5W97Ej1QMWif6ZxhwxfiDAHuIFt2xUlaPPXsanz8vK+Yq2W+CSGZIrxZIr5ZIr1ZIL+bBfIX0ao306iEoSvVXnlIuQpNRTA4XcifTVD45hVVs3HVo3Y8JR0Hk8cxD0meij+crAO0gMR3Jhy6QRoCeJsH36Cu2Dwa+J2M4rZ7XcZKpB6V23dL4qV6eZMFyXlkwC2azYHaaOaYiUvcAz6Yz35R+BXG1YHrxMCB4h71GYdDDybQzVOZllBu+lCxyopL52Yaxm+SrojE32XJ0Uzngqb3iaRmUcl9EbCeLmAVcIr2e9wK44/pnZZpYLfOEC/12K6PTeL3OY9N/Tn76a8KkbOTarIFyVzVIl0P3LHx2oU7lV8fXFfWaylb96JjuJeMLH+Nadtuc0maL++nc97PH/Q/kyLg+5h3S61njuruTPnakL3+GdOCc2Piu/c0v1ifjmQbL659v94/b/eN3uX+0bnOlsCl9Z3rf2x3ldke53VHG31HG9aP3/cvBmCqMN8Vl6+/FBU5S+zJQi9PyAF7Cywj/j3a9RExt0jNqi4V9AhvaU5W/jMG623OAhph9Na+7RnYK7LTv3t237sj+g+1f1Op0n3AbAAA=",
+    "b7": "H4sIAAAAAAACE+1aO7OjNhTu8ysUpdikuBIY/NrBZHayKVJlizQpZawL7MXAgOwr//uMEJi3bQl2k8mYAtsSfOfo03lJsvPj5z9/++vvL7+DgB0j1xF3EJHY30EaQ9cJKDm4zpEyAryAZDllO3hiry8b6DosZBF1+fjlYPmIk3tZmDKQZ94OcvQ1h66DZdv374vC+A1kNNpBj8RJHHokgiDI6OsOBoyl+UeMD4mXo/TCgiRGSeZjbmJum0hwA10nZxcxJlx+lrLYJaU7yChn+Cs5E9kKb6r3v3ilMI00S1KascsOJv5H8TYEXhIzGrMdLG0BDj0aHok/8OyDVwUZkyPdwQOVKoVJrITYn1EsjX6fHC6ucwjPrhPG6amixQuo97ZPOARZEtEd3J8YS4SrxORcNsXkHPqk0MR1IrKnkevkKYmFCPnRaiQd83t/f29aH3R/AJ3LCY8+IFF7fJ3nHEw6Ul+T7FhqmFOSeYEY+tkX/eLeHOS1v9V42h9DJiZfINWDicm55GmEgqIPF3c5cBkdchpRj7lOUkyaKyNG+aPZONxaN+IKqKI1sNw6BAWW66R9kns+bpnIXGJuWaWfVwigcZeIxHVw2pLSEnaKRJB5ROICmStcSQIGMgzwc1MU579IaQLuMchiED1ILSgDmfY8UIstMq1hKM5f9CA3yFzMDLlGpjkz5AqZxgCkMs4SbVsweig22syAYqH1DCgLtJoBxUTLGVAMZE9HMbfImgFlgxYzoKyROQPKChkzoCznsBfT1rCXTiLlW8yrOATa4Vy8jU+RelBPaZq3k/UV/I5u4VvYHqGBubmo886HCTCmhAEPvN+jiJwrnnEzAd6ZL3r2T+GB9qgQ73+mZxqJqq+PVXAuCwjcqBIO4WAd0Zoc1WQr0/ummd21kitftwsEAcJrlOHK7OEJqGA7qG1urmRV3T30nzh0RbZBBugYcwv24XqizVQ9Pdc6UVaE6iWkGEdDoe9RHvKm6dWUtm7l8I4kLOzOvL3KDUxRYvJJV1FSpmItkiWx744+VfYXjxfaqnrA0sR8uWjYsAw04BoTizLl12LG91m5hOBcCf+6WBZwsBYCa2tsldVCpDSxan2k6JNLoy20du/GENSnRFMbe9vVRpSPIKOvNKOxR1UU01di06dEVQVd4VcxA7OiQ4M+CeueBrXhgSlW0lKpiCWqjmivRnR7SCV9SpYDk1J7opbv6CtjDykD+gvu26roy7deSBr2dBDRCnz68kdHtGhqmq+u0EVHoG6g0tfAGLSBRzXp277Mo+PpSyVv3SolD1Up+UHfe++ylhLvjfhh7A+q0PYY/RhyVw210nxCntOIaYPLHt7euwJ8WiK+SxC7pLcnCSjGVD6fwc9etq2HEoXS/GtHi02niNDhU1u4tVWp6qZnZWvTJ/pbE2ytx/acgboL6dnqDBa6GkrjWjsH3BKk1Ps9JRxLgJCtt2of3NfvL46nWE7fTUD9/TEyRqAXXWo1ObBLnE/75MTuEtDfb+jdRzZqir7nKczzFOZ5CvM8hXmewjxPYZ6nMP/9U5g628sa81pIjhw+PE9qnic1/8ZJDZ9WNt9dqe6ziUc53xpQSewDZI2vW0b5Kpai08Z1NwjamC+7Ozroug5WEX6fg9baFRTSpAN2xQxqnadBGPOXQ+L1I0P5TcZV9b9XYvkvRFz8O/cf4Dj3K60rAAA=",
+    "b8": "H4sIAAAAAAACE5XRTQ6CMBAF4KuQ7p1hwB8gBXaeQA9ASgMkpSVMFby9AV25stuX923ek/U6muipZx6cLQVBLCJtlWsH25XifrseMlFX8jEb1j5aR2O5FL33U4G4LAvw4PXYTAxu7pBVr8eG8RtiDLnYbSWNU9XGuEBsnWKYXr53dmdrcgEilLiVJO79P1AGlASjHCgNRWkMdAxGBHQKRgnQORT9LIefr6o3iIQrAtoBAAA=",
+    "b9": "H4sIAAAAAAACE+1aO7OjNhTu8ysUpdikuJIxfu5gMjvZFKmyRZqUMtYF9mJgQPaV/31GCAziYVuC3WQypsC2BN85+nRekuz8+PnP3/76+8vvIGDHyHXEHUQk9neQxtB1AkoOrnOkjAAvIFlO2Q6e2OvLBroOC1lEXX7jcrB8xsm9LEwZyDNvBzn6mkPXwbLt+/dFYfwGMhrtoEfiJA49EkEQZPR1BwPG0vwjxofEy1F6YUESoyTzMbcwX1hIkANdJ2cXMSZcfpay2CWlO8goZ/grORPZCm+q9794pbCNNEtSmrHLDib+R/E2BF4SMxqzHSxtAfY9Gh6J3/Psg1cFGZMj3cEDlSqFSayF2J1RLK1+nxwurnMIz64TxumposULqPe2TzgEWRLRHdyfGEuEr8TkXDbF5Bz6pNDEdSKyp5Hr5CmJhQj5oTSSlvm9v783rQ+6P4DW5YRHH5BIHV/rOQeTltTXJDuWGuaUZF4ghn72Rb+4Nwd57VcaT/tjyMTkC6R6MDE5lzwNUFD04eIuBy6jQ04j6jHXSYpJc2XEKH80G/tb60ZcAVW0BrZbh6DAdp20S3LHx+0ZshaY23bp5xUCaNwlInEdnCpSFGGnSASZRyTOkbXClSQwQ7MZ+LkpivNfpDQB9xikhaxlF9IIquBjEqj5Fll2PxTnL2aQG2TNJ4ZcI8uaGHKFrFkPpDbOEm0VGDOUBdpMgGKj9QQoc7SaAMVCywlQZmgxHsXaInsClA2aT4CyRtYEKCs0mwBlOYW9WAsDe2klUr7FvIpDQA3n4m18ivSDekrTXE3WV/A7uoVvoTrCGebWvM47H0bAWBIGPPB+hyJyrnjGzQR4Z77o2T+FB9qhQrz/mZ5pJKq+LlbBuSwgcKNKOIS9dYQyObrJVqb3TTO7G2VEvlYLBAHCa5T+yuzhCahgW6gqN1eyqu4O+k8cuiLbiITTsmYF9+EqQKWqnp9roShLQv0aUgykodD3qA950/ZqTpVbObwjCQvDs+6scwNLFJl83FVUlalYjmRJ7LuDT5X9xeOFvrpOsLQwX80bZixjDbiGxaJS+bWY831WriI418K/rpcFHKyFwNoelcpaiJRGVi2RNN1yOVOF1h7eGIL+lBhqs9i2tREVJMjoK81o7FEdxcyV2HQp0VXBVPhVTM+smNBgTsK6o0FteGCMlSgqFdFE1xEXqwHdHlLJnJJlz6TUnmjkO+bKLPqUAd01921VzOXbLyQNOzqIaAU+ffmjJVo0Nc3XVOi8JdA0UJlrMOu1gUc16dq+zKTD6Usnb92qJg9VNfnB3HvvspYS7434Yez3qqB6jHkMuauGXnU+Is8ZxLTelQ9Xt68AH5eI7xLELuntSQKaMZVPZ/CTl23rvkShNf/G0WLTKiJM+DQWbm91qrrxWdnedIn+1gTb66FtZ6DvQma2OoGFrvrSuNHmAbeXmNv1lk8JxxIgZJst3Hu39rvL4zGW03UTUH9/jIwB6HmbWkMOFiXOp31yYncJ6G45dO4DezVF3/Mg5nkQ8zyIeR7EPA9ingcxz4OY//5BTJ3tZY15LSQHzh+ehzXPw5p/5bCGj6ub7y5V99nYw5xvDKgl9gGyhhcug3wVa9Fx47obBcW5TntLB10XwjrC73OgLF5BIU06YFtMr9Z5GoQxfzkkXjc0lN9kYNX/iyWW/0TExV90/wHlsT87sisAAA==",
+    "b10": "H4sIAAAAAAACE+1YS3ObMBC+91eouvQU5EfipBmhS9NzeuilRwGKpQQkBmQi59d3BLIRGMeQeDKdTpixMCu0j0/frnbAX+/uf/z+8+sn4DpLCbYjSKlch5BJSDBnNCE4Y5qCmNOiZDqEG/1wcQMJ1kKnjJhRF0bN27iMC5FrUBZxCE3wWEKCUSP7+LlUyCdQsDSEMZVKipimEPCCPYSQa52XtwglKi6DfKu5koEq1sjMkVkuAwsTJLjUWxsTcndnS29zFkLNjEaPtKKNFL7q3n+xpGZJXqicFXobQrW+tashiJXUTOoQOi7AoVdFRtcD7468diolzVgIE9a4JJQcrdEG0pA9UsmW4ERUBAuZb3YYxJzFT5EyEBQqZSGMNlormyKSVk4kaSXWtDZLcEojlhJc5lRajJpbR0h7XHt+fvapBskX0LuwyNaApt1geu9hRHtWH1SROQ9LRouYW+ZWaztvRz/I/XxHuIkyoS1AVlMbjKSVw+kIBPUcqscm8KYUlCxlsSZY1TtEmvLgHnzhsLQVop2iHayNR8gzm4hBx/iS+KWJLwnepLYeHG7KUAG4cfnvllPrgRi//Npf3igwrYbhLT5u4YA1g1q7mOxB2k1P8v9y7gKYBbNZMAO9Qt+xS6fUU19Hx/U+exseTieuDdpz7iNI6cwhyy8P/87gwsuoqMk5J2POUz4nOCc4IuOrJEYRwSi368yZr1qtppE9BnVTQXVBsOZ7OmruPXptwZC4nUK1FvtLHNA6qR9GMWu1ROZ6HryIvE+uyVpmQfSyGNLS93Dv/UQLq+/n8HN1M8HPN6i/PouTq7FOvkH3VcDyTXTMxdYKcjRFjrXnz4mTOXMQE6vWG5GwTlzLK2RWlwiSO1ax1HZM3wxoS61TFauk14pj5Mna+Y54UnbvATq9F8t5ML+q96PdBwP8E2JAP194e8YXdXUbtevu9LjPmQTmEJt3FjX/uDwYj/QX/dO2bpjMvnE6chh/diyfHcs/27GYUcAseriMykMcFeetvWdXOMnsiPLYRQm8Xhxb5e+M61Qimktkrvbp6DwKampPNX4ag5WPAaitNYnYNzPodZlzIc1FouLDEuL+NYV3+lcM5NqC+nvYX1UVBwkfEwAA",
+    "b11": "H4sIAAAAAAACE+1aO7OjNhTu8ysUpdikuBIYP3cwmZ1silTZIk1KGesCezEwIPvK/z4jBAYBfkiwm0zGFNiW4DtHn85Lkt0fP//5219/f/kdhOwQe664g5gkwRbSBHpuSMnecw+UEeCHJC8o28Ije31ZQ89lEYupx29dLpYPuYWfRxkDRe5vIUdfC+i5WLZ9/744St5ATuMt9EmSJpFPYgjCnL5uYchYVnzEeJ/6BcrOLEwTlOYB5jbmcxsJdqDnFuwsxoSrz0oWO2d0CxnlDH8lJyJb4U31/hevlMaR5WlGc3bewjT4KN6GwE8TRhO2hZUtwKFHowMJBp598KohE3KgW7inUqUoTbQQ+zOKpdnv0v3Zc/fRyXOjJDvWtPgh9d92KYcgT2O6hbsjY6lwloScqqaEnKKAlJp4bkx2NPbcIiOJECE/lEbSMb/39/e29UHvB9C53OgQABKr4+s852LSkfqa5odKw4KS3A/F0E+B6Bf39iAv/UrjcXeImJh8gdQMJiGniqcrFJR9uLzLgcvoUNCY+sxz03LSPBkxqh/txuHWphHXQDWtoeM1ISh0PDfrk9zzcWeG7CXmjlP5eY0AWneJSDwXZ4oURdgxFkHmYYm1JGAhywI/t0Vx/ouUJuAeg7SRvehDGkFZyJ5PAzXbINsZhuL8xQxyjezZxJArZNsTQy6RbQ1AauMs0EaBMUOZo/UEKA5aTYAyQ8sJUGy0mADFQvPxKPYGOROgrNFsApQVsidAWSJrApTFFPZizw3spZNI+QbzOg4BNZyLt/Ex1g/qGc0KNVlfwO/oFr1F6ggtzO1Zk3c+jICxJQx44P0eReRU84zbCfDOfNFTcIz2tEeFeP8zPdFYVH19rJJzWUDgVpWwjwbrCGVyjJItX7ezu25GlBArtUAQILxBGa7MHp6AGraDqnJzIavu7qH/xKEnsg2yuAU65qwAP1ykqFw1E3SpFGVNqF9EipG0FPoeBSJvG19DqnKrhncgUWl59r2VbmiLMpOPvMrCMhMrkjxNAu/qU1V/+Xipsa4fLGzMV7OWJctwAy6RsSxWfi1nfZdXCwnOtfAvS2YBBxshsLFIpbgWIqWZ1askTc9cWKrQxslbQ9CfEkNt5puuNqKIBDl9pTlNfKqjmLkS6z4luiqYCr+IGZgVExrMSVj1NGgMD4yxEkWlMp7oOuJ8eUW3h1Qyp2QxMCmNJxr5jrky8yFlQH/ZfVsVc/nOC8ming4iWoFPX/7oiBZNbfM1FTrrCDQNVOYaWIM28KgmfduXufR6+tLJW7cKyn1dUH4w9967rGXEfyNBlASDKqgeYx5D7qqhV6CPyHMGMW1w8cPVHSzAxyXiuwSxc3Z7koBmTOXTGfzkZdtqKFFozb9xtFh3iggTPo2FOxudqm58VnbWfaK/NcHO6trOM9B3ITNbncBCl0Np3Gj/gDsLzJ1m16eCYykQss3W7oO7+/0F8hjL6bsJaL4/RsYV6FmXWkMO5hXOp116ZHcJ6O869O5XtmvKvudZzPMs5nkW8zyLeZ7FPM9inmcx//2zmCbbyxrzUkheOYJ4ntc8z2v+nfMaPq5wvrtW3eWjj3O+LaCW2AfIur5yucpXuRgdN667YXCO+aK7p4MuK2Ed4fc5UFavoJQmHbArZlDrIgujhL/sU78fG6pvMrLq/80Sy38j4vJ/uv8AHE/OXbcrAAA=",
+    "b12": "H4sIAAAAAAACE+1aO7OjNhTu8ysUpdikuJIxfu5gMjvZFKmyRZqUMtYF9mJgQPaV/31GCAwCbCPBbjIZU2Bbgu8cfTovSXZ+/Pznb3/9/eV3ELBj5DriDiIS+ztIY+g6ASUH1zlSRoAXkCynbAdP7PVlA12HhSyiLu+7HCw7ndzLwpSBPPN2kKOvOXQdLNu+f18Uxm8go9EOeiRO4tAjEQRBRl93MGAszT9ifEi8HKUXFiQxSjIfcwvzhYUEK9B1cnYRY8LlZymLXVK6g4xyhr+SM5Gt8K56/4tXCqNIsySlGbvsYOJ/FG9D4CUxozHbwdIWYN+j4ZH4Pc8OvCrImBzpDh6oVClMYi3E7oxiae775HBxnUN4dp0wTk8VLV5Avbd9wiHIkoju4P7EWCKcJCbnsikm59AnhSauE5E9jVwnT0ksRMgPpZG0zO/9/b1pfdD9AbQuJzz6gETq+FrPOZi0pL4m2bHUMKck8wIx9LMv+sW9Ochrv9J42h9DJiZfINWDicm55OkGBUUfLu5y4DI65DSiHnOdpJg0V0aM8kezsb+1bsQVUEVrYLt1CAps10m7JHd8fL5Flo25bZd+XiGAxl0iEtfBqSJFEXaKRJAZINGeI2uFK0lghmYz8HNTFOe/SGkCbhikhaxlF9IIaoasxTRQktpeKM5fzCA3yJpPDLlGljUx5ApZsx5IbZwl2iowZigLtJkAxUbrCVDmaDUBioWWE6DM0GI8irVF9gQoGzSfAGWNrAlQVmg2AcpyCnuxFgb20kqkfIt5FYeAGs7F2/gU6Qf1lKa5mqyv4A90C99CdYQzzK15nXc+jICxJAwY8H6HInKueMbNBPhgvujZP4UH2qFCvP+Znmkkqr4uVsG5LCBwo0o4hL11hDI5msm2TO+bZnY3SmN8rRYIAoTXKP2V2eAJqGBbqCo3V7Kq7g76Txy6ItuIhNOyZgV3cOpWqarn51ooypJQv4YUA2ko9D3qQ960vZpT5VYO70jCwvAs994SwsGBJYpMPu4qqspULEeyJPbdm0+V/cXjhb66TrC0MF8361wZa8A1LBaVyq/FnO+zchXBuRb+db0s4GAtBNb2qFTWQqQ0smqJpOmWy5kqtPbwxhD0p8RQm8W2rY2oIEFGX2lGY4/qKGauxKZLia4KpsKvYnpmxYQGcxLWHQ1qwwNjrERRqYgmuo64WN3QbZBK5pQseyal9kQj3zFXZtGnDOiuue+rYi7ffiFp2NFBRCvw6csfLdGiqWm+pkLnLYGmgcpcg1mvDQzVpGv7MpPeTl86eeteNXmoqskP5t77kLWUeG/ED2O/VwXVY8xjyEM19KrzEXnOIKb1rny4un0F+LhE/JAgdknvTxLQjKl8OoOfvGxb9yUKrfk3jhabVhFhwqexcHurU9WNz8r2pkv0tybYXt/adgb6LmRmqxNY6KovjRttHnB7ibldb/mUcCwBQrbZwr13a7+7PB5jOV03AfX3YWTcgJ63qTXkYFHifNonJ/aQgO6WQ+d+Y6+m6HsexDwPYp4HMc+DmOdBzPMg5nkQ898/iKmzvawxr4XkjfOH52HN87DmXzms4ePq5oFL/n029kjnGwNqiR1Qad5evtxkrViRjhvXw1i4wHzZ3thB1+WwjvDHHChLWFBIk27YFtOrdZ4GYcxfDonXDRDlNxle9f9oieX/EXHxD91/AG6q0qSxKwAA",
+    "b13": "H4sIAAAAAAACE+1ay5KbOBTdz1doNIuZLFqyDH5NYU2lprOYVbLIJksZqw1pDBTIbvXfp4R4g9sg05kszELYEpx7dXSl+yic3x8///v125dPwBPHgDqqBQELD1vIQ0gdj7M9dY5cMOB6LEm52MKTeHpYQ+oIXwScyr7LwXrQSd3EjwVIE3cLJfqeQupg3fc+Y4EfPoOEB1vosjAKfZcFEHgJf9pCT4g4/RvjfeSmKH4VXhSiKDlgSbC0CVIzh9RJxavSG+f3XJZ4jfkWCi4F/s7OTPfCN9X79V7BejF30f6VOnv/TB0/jE8Fhutx93kXSQiSKOBbuDsJESkTCNk57wrZ2T8w4WfdAdvxgDppzEIlQ98anaxF/MvLS513SH8DrcvxjwfAArGFNVtqPedg1pL6FCXHXMOUs8T11DKeD2pctfVJluONztPu6AvFlEKqJhOyc87TBQqyMZy1euLa9lMecFdQJ4rVc1Tvh/xPvbO/t+rEBVBBq2fRaoN5FnXiLskd656vECFYWlZu4QUCqLUakVEHxw0pDWGnQG2vARKtOSJLXEgCMzSbgb/qoqT8oKUpuGGQBJFFF9IIaoaIPQ3UfIOI1Q8l5YMZ5BqR+cSQmQFMC7lEZNYDORpngTYNGDMUG60nQLHQagKUOVpOgELQYgKUGbJvRyEbZE2AskbzCVBWiEyAskSzCVAWU9gLsQ3speVI5QbL4hwCzeNcvY1PwfhDPeZx2nTWJfgV3fxnvznDGZZkXvmdP2+AIRoGDHi/QxE7FzzjugO8sl78fDj5e96hQr3/yM88iGKedLEyznUAgWtRwt7vjSMaizPS2ebufV337kYOQq6aAYICkRVKf2Q2eAEK2BZqk5uSrGK4g/6HhFR5G+VwWtbcwB3sFJtUVetTBoo6JBwfQ6qJ1BT6GfGhrNtexWmjyad3ZH5meKQ/fatMkaggU952ZVFlrFKrJAoP9OJT+Xj2uGA7lX4JnayIhDpiPyreXSiLXtZMWp87oDwis6jln2z9d0meUUg5Cr/MGhUcrITAyjYbUbYSqQ0uzzDicVOaNUVWe702gfGLY6SLve7qAhL+xBMeunyEUmbyS0k9jJioYcrCqiO/WnBwy/qYKrS8oNAgPepCsdpvI/ecvehZjsr6jSzWkIhVvyo3KnP7+th9aoFuIv62SqbSrQcW+x0N1KEFPn75ryVYddX3kpnIeUvcFIRntomVU8C5g8C5v7jqZd7H2az6dtyo/W9I77p1ApvYtKFoazPGE916tFjrLsXvS621ulQwA6a+dwobnthyl31nUb0aGA9LiuSqKjXkQCICj5Gbvok0pljZDfjNram7bUD1ewgFF4DnbTqNZm/nKB930Ulcm3qvDdWTqU57IQvNxu4l5nuJ+V5ivpeY7yXme4n5XmL+9UvMVXFPx6BliHmhsnovQ9/L0P9LGVqOjqGzrz6ypqS36tLfgQwsHeySW0vY7ww4SuyA+PNyenORtSyPvW1eV09IG8tazKFvqEyixwi/zkEjsQWZNL0522J6tU5jzw/lwz5yu8dG/ksfugZfYeWZWva93Q+jytrqfycAAA==",
+    "b14": "H4sIAAAAAAACE+1ay5KjNhTd5ysUZZHMoiVk8GsKlJpKZ5HVzCKbLGWsNkxjoEB2q/8+JYTNu82re1Ips8C2BOdeHV3dV9n++fHrH3//8+1P4IljQG11BwELDw7kIaS2x9me2kcuGHA9lqRcOPAknh42kNrCFwGnsu2ysZ60UzfxYwHSxHWgRN9TSG2sxz5+LvDDZ5DwwIEuC6PQd1kAgZfwJwd6QsTpZ4z3kZui+FV4UYii5IAlwdIiSLECqZ2KV7UmnH/mssRrzB0ouBT4OzszPQrfVO9/8UpmFHESxTwRrw6MDp/V2xC4USh4KByY2wJse9Q/skPLsz2vC2TIjtyBe65V8qNwEKJajLbvXbR/pfbeP1PbD+PThQfX4+7zLpIQJFHAHbg7CRGpUxGycz4UsrN/YJloagdsxwNqpzELFU/6ozLIavb28vJSNjdIfwK1y/aPB8CC6oJqz9mY1aQ+Rckx1zDlLHE9Zb3ng5pX9/Iir/OVwdPu6AtFkEIqFhOyc85TBwXZHM7ueuHaHaQ84K6gdpTtEtUuIv9RHmwfLQbxBehCq2fSwud4JrXjJsmNQ73YILLA0jTzg31BAKW7RmTUxnFFSkXYKVBepYdEc4HICl8kAQMZBvitLErKT1qagusHSRBZNiFHQRmIWPNALbaImO1QUj6Mg8x2a17INSJkZsgVIkYL5GCcJdpWYMahWGgzA4qJ1jOgLNBqBhSCljOgGMiajkK2yJwBZYMWM6CsEZkBZYWMGVCWc9gLsUbYSy2Qyi2WFz8Equ5cvY1PwXCnHvM4rQbrK/gN3fxnv7pCA0uyKOLOrxNgiIYBPd5vUMTOF55xOQDe2C9+Ppz8PW9Qod5/5GceqDSviZVxrhMIXMoS9n5rHlHZnIHBNg/vm3J0HxVz5LqaICgQWaC0Z2a9N+ACW0OtcnMl6zLdQP9FQqqijQo4NWuu4PaOs1Wqiv25Joo6JRyeQ6qFlBT6iPxQlm2v4LRyy5d3ZH5meIS+VTPY2CMqyZTTriyrjFVFmUThgXY+lc9njwu2U1Wn0MWKSKgt9oPy3SXBcl02ae13wNVFZlnL79n+75K8opByEP61WFZwsBACC9usZNlKpDa4vMKIhy3JqIosznppAcM3Z5Qu1qapC0j4E0946PIBSo2Tf5XUwsgYNcaysG7ILzYcTNmfsQqtOhTqpUdZKFbnbeCZs5Yt21FY/yiLHUnEul2VicpM3x+rTS3QLMTfVmmsdPOBxX5DA+W0wJdvf9UEq6HyWRonclET99GEGx120E+PxonAKhThPCzhPErdjG3vE+LWbed8kNcZSeqm5vfHnKSRos3tkPg31aGZmybF70utue5q04GxEX8OG57ZcldtHrDcg4z7lWLSXGJpFgV0DiYi8Bi56ZtoQ9qkzVJjvEU1jw4ovvehoQN4Uad01OqtHOXLLjqJW0tvtaNyGde4d9S/2dy9uX1vbt+b2/fm9r25fW9u35vb//3mdtFW1HnoNc3s6OneG+D3BvgPaYDLaTl0z/bELpnaJn9nwEFie2Sa3YVMJ2tZ1TptXTd9oYVlKbvQH+haMg8RfpuDShkLMmn6GNbFtGqdxp4fyod95DYdRP5Nu9fh/1bDeU2W/c3xX9ip0wr2KAAA"
+  }
+}

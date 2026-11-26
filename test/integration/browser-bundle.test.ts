@@ -10,18 +10,16 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { describe, it, before } from 'node:test';
+import { beforeAll, describe, it } from 'vitest';
 
 import { JSDOM } from 'jsdom';
 
 /**
- * Walk up to the package root. Tests run from `build/`, at a different depth
- * from their source, so a fixed number of `..` segments is wrong in one of the
- * two layouts.
+ * Walk up to the package root, so the path does not depend on how deep this
+ * file sits in the test tree.
  */
 function packageRoot(): string {
-  let current = dirname(fileURLToPath(import.meta.url));
+  let current = import.meta.dirname;
   for (let depth = 0; depth < 8; depth += 1) {
     if (existsSync(join(current, 'package.json'))) return current;
     current = dirname(current);
@@ -50,7 +48,10 @@ const PAGE = `<!doctype html><html lang="en"><body>
 interface HoneyguideGlobal {
   VERSION: string;
   rules: { id: string }[];
-  scan(root?: unknown): { violations: { id: string }[]; honeyguide: { worstAgentImpact: string } };
+  scanDom(root?: unknown): {
+    violations: { id: string }[];
+    honeyguide: { worstAgentImpact: string };
+  };
   scanSerializable(root?: unknown): {
     url: string;
     violations: { id: string; agentImpact: string; nodes: { target: string[] }[] }[];
@@ -65,10 +66,10 @@ interface HoneyguideGlobal {
 describe('browser bundle', () => {
   let bundle: string;
 
-  before(() => {
+  beforeAll(() => {
     assert.ok(
       existsSync(BUNDLE_PATH),
-      'dist/browser/honeyguide.js is missing. Run `npm run build` before the tests.',
+      'dist/browser/honeyguide.js is missing. test/support/global-setup.ts builds it.',
     );
     bundle = readFileSync(BUNDLE_PATH, 'utf8');
   });
@@ -86,7 +87,7 @@ describe('browser bundle', () => {
   it('defines a global when loaded as a script tag', () => {
     const { window, api } = loadInPage();
     try {
-      assert.equal(typeof api.scan, 'function');
+      assert.equal(typeof api.scanDom, 'function');
       assert.equal(api.rules.length, 8);
       assert.match(api.VERSION, /^\d+\.\d+\.\d+$/);
     } finally {
@@ -97,7 +98,7 @@ describe('browser bundle', () => {
   it('finds the same barriers a Node-side scan finds', () => {
     const { window, api } = loadInPage();
     try {
-      const results = api.scan(window.document);
+      const results = api.scanDom(window.document);
       const ids = results.violations.map((finding) => finding.id);
       assert.ok(ids.includes('honeyguide-nonsemantic-control'), ids.join(', '));
       assert.ok(ids.includes('honeyguide-ambiguous-control-name'), ids.join(', '));
@@ -127,12 +128,13 @@ describe('browser bundle', () => {
   });
 
   it('carries rule helpers with it, so no rule needs rebuilding in the page', () => {
-    // A rule rebuilt from toString() loses its imported helpers and throws
-    // ReferenceError. Running every rule against a fixture proves they did not.
+    // A rule rebuilt from toString() loses its imported helpers and throws ReferenceError. A run of
+    // each rule against a fixture proves that the bundle keeps them.
     const { window, api } = loadInPage();
     try {
       const payload = api.toAxePayload();
-      assert.equal(payload.checks.length, api.rules.length);
+      assert.equal(api.rules.length, 8);
+      assert.equal(payload.checks.length, 8);
       for (const check of payload.checks) {
         assert.equal(typeof check.evaluate, 'function');
       }
@@ -179,10 +181,9 @@ describe('browser bundle', () => {
 });
 
 describe('the browser entry point as a module', () => {
-  it('can be imported from the compiled package, and knows its version', async () => {
-    // `VERSION` was a bundler `define` that only esbuild substituted, so the
-    // TypeScript build emitted the bare identifier and `import "honeyguide/browser"`
-    // threw at load: a published export that could not be imported.
+  it('can be imported as a module, and knows its version', async () => {
+    // `import "honeyguide/browser"` must load from the TypeScript build, where no bundler
+    // substitutes `VERSION`.
     const entry = await import('../../src/browser.js');
     const { version } = JSON.parse(readFileSync(join(packageRoot(), 'package.json'), 'utf8')) as {
       version: string;

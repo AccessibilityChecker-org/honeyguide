@@ -3,14 +3,9 @@ import { AGENT_IMPACT } from '../severity.js';
 import { attribute, explicitRole } from '../dom-utils.js';
 
 /**
- * F6: a substantial `<canvas>` with no DOM or ARIA fallback. Canvas pixels are
- * opaque to the accessibility tree, so a DOM-reading agent perceives nothing
- * and must fall back to slow, unreliable vision.
- *
- * Whether a canvas is meaningful (a chart, a seat map, a game) or purely
- * decorative (a hero background) cannot be told statically, and decorative
- * canvases are common, so a large unlabelled canvas is reported as
- * NEEDS-REVIEW. Canvases explicitly marked decorative pass.
+ * F6: a large `<canvas>` with no DOM or ARIA fallback, which an agent that reads the DOM cannot
+ * see. Static analysis cannot tell a meaningful canvas from a decorative one, so the result is
+ * needs-review. A canvas marked decorative passes.
  */
 const MEANINGFUL_AREA = 40_000;
 
@@ -24,14 +19,9 @@ const DEFAULT_CANVAS_WIDTH = 300;
 const DEFAULT_CANVAS_HEIGHT = 150;
 
 /**
- * A canvas's size, from its attributes, then its inline style, then the spec
- * default.
- *
- * Reading the attributes alone treated an absent dimension as 0, so the rule
- * reported `inapplicable` for the dominant real pattern: Chart.js, D3 and
- * anything sized by CSS or script ship no `width`/`height` in the server HTML
- * this scanner reads. The spec default is 300x150 = 45,000, above the rule's
- * own threshold, so "no attributes" means "big enough to matter", not "empty".
+ * The size of a canvas: its attributes, then its inline style, then the HTML default. Chart.js and
+ * D3 put no `width` or `height` in the server HTML, and the default (300x150) is above the
+ * threshold of the rule.
  */
 function canvasSize(node: Element): { width: number; height: number } {
   const style = attribute(node, 'style');
@@ -47,7 +37,7 @@ function canvasSize(node: Element): { width: number; height: number } {
   };
 }
 
-export default defineRule({
+export const canvasNoFallback = defineRule({
   id: 'canvas-no-fallback',
   name: 'Canvas without agent fallback',
   agentImpact: AGENT_IMPACT.MODERATE,
@@ -66,9 +56,9 @@ export default defineRule({
       (node.textContent ?? '').trim().length > 0 || node.children.length > 0;
     const hasName = node.hasAttribute('aria-label') || node.hasAttribute('aria-labelledby');
     this.data({ hasFallbackContent, hasName });
-    if (hasFallbackContent) return true; // sub-DOM fallback present: operable
-    if (hasName) return true; // at least named for static perception
-    return undefined; // unlabelled and no fallback: needs review
+    if (hasFallbackContent) return true; // fallback content in the sub-DOM: operable
+    if (hasName) return true; // named, so a static reader can perceive it
+    return undefined; // no label and no fallback: needs review
   },
   messages: {
     incomplete:

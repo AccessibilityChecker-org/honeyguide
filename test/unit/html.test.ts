@@ -1,15 +1,25 @@
 /**
- * The document model over parse5.
- *
- * Every case here is one that a regular-expression extraction, or the
- * hand-written tokenizer this replaced, got wrong. Real pages contain all of
- * them, which is the whole argument for a spec-complete parser.
+ * The document model over parse5. A regular-expression extraction gets each case here wrong, and
+ * real pages contain all of them.
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { JSDOM } from 'jsdom';
+import { describe, it } from 'vitest';
 
 import { HtmlDocument, MAX_TREE_DEPTH, capNestingDepth } from '../../src/html/document.js';
+import { assertLinearCost } from '../support/cost.js';
+
+/** The depth of the deepest element, where `<html>` is at depth 1. */
+function deepest(doc: HtmlDocument): number {
+  let depth = 0;
+  for (const element of doc.allElements()) {
+    let own = 0;
+    for (let node = element; node.parent !== null; node = node.parent) own += 1;
+    depth = Math.max(depth, own);
+  }
+  return depth;
+}
 
 /** A short, printable label for an input in an assertion message. */
 function preview(input: string): string {
@@ -134,12 +144,10 @@ describe('parser: markup that breaks regular expressions', () => {
     const deep = `${'<div>'.repeat(depth)}x${'</div>'.repeat(depth)}`;
     const doc = HtmlDocument.parse(deep);
 
-    // Nesting is capped where a browser caps it: the text survives, the
-    // runaway tail of the subtree does not. Without the cap parse5's in-body
-    // stack walk is quadratic in depth, and half a megabyte of nested divs
-    // took 46 seconds with no deadline able to fire.
+    // The text stays and the elements below the limit do not. `<html>` and
+    // `<body>` take the first two levels.
     assert.equal(doc.text, 'x');
-    assert.equal(doc.elements('div').length, MAX_TREE_DEPTH);
+    assert.equal(doc.elements('div').length, MAX_TREE_DEPTH - 2);
   });
 
   it('keeps script contents verbatim, so JSON-LD stays parseable', () => {
@@ -162,8 +170,10 @@ describe('parser: markup that breaks regular expressions', () => {
   });
 
   it('accepts a non-string without throwing', () => {
-    assert.equal(HtmlDocument.parse(undefined as unknown as string).text, '');
-    assert.equal(HtmlDocument.parse(null as unknown as string).text, '');
+    // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+    assert.equal(HtmlDocument.parse(undefined).text, '');
+    // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+    assert.equal(HtmlDocument.parse(null).text, '');
   });
 });
 
@@ -260,18 +270,16 @@ describe("character references (parse5's full table)", () => {
 
   it('leaves an unknown reference alone rather than deleting it', () => {
     assert.equal(HtmlDocument.parse('<p>&zzznotreal;</p>').text, '&zzznotreal;');
-    // `&not` is a legacy reference the standard resolves WITHOUT a semicolon,
-    // so `&notarealentity;` really is `¬arealentity;` in a browser. The old
-    // hand-written table did not know that, and asserted the opposite.
+    // `&not` is a legacy reference that the standard resolves without a semicolon, so
+    // `&notarealentity;` is `¬arealentity;` in a browser.
     assert.equal(HtmlDocument.parse('<p>&notarealentity;</p>').text, '¬arealentity;');
   });
 
   it('resolves numeric references the standard calls errors to U+FFFD', () => {
-    // A NAMED reference that is not in the table may not be a reference at all,
-    // so it stays verbatim. A NUMERIC one is unambiguously a reference, and the
-    // standard says an out-of-range value, null, or a lone surrogate is
-    // U+FFFD. Emitting the surrogate would put an unpaired code unit into
-    // strings that are later serialised as JSON.
+    // A named reference that is not in the table is possibly not a reference, so it stays as it is.
+    // A numeric reference is always a reference, and the standard gives U+FFFD for a value out of
+    // range, null, or a lone surrogate. A surrogate in the output would put an unpaired code unit
+    // into strings that become JSON later.
     assert.equal(HtmlDocument.parse('<p>&#999999999;</p>').text, '\uFFFD');
     assert.equal(HtmlDocument.parse('<p>&#0;</p>').text, '\uFFFD');
     assert.equal(HtmlDocument.parse('<p>&#xD800;</p>').text, '\uFFFD');
@@ -279,8 +287,8 @@ describe("character references (parse5's full table)", () => {
   });
 
   it('does not read entity names through the prototype chain', () => {
-    // `&constructor;` became the source text of a built-in function, because
-    // the old table was a plain object indexed without an own-property check.
+    // `&constructor;` must not become the source text of a built-in function: an entity table that
+    // is a plain object needs an own-property check.
     for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
       const text = HtmlDocument.parse(`<p>&${name};</p>`).text;
       assert.ok(!text.includes('function'), `&${name}; -> ${JSON.stringify(text)}`);
@@ -289,9 +297,9 @@ describe("character references (parse5's full table)", () => {
   });
 
   it('remaps the windows-1252 references legacy tools emitted', () => {
-    // 0x80-0x9F are C1 controls and no author ever meant one. `&#147;` is a
-    // left double quote in every real document; passing it through put an
-    // invisible control character into titles and evidence strings.
+    // 0x80-0x9F are C1 controls, and no author means one. `&#147;` is a left double quote in each
+    // real document. Unchanged, it puts an invisible control character into titles and evidence
+    // strings.
     assert.equal(HtmlDocument.parse('<p>&#147;quoted&#148;</p>').text, '\u201cquoted\u201d');
     assert.equal(HtmlDocument.parse('<p>&#151;dash</p>').text, '\u2014dash');
     assert.equal(HtmlDocument.parse('<p>&#128;</p>').text, '€');
@@ -314,10 +322,9 @@ describe("character references (parse5's full table)", () => {
 
 describe('parser: raw-text end tags', () => {
   it('finds the end tag when a character above ASCII changes length in lower case', () => {
-    // U+0130 (Turkish dotted capital I) lowercases to TWO code units, so an
-    // index into a lowercased copy of the document no longer addresses the same
-    // character in the original. Searching a lowered copy shifted every offset
-    // after it by one: the JSON-LD block came back with a trailing `</`.
+    // U+0130 (Turkish dotted capital I) becomes two code units in lower case, so an index into a
+    // lower-case copy of the document does not address the same character in the original. The
+    // JSON-LD block must come back without a trailing `</`.
     const json = '{"@type":"Organization","name":"X"}';
     const doc = HtmlDocument.parse(
       `<html><head><title>İstanbul Otelleri</title>` +
@@ -339,10 +346,8 @@ describe('parser: raw-text end tags', () => {
 
 describe('document model: text that renders for nobody', () => {
   it('excludes text behind the hidden attribute or an inline display:none', () => {
-    // `server-rendered-content` is the heaviest check in the table and one
-    // clause of the readable floor, and it counted this: an empty app shell
-    // with a `<div hidden>` was reported as server-rendered and promoted to
-    // `operable` over a note saying agents could use it today.
+    // `server-rendered-content` is the heaviest check and one clause of the readable floor. It must
+    // not count hidden text: an empty app shell with a `<div hidden>` is not server-rendered.
     const hidden = [
       '<div hidden>copy</div>',
       '<div hidden="">copy</div>',
@@ -358,11 +363,9 @@ describe('document model: text that renders for nobody', () => {
   });
 
   it('does not treat a hidden <body> or <html> as hiding the page', () => {
-    // `<body style="display:none">` is the anti-flicker pattern a site's own
-    // JavaScript removes on load. Treating it as hidden zeroed the whole
-    // page's text and read a server-rendered page as blank -- and
-    // `visibleTextLength`, which clones <body> and queries inside the clone,
-    // can never match its own root, so the two disagreed about one page.
+    // Sites use `<body style="display:none">` against flicker, and their JavaScript removes it on
+    // load. If it counted as hidden, the text of the page would be empty, and `HtmlDocument` and
+    // `visibleTextLength` must agree about the page.
     const page = (root: string): string =>
       `<!doctype html><html${root === 'html' ? ' style="display:none"' : ''}>` +
       `<head><title>T</title></head><body${root === 'body' ? ' hidden' : ''}>` +
@@ -374,9 +377,8 @@ describe('document model: text that renders for nobody', () => {
   });
 
   it('does not count the title as page copy', () => {
-    // A client-rendered shell was reported as having "4 chars of visible
-    // text"; the four characters were its <title>. `document.title` reads the
-    // element directly, so it still sees it.
+    // The `<title>` is not visible text: a client-rendered shell must not get "4 chars of visible
+    // text" from it. `document.title` reads the element directly.
     const doc = HtmlDocument.parse(
       '<!doctype html><html><head><title>Shop</title></head><body><div id="root"></div></body></html>',
     );
@@ -384,17 +386,20 @@ describe('document model: text that renders for nobody', () => {
     assert.equal(doc.title, 'Shop');
   });
 
-  it('costs no more for a long style attribute than a short one', () => {
-    // The hidden test was re-run once per child and once per text run, so the
-    // inline-style regex turned `.text` into children x style length.
-    const children = '<span>x</span>'.repeat(20_000);
-    const page = `<div style="${';'.repeat(100_000)}">${children}</div>`;
-    const started = Date.now();
-    const text = HtmlDocument.parse(page).text;
-    const elapsed = Date.now() - started;
+  it('costs no more for a long style attribute than a short one', async () => {
+    // The hidden test must run one time for each element, not for each child and each text run: the
+    // inline-style pattern would make `.text` cost children x style length.
+    const page = (children: number): string =>
+      `<div style="${';'.repeat(children * 5)}">${'<span>x</span>'.repeat(children)}</div>`;
 
-    assert.equal(text.split(' ').length, 20_000);
-    assert.ok(elapsed < 1_500, `a 254 KB page with a 100 KB style attribute took ${elapsed}ms`);
+    assert.equal(HtmlDocument.parse(page(20_000)).text.split(' ').length, 20_000);
+    // The style grows with the child count, so that product is quadratic here.
+    await assertLinearCost(
+      'children under one long inline style',
+      20_000,
+      page,
+      (html) => HtmlDocument.parse(html).text,
+    );
   });
 
   it('keeps text whose inline style does not hide it', () => {
@@ -413,9 +418,8 @@ describe('document model: text that renders for nobody', () => {
 
 describe('parser: CDATA', () => {
   it('does not let an unterminated CDATA swallow the document', () => {
-    // `<![CDATA[` was consumed to `]]>` or, failing that, to end of input. In
-    // HTML content a browser treats it as a bogus comment ending at the first
-    // `>`, so a page it renders in full stopped at the CDATA open for us.
+    // In HTML content, a browser treats `<![CDATA[` as a bogus comment that ends at the first `>`.
+    // The model must not consume the text to `]]>` or to the end of the input.
     const doc = HtmlDocument.parse(
       '<!doctype html><html lang="en"><head><title>T</title></head><body><main>' +
         '<h1>Real heading</h1><![CDATA[ oops ' +
@@ -429,10 +433,9 @@ describe('parser: CDATA', () => {
   });
 
   it('treats CDATA in HTML content as a bogus comment, as a browser does', () => {
-    // Outside foreign content `<![CDATA[` is a bogus comment that ends at the
-    // FIRST `>`. Whatever follows is markup again -- including, for a section
-    // that carries a tag, the tag's own contents and the stray `]]>`. That is
-    // what a browser renders, and the old parser's "consume to ]]>" was not.
+    // Outside foreign content, `<![CDATA[` is a bogus comment that ends at the first `>`. The text
+    // after it is markup again, the contents of a tag in the section and the stray `]]>` included.
+    // A browser renders it that way.
     const doc = HtmlDocument.parse('<p>before</p><![CDATA[ <h1>not a heading</h1> ]]><p>after</p>');
     assert.equal(doc.headings().length, 0);
     assert.equal(doc.text, 'before not a heading ]]> after');
@@ -444,46 +447,150 @@ describe('parser: CDATA', () => {
 });
 
 describe('parser: cost', () => {
-  it('parses a document full of raw-text elements in linear time', () => {
-    // Lowercasing the whole document once per <script> made this quadratic:
-    // 2 MiB of script tags took 20 seconds, blocking the event loop so that no
-    // deadline or abort signal could fire.
-    const scripts = '<script></script>'.repeat(120_000);
-    const started = Date.now();
-    const doc = HtmlDocument.parse(`<p>hello</p>${scripts}`);
-    const elapsed = Date.now() - started;
+  it('parses a document full of raw-text elements in linear time', async () => {
+    // A lower-case copy of the full document for each <script> is quadratic, and blocks the event
+    // loop so that no deadline or abort signal can fire.
+    const page = (scripts: number): string => `<p>hello</p>${'<script></script>'.repeat(scripts)}`;
 
-    assert.equal(doc.text, 'hello');
-    assert.ok(elapsed < 4_000, `parsing 2 MiB of script tags took ${elapsed}ms`);
+    assert.equal(HtmlDocument.parse(page(120_000)).text, 'hello');
+    await assertLinearCost('script tags', 120_000, page, (html) => HtmlDocument.parse(html));
   });
 });
 
 describe('depth guard', () => {
-  it('does not cut markup a browser keeps', () => {
-    // Unclosed paragraphs, list items and anchors are SIBLINGS after implied
-    // closing, not nesting; void elements and raw-text contents add no depth.
+  it('does not change markup that a browser keeps', () => {
+    // Unclosed paragraphs, list items, anchors and table rows are siblings
+    // after the parser closes them; void elements and script text add no depth.
     const flat =
       `<ul>${'<li><a href="/x">x'.repeat(2_000)}</ul>` +
       '<p>t'.repeat(2_000) +
-      '<br>'.repeat(2_000);
+      '<br>'.repeat(2_000) +
+      `<script>${'<div>'.repeat(3_000)}</script>`;
     assert.equal(capNestingDepth(flat), flat);
-    const script = `<script>${'<div>'.repeat(3_000)}</script><p>after</p>`;
-    assert.equal(capNestingDepth(script), script);
   });
 
-  it('cuts only the tail of a runaway subtree', () => {
-    const deep = `${'<div>'.repeat(MAX_TREE_DEPTH + 100)}x${'</div>'.repeat(MAX_TREE_DEPTH + 100)}<p>after</p>`;
-    const capped = capNestingDepth(deep);
+  it('keeps every row of a long table that has no end tags', () => {
+    const table = `<table>${'<tr><td>cell'.repeat(2_000)}</table>`;
+    const doc = HtmlDocument.parse(table);
+
+    assert.equal(doc.elements('tr').length, 2_000);
+    assert.equal(doc.elements('td').length, 2_000);
+    assert.equal(capNestingDepth(table), table);
+  });
+
+  // Each form hides an end tag from an HTML parser, so the elements nest.
+  const HIDDEN_END_TAGS: readonly { readonly what: string; readonly unit: string }[] = [
+    { what: 'a comment', unit: '<div><!-- </div> -->' },
+    { what: 'a CDATA section', unit: '<div><![CDATA[</div>]]>' },
+    { what: 'a `<?` body', unit: '<div><?</div>?>' },
+    { what: 'an attribute value', unit: '<div title="></div>">' },
+  ];
+  for (const { what, unit } of HIDDEN_END_TAGS) {
+    it(`limits the depth when ${what} hides each end tag`, () => {
+      const doc = HtmlDocument.parse(`${unit.repeat(3_000)}x`);
+
+      assert.equal(deepest(doc), MAX_TREE_DEPTH);
+      assert.equal(doc.text.at(-1), 'x');
+    });
+  }
+
+  const DEEP_SHAPES: readonly { readonly what: string; readonly html: string }[] = [
+    { what: 'inline elements', html: `${'<span>'.repeat(3_000)}x` },
+    { what: 'formatting elements', html: `${'<b>'.repeat(3_000)}x` },
+    { what: 'tables', html: `${'<table><tr><td>'.repeat(3_000)}x` },
+    { what: 'lists', html: `${'<ul><li>'.repeat(3_000)}x` },
+    { what: 'SVG groups', html: `<svg>${'<g>'.repeat(3_000)}x` },
+    // `<title>` holds text in HTML and elements in SVG.
+    { what: 'an SVG title', html: `<svg><title>${'<g>'.repeat(3_000)}x` },
+  ];
+  it('limits the depth of each kind of nested element', () => {
+    for (const { what, html } of DEEP_SHAPES) {
+      assert.equal(deepest(HtmlDocument.parse(html)), MAX_TREE_DEPTH, what);
+      assert.equal(deepest(HtmlDocument.parse(capNestingDepth(html))), MAX_TREE_DEPTH, what);
+    }
+  });
+
+  it('takes a lower limit for a reader that needs one', () => {
+    const capped = capNestingDepth('<p>a<b>b<i>c</i></b></p>', 3);
+
+    assert.equal(capped, '<html><head></head><body><p>abc</p></body></html>');
+  });
+
+  it('does not change markup that reaches the limit and stops there', () => {
+    const atLimit = '<p>a<b>b</b><i></i></p>';
+
+    assert.equal(capNestingDepth(atLimit, 4), atLimit);
+  });
+
+  it('keeps the text of the removed elements, in document order', () => {
+    const lead = '<div>'.repeat(MAX_TREE_DEPTH - 3);
+    const html = `<body>${lead}<section>a<p>b<a href="/deep">c<em>d</em>e</a>f</p>g</section><h2>after</h2>`;
+
+    for (const source of [html, capNestingDepth(html)]) {
+      const doc = HtmlDocument.parse(source);
+      assert.deepEqual(doc.first('section')?.children, []);
+      assert.equal(doc.text, 'abcdefg after');
+      assert.deepEqual(doc.headings(), [{ level: 2, text: 'after' }]);
+    }
+  });
+
+  it('reads a removed element that has many children', () => {
+    const lead = '<div>'.repeat(MAX_TREE_DEPTH);
+    const doc = HtmlDocument.parse(`${lead}${'<i>x</i>'.repeat(300_000)}`);
+
+    assert.equal(doc.has('i'), false);
+    assert.equal(doc.text.length, 300_000);
+  });
+
+  it('removes the text that is never page copy with its element', () => {
+    const lead = '<div>'.repeat(MAX_TREE_DEPTH);
+    const html = `${lead}<p>copy<script>code()</script><style>p{}</style><template>inert</template>`;
+
+    for (const source of [html, capNestingDepth(html)]) {
+      assert.equal(HtmlDocument.parse(source).text, 'copy');
+    }
+  });
+
+  it('does not let the text of a removed element become markup', () => {
+    // parse5 writes the text of `<xmp>` as it is, so it must not write this
+    // text as the text of `<xmp>` after the element is gone.
+    const lead = '<div>'.repeat(MAX_TREE_DEPTH);
+    const capped = capNestingDepth(`${lead}<xmp>${'<i>'.repeat(50)}</xmp>`);
     const doc = HtmlDocument.parse(capped);
-    assert.equal(doc.elements('div').length, MAX_TREE_DEPTH);
-    assert.equal(doc.text, 'x after');
+
+    assert.equal(doc.has('i'), false);
+    assert.equal(doc.text, '<i>'.repeat(50));
   });
 
-  it('keeps parsing linear in depth', () => {
-    const started = Date.now();
-    HtmlDocument.parse(`${'<div>'.repeat(100_000)}x`);
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 2_000, `100k nested divs took ${elapsed}ms`);
+  it('limits the depth inside a template', () => {
+    const capped = capNestingDepth(`<template>${'<div>'.repeat(3_000)}x</template>`);
+    const template = new JSDOM(capped).window.document.querySelector('template');
+
+    // `<html>`, `<head>` and `<template>` take the first three levels.
+    assert.equal(template?.content.querySelectorAll('div').length, MAX_TREE_DEPTH - 3);
+    assert.equal(template?.content.textContent, 'x');
+  });
+
+  it('returns markup that jsdom also builds within the limit', () => {
+    for (const { unit } of HIDDEN_END_TAGS) {
+      const capped = capNestingDepth(`<!doctype html><title>t</title>${unit.repeat(3_000)}x`);
+      const { document } = new JSDOM(capped).window;
+
+      // `<html>` and `<body>` take the first two levels.
+      assert.equal(document.querySelectorAll('div').length, MAX_TREE_DEPTH - 2);
+      assert.equal(document.body.textContent?.at(-1), 'x');
+      assert.equal(document.title, 't');
+      assert.equal(document.compatMode, 'CSS1Compat');
+    }
+  });
+
+  it('keeps parsing linear in depth', async () => {
+    await assertLinearCost(
+      'nested divs',
+      100_000,
+      (depth) => `${'<div>'.repeat(depth)}x`,
+      (html) => HtmlDocument.parse(html),
+    );
   });
 });
 

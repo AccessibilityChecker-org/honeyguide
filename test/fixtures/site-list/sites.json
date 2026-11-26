@@ -1,0 +1,152 @@
+[
+  {
+    "name": "rijksoverheid",
+    "url": "https://www.rijksoverheid.nl",
+    "kind": "content"
+  },
+  {
+    "name": "govuk",
+    "url": "https://www.gov.uk",
+    "kind": "content"
+  },
+  {
+    "name": "usagov",
+    "url": "https://www.usa.gov",
+    "kind": "content"
+  },
+  {
+    "name": "bbc",
+    "url": "https://www.bbc.com",
+    "kind": "content"
+  },
+  {
+    "name": "guardian",
+    "url": "https://www.theguardian.com",
+    "kind": "content"
+  },
+  {
+    "name": "nos",
+    "url": "https://nos.nl",
+    "kind": "content"
+  },
+  {
+    "name": "asahi",
+    "url": "https://www.asahi.com",
+    "kind": "content"
+  },
+  {
+    "name": "allbirds",
+    "url": "https://www.allbirds.com",
+    "kind": "shop"
+  },
+  {
+    "name": "ikea",
+    "url": "https://www.ikea.com",
+    "kind": "shop"
+  },
+  {
+    "name": "rakuten",
+    "url": "https://www.rakuten.co.jp",
+    "kind": "shop"
+  },
+  {
+    "name": "stripe",
+    "url": "https://stripe.com",
+    "kind": "saas"
+  },
+  {
+    "name": "linear",
+    "url": "https://linear.app",
+    "kind": "saas"
+  },
+  {
+    "name": "notion",
+    "url": "https://www.notion.com",
+    "kind": "saas"
+  },
+  {
+    "name": "vercel",
+    "url": "https://vercel.com",
+    "kind": "saas"
+  },
+  {
+    "name": "github",
+    "url": "https://github.com",
+    "kind": "saas"
+  },
+  {
+    "name": "mdn",
+    "url": "https://developer.mozilla.org",
+    "kind": "docs"
+  },
+  {
+    "name": "python-docs",
+    "url": "https://docs.python.org",
+    "kind": "docs"
+  },
+  {
+    "name": "react-dev",
+    "url": "https://react.dev",
+    "kind": "docs"
+  },
+  {
+    "name": "astro-docs",
+    "url": "https://docs.astro.build",
+    "kind": "docs"
+  },
+  {
+    "name": "cloudflare-docs",
+    "url": "https://developers.cloudflare.com",
+    "kind": "docs"
+  },
+  {
+    "name": "petstore3",
+    "url": "https://petstore3.swagger.io",
+    "kind": "api"
+  },
+  {
+    "name": "httpbin",
+    "url": "https://httpbin.org",
+    "kind": "api"
+  },
+  {
+    "name": "apis-guru",
+    "url": "https://api.apis.guru",
+    "kind": "api"
+  },
+  {
+    "name": "weather-gov",
+    "url": "https://api.weather.gov",
+    "kind": "api"
+  },
+  {
+    "name": "replicate",
+    "url": "https://api.replicate.com",
+    "kind": "api"
+  },
+  {
+    "name": "huggingface",
+    "url": "https://huggingface.co",
+    "kind": "api"
+  },
+  {
+    "name": "coolblue",
+    "url": "https://www.coolblue.nl",
+    "kind": "bot-protection"
+  },
+  {
+    "name": "etsy",
+    "url": "https://www.etsy.com",
+    "kind": "bot-protection"
+  },
+  {
+    "name": "tweakers",
+    "url": "https://tweakers.net",
+    "kind": "bot-protection"
+  },
+  {
+    "name": "indeed",
+    "url": "https://www.indeed.com",
+    "kind": "bot-protection"
+  }
+]

@@ -1,16 +1,8 @@
 import { defineRule } from '../define-rule.js';
 import { AGENT_IMPACT } from '../severity.js';
-import { attribute } from '../dom-utils.js';
+import { attribute, closestTag, perScan } from '../dom-utils.js';
 
-/**
- * A checkout or identity input lacks an `autocomplete` token. Agents fill forms
- * by mapping a stored profile onto autocomplete tokens; without them the agent
- * has to guess a field's purpose from nearby text, which is slower, error-prone
- * and a leading cause of agent checkout abandonment.
- *
- * WCAG 1.3.5 requires autocomplete on certain fields at AA but never checks its
- * PRESENCE. Honeyguide flags the high-value fields specifically.
- */
+/** A checkout or identity input has no `autocomplete` token, so an agent must guess its purpose. */
 type Confidence = 'high' | 'low';
 
 interface FieldHint {
@@ -20,18 +12,8 @@ interface FieldHint {
 }
 
 /**
- * `high` fields hard-fail when they sit in a real checkout form. `low` fields
- * use broad patterns that also match non-identity inputs ("company name"), so
- * they report needs-review instead.
- *
- * Every pattern matches on TOKEN boundaries of the identifier, because these
- * were unanchored substring matches over `name + id + placeholder + aria-label
- * + label`: `tel` inside "hotel_name" made a hotel booking form's own field a
- * telephone field at high confidence, which hard-fails and demands
- * `autocomplete="tel"`. Likewise `city` inside "capacity", `state` inside
- * "estate_type", `tel` inside "telescope_model". The signature is split into
- * words before matching, so a pattern sees "hotel name" as two tokens and
- * "tel" matches neither.
+ * A `high` field fails in a real checkout form, and a `low` field reports needs-review. Each
+ * pattern matches full words of the identifier: `tel` must not match "hotel_name".
  */
 const FIELD_HINTS: readonly FieldHint[] = [
   { pattern: /\be-?mail\b/i, token: 'email', confidence: 'high' },
@@ -67,11 +49,7 @@ const FIELD_HINTS: readonly FieldHint[] = [
 ];
 
 /**
- * The autofill tokens that actually identify a field's purpose.
- *
- * `on` only permits autofill; it says nothing about what the field holds, and
- * arbitrary text says less. Treating either as a purpose token hides exactly
- * the finding this rule exists to make.
+ * The autofill tokens that identify the purpose of a field. `on` names no purpose.
  *
  * @see https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill
  */
@@ -132,21 +110,16 @@ const AUTOFILL_DETAIL_TOKENS: ReadonlySet<string> = new Set([
   'impp',
 ]);
 
-/** Detail tokens that may carry a `home`/`work`/`mobile`/`fax`/`pager` contact modifier. */
+/** The detail tokens that can have a `home`, `work`, `mobile`, `fax` or `pager` modifier. */
 const CONTACT_TOKENS = /^(?:tel(?:-[a-z-]+)?|email|impp)$/;
 const ADDRESS_MODIFIERS: ReadonlySet<string> = new Set(['shipping', 'billing']);
 const CONTACT_MODIFIERS: ReadonlySet<string> = new Set(['home', 'work', 'mobile', 'fax', 'pager']);
 
 /**
- * True when the value names a field purpose a browser or agent can act on.
+ * True when the value follows the autofill detail grammar. No browser fills `email shipping`.
  *
- * The autofill detail grammar, in order: an optional `section-*`, an optional
- * `shipping`/`billing`, an optional contact modifier (allowed only before a
- * contact token), the detail token, and an optional trailing `webauthn`. Each
- * group at most once. Accepting the tokens in any order and combination
- * credited `email shipping` and `home given-name`, which no browser autofills.
- *
- * @see https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill-detail-tokens
+ * @see
+ * https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill-detail-tokens
  */
 export function namesFieldPurpose(value: string): boolean {
   const tokens = value
@@ -158,7 +131,6 @@ export function namesFieldPurpose(value: string): boolean {
   return detailTokenIsValid(tokens);
 }
 
-/** Consume the optional prefixes in order; what remains must be exactly one detail token. */
 function detailTokenIsValid(tokens: readonly string[]): boolean {
   let index = 0;
   if (tokens[index]?.startsWith('section-') === true) index += 1;
@@ -183,26 +155,17 @@ const NON_IDENTITY_INPUT_TYPES: ReadonlySet<string> = new Set([
   'file',
 ]);
 
-/** Fields whose presence in numbers marks a form as a real checkout or address form. */
+/** The number of identity fields that makes a form a checkout or address form. */
 const CHECKOUT_FORM_THRESHOLD = 3;
 
-/**
- * `for=` attribute value to the label carrying it, for one document.
- *
- * The two things it replaces both had problems. A `label[for="${id}"]`
- * selector built by interpolation threw `SyntaxError` on an id containing a
- * character no CSS string can carry. Looking labels up per field — whether by
- * querying again or through the platform's own `element.labels`, which jsdom
- * recomputes by walking the tree at 13ms a call — made `scan()` quadratic in
- * form size: 1,600 labelled fields cost 5 seconds of blocked synchronous work.
- */
+/** The label for each `for=` value. `element.labels` in jsdom walks the tree on each call. */
 type LabelIndex = ReadonlyMap<string, Element>;
 
 const EMPTY_INDEX: LabelIndex = new Map();
 
 interface CachedIndex {
   readonly labelCount: number;
-  /** One indexed label, so a wholesale re-render can be spotted in O(1). */
+  /** One indexed label, to detect a full re-render. */
   readonly witness: Element | null;
   readonly index: LabelIndex;
 }
@@ -210,21 +173,8 @@ interface CachedIndex {
 const labelIndexes = new WeakMap<Document, CachedIndex>();
 
 /**
- * The index for a document, built once and reused.
- *
- * Two O(1) checks decide whether it is still good. The live count of `<label>`
- * elements catches one being added or removed. A witness — any one of the
- * indexed labels — catches a re-render that replaces the nodes while keeping
- * the count: without it, a framework re-rendering a form left every entry
- * detached, every field lost its label text, and the rule reported
- * `inapplicable` — "this page has no checkout inputs at all".
- *
- * Each entry is rechecked on read as well, and the label's text is read then
- * rather than cached, so a label that was retargeted or re-worded cannot
- * answer with something stale. What is left is a PARTIAL re-render that
- * preserves both the count and the witness: the fields whose labels were
- * replaced lose their label text, which weakens hint matching for those fields
- * and cannot invent one.
+ * The index of a document, built once. The label count and the witness show a re-render. A partial
+ * re-render that keeps both loses label text, which can hide a hint but cannot invent one.
  */
 function labelIndexFor(doc: Document | null): LabelIndex {
   if (doc === null) return EMPTY_INDEX;
@@ -237,7 +187,7 @@ function labelIndexFor(doc: Document | null): LabelIndex {
   const index = new Map<string, Element>();
   for (const label of doc.querySelectorAll('label[for]')) {
     const target = label.getAttribute('for');
-    // First one wins, matching how a browser resolves a duplicated id.
+    // The first label wins, as a browser resolves a duplicate id.
     if (target !== null && target !== '' && !index.has(target)) index.set(target, label);
   }
   const witness = index.values().next().value ?? null;
@@ -249,14 +199,13 @@ function isLiveIndex(cached: CachedIndex): boolean {
   return cached.witness === null || cached.witness.isConnected;
 }
 
-/** The text of the label bound to this field, by `for=` or by wrapping. */
 function labelText(node: Element, labels: LabelIndex): string {
   if (node.id !== '') {
     const label = labels.get(node.id);
-    // Read the text now, not when the index was built.
+    // The text is read now, so a changed label gives its new text.
     if (label !== undefined && isStillBound(label, node.id)) return label.textContent ?? '';
   }
-  const wrapping = node.closest('label');
+  const wrapping = closestTag(node, 'label');
   return wrapping === null ? '' : (wrapping.textContent ?? '');
 }
 
@@ -264,14 +213,7 @@ function isStillBound(label: Element, id: string): boolean {
   return label.isConnected && label.getAttribute('for') === id;
 }
 
-/**
- * The identifier's words, separated so a pattern cannot match across a
- * boundary.
- *
- * `hotel_name` becomes `hotel name`, `telescopeModel` becomes `telescope
- * Model`, `estate-type` becomes `estate type`. A pattern like `/phone|tel/`
- * then needs a whole word, which is what it always meant.
- */
+/** The words of the identifier, separated: `hotel_name` becomes `hotel name`. */
 function tokenised(part: string): string {
   return part
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -301,24 +243,25 @@ function matchingHint(node: Element, labels: LabelIndex): FieldHint | undefined 
 const FIELD_TAGS: ReadonlySet<string> = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
 /**
- * Does this input sit in a form with at least `CHECKOUT_FORM_THRESHOLD`
- * identity-type fields? That is what separates a real address or checkout form
- * from a stray newsletter or search box: without it the rule fired forty times
- * per homepage during corpus validation.
- *
- * Counts only as far as the threshold, over a walk that stops when it gets
- * there. `form.querySelectorAll('input, textarea, select')` materialises every
- * field and `matchingHint` was then run over all of them — once per node, for
- * an answer identical for every node in the form — so the rule was quadratic
- * in form size: 3,200 fields cost 42 seconds of blocked synchronous work
- * inside `scan()`, which has no deadline and no abort signal. Stopping early
- * needs no cache, so there is no stale answer to get wrong when the same form
- * is scanned twice.
+ * Is this input in a form with at least `CHECKOUT_FORM_THRESHOLD` identity fields? The walk stops
+ * at the threshold, and the answer is kept for one scan.
  */
 function isCheckoutForm(node: Element, labels: LabelIndex): boolean {
-  const form = node.closest('form');
+  const form = closestTag(node, 'form');
   if (form === null) return false;
+  // A walk for each field of a flat form costs the square of the field count.
+  const known = checkoutForms();
+  let answer = known?.get(form);
+  if (answer === undefined) {
+    answer = hasIdentityFields(form, labels);
+    known?.set(form, answer);
+  }
+  return answer;
+}
 
+const checkoutForms = perScan(() => new WeakMap<Element, boolean>());
+
+function hasIdentityFields(form: Element, labels: LabelIndex): boolean {
   let found = 0;
   const pending: Element[] = [form];
   while (pending.length > 0) {
@@ -341,16 +284,13 @@ function isIdentityField(field: Element, labels: LabelIndex): boolean {
   return matchingHint(field, labels) !== undefined;
 }
 
-export default defineRule({
+export const inputMissingAutocomplete = defineRule({
   id: 'input-missing-autocomplete',
   name: 'Checkout input missing autocomplete',
   agentImpact: AGENT_IMPACT.SERIOUS,
   failureCode: 'F3',
   wcag: '1.3.5 Identify Input Purpose',
-  // `select` is here because `FIELD_TAGS` counts it toward the checkout
-  // threshold and two of the hints — country and address-level1 — describe
-  // fields that are almost always a `<select>`. Counting a tag the selector
-  // never reaches meant those two hints could never fire.
+  // The country and address-level1 hints describe fields that are almost always a `<select>`.
   selector:
     'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea, select',
   matches(node: Element): boolean {
@@ -359,7 +299,6 @@ export default defineRule({
     return matchingHint(node, labelIndexFor(node.ownerDocument)) !== undefined;
   },
   evaluate(node: Element) {
-    // One index for this node and every field its form contains.
     const labels = labelIndexFor(node.ownerDocument);
     const token = attribute(node, 'autocomplete').trim().toLowerCase();
     const expected = matchingHint(node, labels);
@@ -371,13 +310,12 @@ export default defineRule({
       inCheckoutForm,
     });
 
-    if (namesFieldPurpose(token)) return true; // a real field-purpose token
-    // `off` and `on` both refuse to say what the field is for, and so does any
-    // other value that is not an autofill token.
+    if (namesFieldPurpose(token)) return true;
+    // `off`, `on` and each value that is not an autofill token name no purpose.
     if (token !== '' && inCheckoutForm) return false;
     if (token !== '') return undefined;
     if (expected?.confidence === 'high' && inCheckoutForm) return false;
-    return undefined; // lone or low-confidence field: needs review
+    return undefined; // a single field or a low-confidence field: needs review
   },
   messages: {
     fail: 'This checkout/identity field has no autocomplete token (expected "{{expected}}"), so an agent cannot reliably fill it.',

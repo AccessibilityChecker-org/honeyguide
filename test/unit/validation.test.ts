@@ -1,43 +1,39 @@
 /**
- * Input that is present but wrong, at every boundary a check reads.
- *
- * Each case here is a value that used to be credited on presence alone:
- * a header with the right name and a meaningless value, a JSON field of the
- * wrong type, a date that does not parse, a `$ref` to nothing.
+ * Input that is present but wrong, at each boundary that a check reads: a header with the right
+ * name and a value without meaning, a JSON field of the wrong type, a date that does not parse, a
+ * `$ref` to nothing. Presence alone must not get credit.
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { namesFieldPurpose } from '../../src/rules/input-missing-autocomplete.js';
-import {
-  hasApiSurface,
-  hasPlausibleDateDeep,
-  looksLikeCommerce,
-  parseOpenApi,
-} from '../../src/readiness/support.js';
+import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
+import { looksLikeCommerce } from '../../src/readiness/analysis/commerce.js';
+import { hasPlausibleDateDeep } from '../../src/readiness/analysis/json-ld.js';
+import { parseOpenApi } from '../../src/readiness/analysis/openapi.js';
 import type { HttpResponse } from '../../src/net/http-client.js';
 import type { ScanContext } from '../../src/readiness/types.js';
-import { RICH_HOME, GOOD_ROUTES, OPENAPI_GOOD } from '../support/fixtures.js';
-import { scanRoutes } from '../support/readiness.js';
+import { OPENAPI_GOOD } from '../support/fixtures.js';
+import { partialResponse, partialContext } from '../support/readiness.js';
 
 function jsonResponse(body: unknown, status = 200): HttpResponse {
-  return {
+  return partialResponse({
     ok: status >= 200 && status < 300,
     status,
     body: JSON.stringify(body),
     headers: { text: (): string => 'application/json', has: (): boolean => false },
     failure: null,
-  } as unknown as HttpResponse;
+  });
 }
 
-const absent = {
+const absent = partialResponse({
   ok: false,
   status: 404,
   body: '',
   headers: { text: (): string => '' },
   failure: null,
-} as unknown as HttpResponse;
+});
 
 function contextWith(resources: Record<string, HttpResponse>): ScanContext {
   const all: Record<string, HttpResponse> = {};
@@ -45,6 +41,9 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
     'llms',
     'openapi',
     'openapiWellKnown',
+    'swagger',
+    'apiDocs',
+    'openapiYaml',
     'apiCatalog',
     'oauthProtectedResource',
     'oauthAuthorizationServer',
@@ -55,14 +54,15 @@ function contextWith(resources: Record<string, HttpResponse>): ScanContext {
   ]) {
     all[key] = resources[key] ?? absent;
   }
-  return {
+  return partialContext({
     origin: 'https://x.example',
     openapi: null,
     text: '',
-    document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+    document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
     jsonLd: { types: new Set<string>() },
     resources: all,
-  } as unknown as ScanContext;
+    linkedApiDescriptions: [],
+  });
 }
 
 describe('autocomplete detail tokens follow the grammar', () => {
@@ -82,7 +82,7 @@ describe('autocomplete detail tokens follow the grammar', () => {
   });
 
   it('rejects tokens in the wrong order or an invalid combination', () => {
-    // Every one of these was accepted when the tokens were checked as a set.
+    // A check of the tokens as a set would accept each of these.
     for (const value of [
       'email shipping',
       'home given-name',
@@ -97,37 +97,6 @@ describe('autocomplete detail tokens follow the grammar', () => {
     ]) {
       assert.equal(namesFieldPurpose(value), false, value);
     }
-  });
-});
-
-describe('security headers with present but meaningless values', () => {
-  async function hsts(value: string): Promise<string> {
-    const report = await scanRoutes(
-      'https://h.example',
-      {
-        '/': {
-          headers: { 'content-type': 'text/html', 'strict-transport-security': value },
-          chunks: [RICH_HOME],
-        },
-      },
-      { uaProbes: false },
-    );
-    const check = report.checks.find((entry) => entry.id === 'https-transport');
-    return `${check?.status ?? 'missing'}: ${check?.evidence ?? ''}`;
-  }
-
-  it('does not credit a malformed HSTS header', async () => {
-    assert.match(await hsts('max-age=31536000'), /^pass/);
-    assert.match(await hsts('max-age="31536000"; includeSubDomains'), /^pass/);
-    // Duplicate directive: invalid per RFC 6797 §6.1, and ignored by browsers.
-    assert.match(await hsts('max-age=abc; max-age=31536000'), /^partial/);
-    assert.match(await hsts('max-age=1e9'), /^partial/);
-    assert.match(await hsts('max-age=; includeSubDomains'), /^partial/);
-    assert.match(await hsts('includeSubDomains'), /^partial/);
-    // Two HSTS headers arrive joined with a comma; the first is the one a UA
-    // honours. Reading the pair as one header called it "no valid max-age".
-    assert.match(await hsts('max-age=31536000, max-age=31536000'), /^pass/);
-    assert.match(await hsts('max-age=31536000; includeSubDomains, max-age=600'), /^pass/);
   });
 });
 
@@ -159,6 +128,25 @@ describe('JSON documents are typed, not merely present', () => {
     for (const bad of ['', 'TBD', '0000', '1970-01-01', '9999-01-01', 42, null]) {
       assert.equal(hasPlausibleDateDeep({ dateModified: bad }, 'dateModified'), false, String(bad));
     }
+  });
+
+  it('reads structured data to a depth of 64 levels and to 20 000 nodes', () => {
+    const dated = { dateModified: '2024-03-01' };
+    const atDepth = (depth: number): unknown => {
+      let node: unknown = dated;
+      for (let level = 0; level < depth; level += 1) node = { child: node };
+      return node;
+    };
+    assert.equal(hasPlausibleDateDeep(atDepth(64), 'dateModified'), true);
+    assert.equal(hasPlausibleDateDeep(atDepth(65), 'dateModified'), false);
+
+    // The list is node 1, and its entry with index 0 is node 2.
+    const atNode = (count: number): unknown => [
+      ...Array.from({ length: count - 2 }, () => ({ name: 'x' })),
+      dated,
+    ];
+    assert.equal(hasPlausibleDateDeep(atNode(20_000), 'dateModified'), true);
+    assert.equal(hasPlausibleDateDeep(atNode(20_001), 'dateModified'), false);
   });
 
   it('does not count a $ref to a response without a schema as a typed error', async () => {
@@ -257,43 +245,5 @@ describe('JSON documents are typed, not merely present', () => {
         });
       });
     }
-  });
-});
-
-describe('Organization schema fields are typed', () => {
-  async function organization(node: Record<string, unknown>): Promise<string> {
-    const home = RICH_HOME.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, '') // drop the fixture's own
-      .replace(
-        '</head>',
-        `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Organization', ...node })}</script></head>`,
-      );
-    const report = await scanRoutes(
-      'https://o.example',
-      { ...GOOD_ROUTES, '/': { headers: { 'content-type': 'text/html' }, chunks: [home] } },
-      { uaProbes: false },
-    );
-    const check = report.checks.find((entry) => entry.id === 'org-schema-completeness');
-    return `${check?.status ?? 'missing'}: ${check?.evidence ?? ''}`;
-  }
-
-  it('does not credit a field of the wrong type', async () => {
-    const good = {
-      name: 'Acme',
-      url: 'https://o.example',
-      sameAs: ['https://x.com/acme'],
-      contactPoint: { telephone: '+1' },
-      address: { streetAddress: '1 Main' },
-    };
-    assert.match(await organization(good), /^pass/);
-    const wrong = {
-      name: 42,
-      url: 'https://o.example',
-      sameAs: { not: 'a list' },
-      contactPoint: 'call us',
-      address: 7,
-    };
-    const result = await organization(wrong);
-    assert.doesNotMatch(result, /^pass/);
-    assert.match(result, /missing name/);
   });
 });

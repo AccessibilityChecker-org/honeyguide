@@ -4,21 +4,46 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { describe, it, vi } from 'vitest';
 
-import { CHECKS, CORE_POINTS, checkReadiness } from '../../src/readiness/index.js';
 import {
-  hasApiSurface,
-  isChallengePage,
-  isRootDisallowed,
-  parseRobots,
-} from '../../src/readiness/support.js';
-import { discoverMcpEndpoints } from '../../src/readiness/mcp-probe.js';
-import type { HttpResponse } from '../../src/net/http-client.js';
+  CHECKS,
+  CORE_POINTS,
+  EMERGING_CAP,
+  EXTENDED_POINTS,
+  PROBE_USER_AGENTS,
+  SCORING_VERSION,
+  TIERS,
+  checkReadiness,
+  scanOrigin,
+  scanPage,
+  tierForScore,
+} from '../../src/readiness/index.js';
+import { isChallengePage } from '../../src/readiness/bot-protection.js';
+import { hasApiSurface } from '../../src/readiness/analysis/api-surface.js';
+import { parseRobots } from '../../src/readiness/analysis/robots.js';
+import { HtmlDocument } from '../../src/html/document.js';
+import { discoverMcpEndpoints } from '../../src/readiness/mcp/discovery.js';
 import type { ScanContext } from '../../src/readiness/types.js';
-import { stubResolver } from '../support/net.js';
+import type { StubResponseSpec } from '../support/net.js';
+import { assertLinearCost } from '../support/cost.js';
+import { honeyguideError } from '../support/errors.js';
+import { fetchWith, stubResolver } from '../support/net.js';
 import { APP_SHELL, GOOD_ROUTES, RICH_HOME } from '../support/fixtures.js';
-import { checksById, routedFetch, scanRoutes, scanWithFetch } from '../support/readiness.js';
+import type { Route, Routes } from '../support/readiness.js';
+import {
+  checksById,
+  requireCheck,
+  routedFetch,
+  scanRoutes,
+  scanWithFetch,
+  partialResponse,
+  partialContext,
+} from '../support/readiness.js';
+
+const PROBE_NAMES = new RegExp(PROBE_USER_AGENTS.map(([name]) => name).join('|'), 'i');
 
 describe('readiness: a well-built store', () => {
   it('passes every applicable check and lands agent-ready', async () => {
@@ -65,7 +90,7 @@ describe('readiness: a well-built store', () => {
     }
 
     assert.match(checks['interior-pages-render']?.evidence ?? '', /\/boots/);
-    assert.match(checks['context-budget']?.evidence ?? '', /3 page\(s\) measured/);
+    assert.match(checks['context-budget']?.evidence ?? '', /measured 3 page\(s\)/);
     // Rounding straight to thousands printed "≈ 0K tokens" for any page under
     // about 2,000 characters, which is most pages.
     assert.doesNotMatch(checks['context-budget']?.evidence ?? '', /≈ 0K tokens/);
@@ -110,7 +135,10 @@ describe('readiness: sites that fail the fundamentals', () => {
     const checks = checksById(report);
 
     assert.equal(checks['server-rendered-content']?.status, 'fail');
-    assert.match(checks['server-rendered-content']?.evidence ?? '', /client-rendered/);
+    assert.match(
+      checks['server-rendered-content']?.evidence ?? '',
+      /an empty element that a JavaScript app fills/,
+    );
     assert.equal(checks['ai-crawler-access']?.status, 'partial');
     assert.equal(checks['document-metadata']?.status, 'fail');
     assert.equal(checks['https-transport']?.status, 'partial');
@@ -158,11 +186,14 @@ describe('readiness: sites that fail the fundamentals', () => {
       .join('\n');
 
     const softShell = '<html><body><h1>Welcome</h1><p>hello world</p></body></html>';
-    const report = await scanWithFetch('https://hostile.example', (async (url: string) => {
-      const path = new URL(url).pathname;
-      const body = path === '/robots.txt' ? blockEverything : softShell;
-      return new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
-    }) as unknown as typeof fetch);
+    const report = await scanWithFetch(
+      'https://hostile.example',
+      fetchWith(async (url: string) => {
+        const path = new URL(url).pathname;
+        const body = path === '/robots.txt' ? blockEverything : softShell;
+        return new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
+      }),
+    );
 
     const checks = checksById(report);
     assert.equal(checks['agent-friendly-404']?.status, 'fail');
@@ -177,20 +208,27 @@ describe('readiness: sites that fail the fundamentals', () => {
       '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
       '/robots.txt': { chunks: ['User-agent: *\nAllow: /\n'] },
     });
-    const wafFetch = (async (url: string, init: RequestInit) => {
-      const headers = (init.headers ?? {}) as Record<string, string>;
-      const userAgent = headers['user-agent'] ?? '';
-      if (/ClaudeBot|GPTBot|PerplexityBot/i.test(userAgent)) {
-        return new Response('Forbidden', { status: 403 });
-      }
-      return routed(url, init);
-    }) as unknown as typeof fetch;
+    const wafFetch = (blocks: RegExp) =>
+      fetchWith(async (url: string, init: RequestInit) => {
+        const headers = (init.headers ?? {}) as Record<string, string>;
+        const userAgent = headers['user-agent'] ?? '';
+        if (blocks.test(userAgent)) {
+          return new Response('Forbidden', { status: 403 });
+        }
+        return routed(url, init);
+      });
 
-    const report = await scanWithFetch('https://waf.example', wafFetch);
+    const report = await scanWithFetch('https://waf.example', wafFetch(PROBE_NAMES));
     const checks = checksById(report);
     assert.equal(checks['ai-crawler-access']?.status, 'pass', 'robots.txt says allowed');
     assert.equal(checks['agent-ua-reachability']?.status, 'fail', 'the WAF says otherwise');
-    assert.match(checks['agent-ua-reachability']?.evidence ?? '', /ClaudeBot/);
+    assert.match(checks['agent-ua-reachability']?.evidence ?? '', /Claude-User/);
+
+    const one = await scanWithFetch('https://waf.example', wafFetch(/Claude-User/));
+    const reach = checksById(one)['agent-ua-reachability'];
+    assert.equal(reach?.status, 'partial', reach?.evidence);
+    assert.match(reach?.evidence ?? '', /blocked 1 of the 5 agent user agents: Claude-User \(/);
+    assert.doesNotMatch(reach?.evidence ?? '', /ChatGPT-User/);
   });
 
   it('fails a meta-refresh stub and a noindex homepage', async () => {
@@ -234,12 +272,12 @@ describe('readiness: sites that fail the fundamentals', () => {
   });
 
   it('refuses to report on a homepage it never reached', async () => {
-    const deadFetch = (async () => {
+    const deadFetch = fetchWith(async () => {
       throw new Error('getaddrinfo ENOTFOUND nope.example');
-    }) as unknown as typeof fetch;
+    });
     await assert.rejects(
       () => scanWithFetch('https://nope.example', deadFetch),
-      /could not reach https:\/\/nope\.example/,
+      honeyguideError('TARGET_UNREACHABLE', { origin: 'https://nope.example', kind: 'network' }),
     );
   });
 });
@@ -259,7 +297,7 @@ describe('readiness: a thin page is not the same as a broken one', () => {
       'partial',
       'no scripts and no app shell is not a rendering failure',
     );
-    assert.match(check?.evidence ?? '', /server-rendered with no scripts/);
+    assert.match(check?.evidence ?? '', /loads no script$/);
     assert.match(check?.problem ?? '', /very little text/);
     assert.doesNotMatch(check?.problem ?? '', /JavaScript/);
   });
@@ -285,8 +323,8 @@ describe('readiness: a thin page is not the same as a broken one', () => {
   });
 
   it('headlines a partial as a partial, not as the failure', async () => {
-    // No robots.txt evidences "default-allow, but policy is undeclared", so it
-    // must not be headlined "robots.txt tells AI crawlers to stay out".
+    // A site with no robots.txt allows crawlers by default, with an undeclared policy. The heading
+    // must not say "robots.txt tells AI crawlers to stay out".
     const report = await scanRoutes('https://tiny.example', {
       '/': { headers: { 'content-type': 'text/html' }, chunks: [THIN_SSR] },
     });
@@ -317,10 +355,8 @@ describe('readiness: tiers and the readable floor', () => {
   });
 
   it('gives no floor when the user-agent probes were never run', async () => {
-    // `agent-ua-reachability` is `na` with `--no-ua-probes`, which is "not
-    // measured", not "passed". Accepting it let the flag promote the tier of a
-    // site whose WAF blocks every AI crawler, over a note asserting the site
-    // "is reachable ... so agents can use it today".
+    // `agent-ua-reachability` is `na` with `--no-ua-probes`, which means "not measured", not
+    // "passed". The flag must not raise the tier of a site whose WAF blocks each AI crawler.
     const plain = `<html><body><table><tr><td>${'Story title and discussion text here. '.repeat(30)}</td></tr></table><a href="/news">More</a></body></html>`;
     const routes = { '/': { headers: { 'content-type': 'text/html' }, chunks: [plain] } };
 
@@ -344,8 +380,7 @@ describe('readiness: an app shell is not a published document', () => {
   it('is not fooled by a build-stamp comment above the doctype', async () => {
     const shells = [
       '<!doctype html><html><body><div id=root></div></body></html>',
-      // Routine build output, and nineteen characters was enough to defeat the
-      // prefix match this replaces.
+      // Build tools write a comment above the doctype. The HTML test must skip it.
       '<!-- build 7f3a91c --><!doctype html><html><body><div id=root></div></body></html>',
       '\uFEFF<!doctype html><html><body><div id=root></div></body></html>',
       '<!doctype  html><html><body><div id=root></div></body></html>',
@@ -407,15 +442,8 @@ describe('readiness: API-surface detection', () => {
     <body><main><h1>Acme Bakery</h1><p>${'We bake bread every morning. '.repeat(30)}</p>
     <a href="/menu">Menu</a><a href="/visit">Visit</a></main></body></html>`;
 
-  async function apiChecks(llmsBody: string, contentType = 'text/plain'): Promise<string[]> {
-    const report = await scanRoutes(
-      'https://bakery.example',
-      {
-        '/': { headers: { 'content-type': 'text/html' }, chunks: [BAKERY_HOME] },
-        '/llms.txt': { headers: { 'content-type': contentType }, chunks: [llmsBody] },
-      },
-      { uaProbes: false },
-    );
+  async function apiStatuses(site: string, routes: Routes): Promise<string[]> {
+    const report = await scanRoutes(site, routes, { uaProbes: false });
     const watched = [
       'openapi-spec',
       'oauth-discovery',
@@ -427,10 +455,155 @@ describe('readiness: API-surface detection', () => {
       .map((check) => `${check.id}=${check.status}`);
   }
 
+  const apiChecks = (llmsBody: string, contentType = 'text/plain'): Promise<string[]> =>
+    apiStatuses('https://bakery.example', {
+      '/': { headers: { 'content-type': 'text/html' }, chunks: [BAKERY_HOME] },
+      '/llms.txt': { headers: { 'content-type': contentType }, chunks: [llmsBody] },
+    });
+
+  const homeOnly = (html: string): Routes => ({
+    '/': { headers: { 'content-type': 'text/html' }, chunks: [html] },
+  });
+
+  const docsHome = (body: string): string => `<html lang="en"><head><title>Docs</title>
+    <meta name="description" content="Documentation for web developers."></head>
+    <body><main><h1>Docs</h1><p>${'Guides for the web platform. '.repeat(30)}</p>
+    ${body}</main></body></html>`;
+
+  it('does not give an API to a documentation site that links to its own developer host', async () => {
+    // MDN documents web APIs but has none of its own. Its homepage says "API
+    // reference" and links to developer.mozilla.org, the host under scan.
+    const mdn = docsHome(`<p>Read the Web API reference.</p>
+      <a href="/en-US/docs/Web/API">Web APIs</a>
+      <a href="/en-US/docs/Web/API/Fetch_API">Fetch API</a>
+      <a href="https://developer.mozilla.org/en-US/">MDN</a>`);
+    for (const status of await apiStatuses('https://developer.mozilla.org', homeOnly(mdn))) {
+      assert.match(status, /=na$/, `${status} on a documentation site without an API`);
+    }
+  });
+
+  it('gives an API to a site that links to its developer subdomain', async () => {
+    // A broken href before it must not stop the scan of the links that follow.
+    const home = docsHome(`<a href="http://[broken">Old post</a>
+      <a href="https://developer.acme.example/">Developers</a>`);
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a site with a developer host`);
+    }
+  });
+
+  it('gives an API to API prose that a link to an API document supports', async () => {
+    const home = docsHome('<p>Our REST API.</p><a href="/swagger.json">Spec</a>');
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on API prose with an API document link`);
+    }
+  });
+
+  it('does not count a tag page or a longer path that starts with graphql as an API document', async () => {
+    const blog = docsHome(`<p>Five GraphQL tips.</p>
+      <a href="/tags/graphql">GraphQL</a><a href="/graphql-meetups">Meetups</a>`);
+    for (const status of await apiStatuses('https://blog.example', homeOnly(blog))) {
+      assert.match(status, /=na$/, `${status} on a blog with GraphQL pages`);
+    }
+  });
+
+  it('counts developer. and api. only as the first label of a subdomain', async () => {
+    const home = docsHome(`<p>Read the API docs.</p>
+      <a href="https://fordevelopers.acme.example/">Jobs</a>
+      <a href="https://openapi.acme.example/">Tools</a>`);
+    for (const status of await apiStatuses('https://acme.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on hosts that contain developers. or api. later`);
+    }
+  });
+
+  it('gives an API to API prose next to a link to an api. subdomain of the www. host', async () => {
+    const home = docsHome('<p>Read the API docs.</p><a href="https://api.acme.example/">API</a>');
+    for (const status of await apiStatuses('https://www.acme.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on API prose with an api. host link`);
+    }
+  });
+
+  it('does not give an API to a site that links to the developer host of another domain', async () => {
+    // astro.build links to developer.chrome.com, the documentation of Chrome.
+    const home = docsHome(`<p>Read the API docs.</p>
+      <a href="https://developer.chrome.com/">Chrome</a><a href="https://api.chrome.com/">API</a>`);
+    for (const status of await apiStatuses('https://astro.build', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a link to the developer host of another domain`);
+    }
+  });
+
+  it('does not take the last two labels as the domain of the scanned site', async () => {
+    const home = docsHome('<a href="https://developer.other.co.uk/">Partner</a>');
+    for (const status of await apiStatuses('https://example.co.uk', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a developer host under the same public suffix`);
+    }
+  });
+
+  it('does not count the developer host of a sibling subdomain', async () => {
+    const home = docsHome('<a href="https://developer.acme.example/">Developers</a>');
+    for (const status of await apiStatuses('https://blog.acme.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a blog that links to a sibling developer host`);
+    }
+  });
+
+  it('compares a developer host without case or a trailing dot', async () => {
+    const dotted = docsHome('<a href="https://DEVELOPER.Acme.Example./">Developers</a>');
+    for (const status of await apiStatuses('https://ACME.example', homeOnly(dotted))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host with a trailing dot`);
+    }
+    const plain = docsHome('<a href="https://developer.acme.example/">Developers</a>');
+    for (const status of await apiStatuses('https://acme.example.', homeOnly(plain))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a scanned host with a trailing dot`);
+    }
+  });
+
+  it('removes www. only as the first label of the scanned host', async () => {
+    const home = docsHome('<a href="https://developer.aexample/">Partner</a>');
+    for (const status of await apiStatuses('https://awww.example', homeOnly(home))) {
+      assert.match(status, /=na$/, `${status} on a scanned host that contains www. later`);
+    }
+  });
+
+  it('compares a developer host on an IDN domain', async () => {
+    const home = docsHome('<a href="https://developer.bäckerei.example/">Entwickler</a>');
+    for (const status of await apiStatuses('https://xn--bckerei-5wa.example', homeOnly(home))) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host of an IDN domain`);
+    }
+  });
+
+  it('takes the domain of the scanned site from the host where the homepage landed', async () => {
+    const routes = (link: string): Routes => ({
+      '/': { status: 301, headers: { location: 'https://www.acme.example/en/' } },
+      '/en/': { headers: { 'content-type': 'text/html' }, chunks: [docsHome(link)] },
+    });
+    for (const status of await apiStatuses(
+      'https://old.example',
+      routes('<a href="https://developer.acme.example/">Developers</a>'),
+    )) {
+      assert.doesNotMatch(status, /=na$/, `${status} on a developer host of the final domain`);
+    }
+    for (const status of await apiStatuses(
+      'https://old.example',
+      routes('<a href="https://developer.old.example/">Old</a>'),
+    )) {
+      assert.match(status, /=na$/, `${status} on a developer host of the typed domain`);
+    }
+  });
+
+  it('resolves a relative link against the page that the homepage redirects to', async () => {
+    // `graphql` on /en-US/ is /en-US/graphql, a page, not the endpoint at /graphql.
+    const home = docsHome('<p>Learn GraphQL.</p><a href="graphql">GraphQL</a>');
+    const routes: Routes = {
+      '/': { status: 301, headers: { location: '/en-US/' } },
+      '/en-US/': { headers: { 'content-type': 'text/html' }, chunks: [home] },
+    };
+    for (const status of await apiStatuses('https://docs.example', routes)) {
+      assert.match(status, /=na$/, `${status} on a relative link under a redirect`);
+    }
+  });
+
   it('does not treat the bare word "api" in prose as an API surface', async () => {
-    // `\bapi\b` matched "No public api yet." and turned four protocol checks
-    // from `na` into `fail`, which then told a bakery to publish an OpenAPI
-    // document.
+    // `\bapi\b` matches "No public api yet.". That line must not change four protocol checks from
+    // `na` into `fail`.
     const denial = `${MARKDOWN}\n\nNo public api yet.\n`;
     for (const status of await apiChecks(denial)) {
       assert.match(status, /=na$/, `${status} on an llms.txt that denies having an API`);
@@ -456,92 +629,21 @@ describe('readiness: API-surface detection', () => {
   });
 });
 
-describe('readiness: server-rendered content', () => {
-  it('does not count hidden markup as server-rendered text', async () => {
-    const copy = 'Real looking product copy that is present in the markup. '.repeat(13);
-    const shell = (inner: string): string =>
-      `<!doctype html><html lang="en"><head><title>Shop</title>
-      <meta name="description" content="A shop."></head><body><div id="root">${inner}</div>
-      <script src="/app.js"></script></body></html>`;
-
-    const verdict = async (inner: string): Promise<string> => {
-      const report = await scanRoutes('https://spa.example', {
-        '/': { headers: { 'content-type': 'text/html' }, chunks: [shell(inner)] },
-      });
-      const check = report.checks.find((entry) => entry.id === 'server-rendered-content');
-      return `${check?.status ?? 'missing'}/${report.tier}/${report.tierNote === undefined ? 'no-floor' : 'floor'}`;
-    };
-
-    const empty = await verdict('');
-    assert.match(empty, /^fail/);
-    assert.equal(await verdict(`<div hidden><h1>Shop</h1><p>${copy}</p></div>`), empty);
-    assert.equal(
-      await verdict(`<div style="display:none"><h1>Shop</h1><p>${copy}</p></div>`),
-      empty,
-    );
-
-    // Genuinely visible copy still passes, and still earns the floor.
-    const real = await verdict(`<h1>Shop</h1><p>${copy}</p>`);
-    assert.match(real, /^pass\/operable\/floor$/);
-  });
-});
-
-describe('readiness: robots directives', () => {
-  it('does not read a crawler-scoped X-Robots-Tag as site-wide', async () => {
-    const home = `<html lang="en"><head><title>S</title></head><body><main><h1>S</h1>
-      <p>${'Copy. '.repeat(40)}</p></main></body></html>`;
-    const status = async (header: string): Promise<string> => {
-      const report = await scanRoutes(
-        'https://r.example',
-        {
-          '/': { headers: { 'content-type': 'text/html', 'x-robots-tag': header }, chunks: [home] },
-        },
-        { uaProbes: false },
-      );
-      return (
-        report.checks.find((check) => check.id === 'meta-robots-indexable')?.status ?? 'missing'
-      );
-    };
-
-    assert.equal(await status('noindex, nofollow'), 'fail', 'site-wide still fails');
-
-    // A scope is honoured only for the directive it is written against.
-    // Carrying it forward is unsound, because duplicate headers arrive joined
-    // as "value, value": a CDN's `googlebot: notranslate` then swallowed the
-    // application's own site-wide `noindex` and the page was reported
-    // indexable. Both spellings of that must fail.
-    assert.equal(await status('noindex, googlebot: notranslate'), 'fail');
-    assert.equal(await status('googlebot: notranslate, noindex'), 'fail');
-
-    // The cost of stopping at the token: a later directive in a genuinely
-    // scoped header reads as site-wide. That is half a check, in the
-    // conservative direction, rather than a hidden barrier.
-    assert.equal(await status('googlebot: noindex, nofollow'), 'partial');
-    assert.equal(await status('googlebot: noindex'), 'pass');
-
-    // Scoped to an AI agent, or to everyone, it counts.
-    assert.equal(await status('gptbot: noindex'), 'fail');
-    assert.equal(await status('*: noindex'), 'fail');
-    // A directive argument is still not a directive.
-    assert.equal(await status('max-snippet:-1, max-image-preview:none'), 'pass');
-  });
-});
-
 describe('readiness: a catch-all page is not the page asked for', () => {
   it('credits no page a catch-all site merely echoed', async () => {
-    // A site answering every path with its homepage was credited with
-    // "/pricing page with real content" and "/cart renders server-side" in the
-    // same report that flagged its soft 404 and refused to credit its about
-    // page: three answers to one question.
+    // A site that answers each path with its homepage must not get "/pricing page with real
+    // content" or "/cart renders server-side" in the report that flags its soft 404.
     const home = `<html lang="en"><head><title>Shop</title>
       <meta name="description" content="A shop."></head><body><main><h1>Shop</h1>
       <p>${'Real product copy on the homepage. '.repeat(30)}</p>
       <a href="/cart">Cart</a><button>Add to cart</button></main></body></html>`;
-    const catchAll = (async () =>
-      new Response(home, {
-        status: 200,
-        headers: { 'content-type': 'text/html' },
-      })) as unknown as typeof fetch;
+    const catchAll = fetchWith(
+      async () =>
+        new Response(home, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    );
 
     const report = await checkReadiness('https://catchall.example', {
       fetch: catchAll,
@@ -551,167 +653,141 @@ describe('readiness: a catch-all page is not the page asked for', () => {
     const byId = checksById(report);
 
     assert.equal(byId['agent-friendly-404']?.status, 'fail', 'the soft 404 is detected');
-    for (const id of ['pricing-discoverable', 'cart-reachable', 'trust-pages']) {
+    for (const id of [
+      'pricing-discoverable',
+      'cart-reachable',
+      'trust-pages',
+      'commerce-protocol',
+    ]) {
       assert.equal(byId[id]?.status, 'fail', `${id}: ${byId[id]?.evidence ?? 'missing'}`);
     }
-    assert.match(byId['cart-reachable']?.evidence ?? '', /catch-all/);
+    assert.match(
+      byId['cart-reachable']?.evidence ?? '',
+      /the page that the site gives for each path/,
+    );
   });
 });
 
-describe('readiness: security headers', () => {
-  async function headerCheck(headers: Record<string, string>): Promise<string> {
-    const home = `<html lang="en"><head><title>Site</title></head><body><main><h1>Site</h1>
-      <p>${'Server-rendered copy. '.repeat(30)}</p></main></body></html>`;
-    const report = await scanRoutes(
-      'https://headers.example',
-      { '/': { headers: { 'content-type': 'text/html', ...headers }, chunks: [home] } },
-      { uaProbes: false },
+describe('readiness: a copy of the homepage on a scan of another page', () => {
+  const html = { 'content-type': 'text/html' };
+  const page = (title: string, text: string): Route => ({
+    headers: html,
+    chunks: [
+      `<html lang="en"><head><title>${title}</title></head><body><main><h1>${title}</h1>
+      <p>${text.repeat(20)}</p><button>Add to cart</button></main></body></html>`,
+    ],
+  });
+  const homepage = page('Boot shop', 'Handmade boots from a small workshop. ');
+  const boots = page('Boots', 'Leather boots in six sizes and three colours. ');
+  const realPricing = page('Pricing', 'Every pair of boots costs the same, with free repairs. ');
+  const realCart = page('Cart', 'Your cart is empty. Add a pair of boots to start an order. ');
+
+  const statuses = async (
+    routes: Routes,
+    ids: readonly string[],
+  ): Promise<{ home: string[]; boots: string[] }> => {
+    const { fetch } = routedFetch({ '/': homepage, '/boots': boots, ...routes });
+    const options = { fetch, resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://boots.example', options);
+    const onHome = await scanPage('https://boots.example/', origin, options);
+    const onBoots = await scanPage('https://boots.example/boots', origin, options);
+    const read = (report: typeof onHome): string[] =>
+      ids.map((id) => `${id}: ${requireCheck(report, id).status}`);
+    return { home: read(onHome), boots: read(onBoots) };
+  };
+
+  it('does not credit a copy of the homepage at /pricing', async () => {
+    const { home, boots: onBoots } = await statuses({ '/pricing': homepage }, [
+      'pricing-discoverable',
+    ]);
+    assert.deepEqual(home, ['pricing-discoverable: fail']);
+    assert.deepEqual(onBoots, home);
+  });
+
+  it('does not credit a copy of the homepage at /cart', async () => {
+    const { home, boots: onBoots } = await statuses({ '/cart': homepage }, ['cart-reachable']);
+    assert.deepEqual(home, ['cart-reachable: fail']);
+    assert.deepEqual(onBoots, home);
+  });
+
+  it('still credits a real /pricing and a real /cart page', async () => {
+    const ids = ['pricing-discoverable', 'cart-reachable'];
+    const { home, boots: onBoots } = await statuses(
+      { '/pricing': realPricing, '/cart': realCart },
+      ids,
     );
-    const check = report.checks.find((entry) => entry.id === 'security-headers');
-    return `${check?.status ?? 'missing'}: ${check?.evidence ?? ''}`;
-  }
-
-  it('reads two Content-Security-Policy headers as two policies', async () => {
-    // Duplicate headers arrive joined as "policy-a, policy-b" -- a CDN adding
-    // a policy on top of the application's is the ordinary deployment.
-    // Splitting on ";" alone merged the last directive of one with the first of
-    // the next and swallowed the rest as a source, losing a real frame rule.
-    const one = await headerCheck({
-      'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
-      'x-content-type-options': 'nosniff',
-    });
-    const two = await headerCheck({
-      'content-security-policy': "default-src 'self', frame-ancestors 'none'",
-      'x-content-type-options': 'nosniff',
-    });
-    assert.match(one, /frame/);
-    assert.match(two, /frame/, `two headers lost the frame rule: ${two}`);
-  });
-
-  it('does not count a frame-ancestors source list that permits every origin', async () => {
-    // `frame-ancestors https:` allows framing by any https origin: `*` in all
-    // but spelling, and only the literal `*` was caught.
-    for (const value of [
-      'frame-ancestors *',
-      'frame-ancestors https:',
-      'frame-ancestors http: https:',
-    ]) {
-      const result = await headerCheck({ 'content-security-policy': value });
-      assert.doesNotMatch(result, /present:.*frame/, `${value} counted as frame protection`);
-    }
-    const real = await headerCheck({ 'content-security-policy': "frame-ancestors 'self'" });
-    assert.match(real, /frame/);
-  });
-
-  it('does not count a CSP that enforces nothing', async () => {
-    // The file's own rule is that "a header is only protection when its value
-    // is one the browser acts on". CSP was the one header tested by presence:
-    // `frame-ancestors *` permits framing by every origin and counted as both
-    // a CSP and frame protection.
-    assert.match(await headerCheck({}), /^fail/);
-    assert.match(await headerCheck({ 'content-security-policy': 'frame-ancestors *' }), /^fail/);
-    assert.match(await headerCheck({ 'content-security-policy': 'report-uri /csp' }), /^fail/);
-
-    // A policy that restricts something counts, and so does a real frame rule.
-    assert.doesNotMatch(
-      await headerCheck({ 'content-security-policy': "default-src 'self'" }),
-      /^fail/,
-    );
-    const framed = await headerCheck({ 'content-security-policy': "frame-ancestors 'self'" });
-    assert.doesNotMatch(framed, /^fail/);
-    assert.match(framed, /frame/);
-  });
-});
-
-describe('readiness: sitemap probing', () => {
-  it('falls back to GET when the server refuses HEAD', async () => {
-    // Frameworks that generate /sitemap.xml from a route handler commonly
-    // answer HEAD with 405 while serving GET perfectly well, and a HEAD-only
-    // probe reported a working sitemap as unreachable.
-    const home = `<html lang="en"><head><title>Site</title></head><body><main><h1>Site</h1>
-      <p>${'Server-rendered copy. '.repeat(30)}</p></main></body></html>`;
-    const sitemap =
-      '<?xml version="1.0"?><urlset><url><loc>https://s.example/</loc></url></urlset>';
-
-    const status = async (headOk: boolean): Promise<string> => {
-      const report = await scanRoutes(
-        'https://s.example',
-        {
-          '/': { headers: { 'content-type': 'text/html' }, chunks: [home] },
-          '/robots.txt': {
-            headers: { 'content-type': 'text/plain' },
-            chunks: ['Sitemap: https://s.example/sitemap.xml\n'],
-          },
-          '/sitemap.xml': (request: { method: string }) =>
-            request.method === 'HEAD' && !headOk
-              ? { status: 405, headers: {}, chunks: [''] }
-              : { headers: { 'content-type': 'application/xml' }, chunks: [sitemap] },
-        },
-        { uaProbes: false },
-      );
-      return report.checks.find((check) => check.id === 'sitemap')?.status ?? 'missing';
-    };
-
-    assert.equal(await status(true), 'pass', 'control: HEAD allowed');
-    assert.equal(await status(false), 'pass', 'HEAD refused, GET serves the sitemap');
+    assert.deepEqual(home, ['pricing-discoverable: pass', 'cart-reachable: pass']);
+    assert.deepEqual(onBoots, home);
   });
 });
 
 describe('readiness: regexes over site-controlled documents', () => {
-  it('stays linear on an llms.txt made of blank lines', () => {
-    // Three patterns over the same untrusted body were quadratic: `\s` matches
-    // a newline, so from every line start the engine ran to the end of the
-    // whitespace run and backtracked one character at a time. 64 KiB of blank
-    // lines cost seconds of blocked event loop, which no deadline can interrupt.
-    const blanks = '\n'.repeat(131_072);
-    const headers = { text: (): string => 'text/plain' };
-    const llms = { ok: true, status: 200, body: blanks, headers } as unknown as HttpResponse;
-    const context = {
-      origin: 'https://x.example',
-      openapi: null,
-      text: '',
-      document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
-      resources: {
-        llms,
-        mcpJson: llms,
-        mcpCard: llms,
-        openapi: llms,
-        openapiWellKnown: llms,
-        apiCatalog: llms,
-        oauthProtectedResource: llms,
-        oauthAuthorizationServer: llms,
-      },
-    } as unknown as ScanContext;
+  it('stays linear on an llms.txt made of blank lines', async () => {
+    // A pattern in which `\s` matches a newline is quadratic on blank lines: from each line start,
+    // the engine runs to the end of the whitespace and backtracks. The body is untrusted, and no
+    // deadline can interrupt a blocked event loop.
+    const contextOf = (blankLines: number): ScanContext => {
+      const headers = { text: (): string => 'text/plain' };
+      const llms = partialResponse({
+        ok: true,
+        status: 200,
+        body: '\n'.repeat(blankLines),
+        headers,
+      });
+      return partialContext({
+        origin: 'https://x.example',
+        finalOrigin: 'https://x.example',
+        openapi: null,
+        text: '',
+        document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
+        resources: {
+          llms,
+          mcpJson: llms,
+          mcpCard: llms,
+          openapi: llms,
+          openapiWellKnown: llms,
+          openapiYaml: llms,
+          swagger: llms,
+          apiDocs: llms,
+          apiCatalog: llms,
+          oauthProtectedResource: llms,
+          oauthAuthorizationServer: llms,
+        },
+        linkedApiDescriptions: [llms],
+      });
+    };
 
-    const started = Date.now();
-    assert.equal(hasApiSurface(context), false);
-    discoverMcpEndpoints(context);
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 500, `128 KiB of blank lines took ${elapsed}ms`);
+    assert.equal(hasApiSurface(contextOf(131_072)), false);
+    await assertLinearCost('blank lines', 131_072, contextOf, (context) => {
+      hasApiSurface(context);
+      discoverMcpEndpoints(context);
+    });
   });
 
-  it('stays linear on an llms.txt made of repeated URL prefixes', () => {
-    const prefixes = 'http://'.repeat(32_000);
-    const headers = { text: (): string => 'text/plain' };
-    const llms = { ok: true, status: 200, body: prefixes, headers } as unknown as HttpResponse;
-    const context = {
-      origin: 'https://x.example',
-      document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
-      resources: { llms, mcpJson: llms, mcpCard: llms },
-    } as unknown as ScanContext;
+  it('stays linear on an llms.txt made of repeated URL prefixes', async () => {
+    const contextOf = (prefixes: number): ScanContext => {
+      const headers = { text: (): string => 'text/plain' };
+      const llms = partialResponse({
+        ok: true,
+        status: 200,
+        body: 'http://'.repeat(prefixes),
+        headers,
+      });
+      return partialContext({
+        origin: 'https://x.example',
+        finalOrigin: 'https://x.example',
+        document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
+        resources: { llms, mcpJson: llms, mcpCard: llms },
+      });
+    };
 
-    const started = Date.now();
-    discoverMcpEndpoints(context);
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 500, `224 KiB of "http://" took ${elapsed}ms`);
+    await assertLinearCost('"http://" prefixes', 32_000, contextOf, discoverMcpEndpoints);
   });
 
   it('extracts a URL correctly after a character that changes length in lower case', () => {
-    // Searching a `toLowerCase()` copy and slicing the original is the same
-    // offset desync the tokenizer had: `'İ'.toLowerCase()` is two UTF-16
-    // units, so one such character earlier in a site-controlled llms.txt cut
-    // the URL short from the front, producing `ttps://…` — which is then
-    // dropped as cross-origin, losing the site's real MCP endpoint.
+    // `'İ'.toLowerCase()` is two UTF-16 units, so an index in a lower-case copy does not fit the
+    // original. One such character earlier in an llms.txt must not cut the URL to `ttps://…`, which
+    // the scan would drop as cross-origin.
     const headers = { text: (): string => 'text/plain' };
     const bodies = [
       'See https://example.com/mcp/v1 for tools.',
@@ -720,12 +796,13 @@ describe('readiness: regexes over site-controlled documents', () => {
     ];
 
     for (const body of bodies) {
-      const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
-      const context = {
+      const llms = partialResponse({ ok: true, status: 200, body, headers });
+      const context = partialContext({
         origin: 'https://example.com',
-        document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+        finalOrigin: 'https://example.com',
+        document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
         resources: { llms, mcpJson: llms, mcpCard: llms },
-      } as unknown as ScanContext;
+      });
       const urls = discoverMcpEndpoints(context)
         .filter((candidate) => candidate.provenance === 'target-supplied')
         .map((candidate) => candidate.url);
@@ -741,12 +818,13 @@ describe('readiness: regexes over site-controlled documents', () => {
       'See also <https://acme.example/api/mcp> and https://acme.example/docs (not MCP).',
     ].join('\n');
     const headers = { text: (): string => 'text/plain' };
-    const llms = { ok: true, status: 200, body, headers } as unknown as HttpResponse;
-    const context = {
+    const llms = partialResponse({ ok: true, status: 200, body, headers });
+    const context = partialContext({
       origin: 'https://acme.example',
-      document: { links: (): [] => [], inlineScriptBodies: (): [] => [] },
+      finalOrigin: 'https://acme.example',
+      document: { links: (): [] => [], inlineScriptBodies: (): [] => [], elements: (): [] => [] },
       resources: { llms, mcpJson: llms, mcpCard: llms },
-    } as unknown as ScanContext;
+    });
 
     const urls = discoverMcpEndpoints(context).map((candidate) => candidate.url);
     assert.ok(urls.includes('https://mcp.acme.example/v1'), JSON.stringify(urls));
@@ -756,18 +834,15 @@ describe('readiness: regexes over site-controlled documents', () => {
 });
 
 describe('readiness: challenge-page detection', () => {
-  it('is bounded on a body crafted to make the signature backtrack', () => {
-    // `/Access denied \| .* used Cloudflare/` behind a cheap, repeatable prefix
-    // rescanned the rest of the line from every match position: a crafted
-    // 1 MiB body took 37 seconds with the event loop blocked, so no deadline
-    // or abort signal could fire.
-    const hostile = 'Access denied | '.repeat(131_072);
-    const started = Date.now();
-    const flagged = isChallengePage(hostile);
-    const elapsed = Date.now() - started;
+  it('is bounded on a body crafted to make the signature backtrack', async () => {
+    // `/Access denied \| .* used Cloudflare/` after a cheap prefix that repeats scans the rest of
+    // the line from each match position. A crafted body must not block the event loop, because no
+    // deadline or abort signal can fire then.
+    const hostile = (prefixes: number): string => 'Access denied | '.repeat(prefixes);
 
-    assert.equal(flagged, false);
-    assert.ok(elapsed < 500, `a 2 MiB crafted body took ${elapsed}ms`);
+    assert.equal(isChallengePage(hostile(131_072)), false);
+    // The check reads the first 64 KiB, so the large input stays below that.
+    await assertLinearCost('"Access denied | " prefixes', 4_000, hostile, isChallengePage);
     assert.equal(
       isChallengePage(
         '<html><body>Access denied | shop.example used Cloudflare to restrict access</body></html>',
@@ -776,13 +851,18 @@ describe('readiness: challenge-page detection', () => {
       'the real interstitial must still be detected',
     );
   });
+
+  it('searches only the start of a body for a challenge signature', () => {
+    const late = `${'<p>real page text</p>'.repeat(4_000)}<script>_cf_chl_opt = {}</script>`;
+    assert.equal(isChallengePage(late), false);
+    assert.equal(isChallengePage('<script>_cf_chl_opt = {}</script>'), true);
+  });
 });
 
 describe('readiness: interior page sampling', () => {
   it('fetches the URL the site linked to, query string and all', async () => {
-    // Stripping the query turned `/product?sku=A1` into `/product`, a URL a
-    // query-addressed CMS never published: the resulting 404 was then reported
-    // as the site's failure to render interior pages.
+    // Without its query, `/product?sku=A1` becomes `/product`, a URL that a CMS that addresses
+    // pages by query does not publish. The sample must request the URL that the site linked.
     const body = `<p>${'Real product copy that a server rendered in full. '.repeat(20)}</p>`;
     const home = `<html lang="en"><head><title>Shop</title></head><body><main><h1>Shop</h1>
       <p>${'Index copy. '.repeat(30)}</p>
@@ -812,10 +892,10 @@ describe('readiness: interior page sampling', () => {
 describe('readiness: politeness and opt-ins', () => {
   it('sends no POST unless probing is asked for', async () => {
     let posted = false;
-    const watchFetch = (async (_url: string, init: RequestInit) => {
+    const watchFetch = fetchWith(async (_url: string, init: RequestInit) => {
       if (init.method === 'POST') posted = true;
       return new Response('', { status: 404 });
-    }) as unknown as typeof fetch;
+    });
 
     await scanWithFetch('https://x.example', watchFetch);
     assert.equal(posted, false, 'no POST by default');
@@ -826,12 +906,12 @@ describe('readiness: politeness and opt-ins', () => {
 
   it('skips the AI-user-agent fetches entirely under uaProbes: false', async () => {
     const seen: string[] = [];
-    const watchFetch = (async (_url: string, init: RequestInit) => {
+    const watchFetch = fetchWith(async (_url: string, init: RequestInit) => {
       const headers = (init.headers ?? {}) as Record<string, string>;
       const userAgent = headers['user-agent'] ?? '';
-      if (/ClaudeBot|GPTBot|PerplexityBot/i.test(userAgent)) seen.push(userAgent);
+      if (PROBE_NAMES.test(userAgent)) seen.push(userAgent);
       return new Response('not found', { status: 404 });
-    }) as unknown as typeof fetch;
+    });
 
     const report = await scanWithFetch('https://x.example', watchFetch, { uaProbes: false });
     assert.deepEqual(seen, []);
@@ -842,40 +922,50 @@ describe('readiness: politeness and opt-ins', () => {
 });
 
 describe('readiness: option validation', () => {
-  const validFetch = (async () => new Response('ok')) as unknown as typeof fetch;
+  const validFetch = fetchWith(async () => new Response('ok'));
 
   it('rejects an unknown option rather than ignoring it', async () => {
     await assert.rejects(
-      () => checkReadiness('example.com', { fetch: validFetch, probes: true } as never),
-      /unknown option\(s\): probes/,
+      // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+      () => checkReadiness('example.com', { fetch: validFetch, probes: true }),
+      honeyguideError('INVALID_ARGUMENT', { unknownKeys: ['probes'] }),
     );
   });
 
   it('rejects an option of the wrong type', async () => {
     await assert.rejects(
-      () => checkReadiness('example.com', { fetch: validFetch, probe: 'yes' } as never),
-      /probe must be a boolean, received a string/,
+      // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+      () => checkReadiness('example.com', { fetch: validFetch, probe: 'yes' }),
+      honeyguideError('INVALID_ARGUMENT', {
+        path: 'checkReadiness(options).probe',
+        expected: 'a boolean',
+        received: 'a string',
+      }),
     );
   });
 
   it('rejects an out-of-range numeric option', async () => {
     await assert.rejects(
       () => checkReadiness('example.com', { fetch: validFetch, maxConcurrent: 0 }),
-      /maxConcurrent must be at least 1/,
+      honeyguideError('INVALID_ARGUMENT', {
+        path: 'checkReadiness(options).maxConcurrent',
+        min: 1,
+      }),
     );
   });
 
   it('rejects a site that is not a string', async () => {
     await assert.rejects(
-      () => checkReadiness(42 as never, { fetch: validFetch }),
-      /checkReadiness\(site\) must be a string/,
+      // @ts-expect-error A JavaScript caller can pass a value of the wrong type.
+      () => checkReadiness(42, { fetch: validFetch }),
+      honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: 'a string' }),
     );
   });
 
   it('rejects an empty site', async () => {
     await assert.rejects(
       () => checkReadiness('   ', { fetch: validFetch }),
-      /checkReadiness\(site\) must not be empty/,
+      honeyguideError('INVALID_ARGUMENT', { path: 'checkReadiness(site)', expected: undefined }),
     );
   });
 });
@@ -883,38 +973,34 @@ describe('readiness: option validation', () => {
 describe('readiness: robots.txt parsing', () => {
   it('honours specific-group precedence over the wildcard group', () => {
     const groups = parseRobots('User-agent: *\nDisallow: /\nUser-agent: ClaudeBot\nAllow: /\n');
-    assert.equal(isRootDisallowed(groups, 'ClaudeBot'), false);
-    assert.equal(isRootDisallowed(groups, 'GPTBot'), true);
+    assert.equal(groups.isRootDisallowed('ClaudeBot'), false);
+    assert.equal(groups.isRootDisallowed('GPTBot'), true);
   });
 
   it('survives a malformed file without throwing, and disallows nobody', () => {
     const groups = parseRobots('nonsense\n\n:::\nDisallow: /x\nUser-agent:\n');
-    assert.equal(isRootDisallowed(groups, 'GPTBot'), false);
+    assert.equal(groups.isRootDisallowed('GPTBot'), false);
     assert.deepEqual([...groups.sitemaps()], []);
   });
 
   it('does not let a bare User-agent line stand in for every bot', () => {
     const stray = parseRobots('User-agent:\nDisallow: /\n');
-    assert.equal(isRootDisallowed(stray, 'GPTBot'), false);
+    assert.equal(stray.isRootDisallowed('GPTBot'), false);
     const shadowed = parseRobots('User-agent:\nAllow: /\n\nUser-agent: *\nDisallow: /\n');
-    assert.equal(isRootDisallowed(shadowed, 'GPTBot'), true);
+    assert.equal(shadowed.isRootDisallowed('GPTBot'), true);
   });
 
   it('matches the user-agent product token exactly, case-insensitively', () => {
-    // RFC 9309 matches the product token, not a substring and not a prefix.
-    // `robots-parser` implements that reading; an earlier hand-written matcher
-    // used a prefix, which this codebase no longer asserts.
-    assert.equal(isRootDisallowed(parseRobots('User-agent: bot\nDisallow: /\n'), 'GPTBot'), false);
+    // RFC 9309 matches the product token, not a substring and not a prefix. `robots-parser`
+    // implements that rule.
+    assert.equal(parseRobots('User-agent: bot\nDisallow: /\n').isRootDisallowed('GPTBot'), false);
     assert.equal(
-      isRootDisallowed(parseRobots('User-agent: ai\nDisallow: /\n'), 'anthropic-ai'),
+      parseRobots('User-agent: ai\nDisallow: /\n').isRootDisallowed('anthropic-ai'),
       false,
     );
+    assert.equal(parseRobots('User-agent: gptbot\nDisallow: /\n').isRootDisallowed('GPTBot'), true);
     assert.equal(
-      isRootDisallowed(parseRobots('User-agent: gptbot\nDisallow: /\n'), 'GPTBot'),
-      true,
-    );
-    assert.equal(
-      isRootDisallowed(parseRobots('User-agent: Claude\nDisallow: /\n'), 'ClaudeBot'),
+      parseRobots('User-agent: Claude\nDisallow: /\n').isRootDisallowed('ClaudeBot'),
       false,
     );
   });
@@ -922,14 +1008,14 @@ describe('readiness: robots.txt parsing', () => {
   it('applies longest-match precedence, so an empty Allow does not override Disallow: /', () => {
     // An empty `Allow:` matches nothing and must not win over `Disallow: /`.
     assert.equal(
-      isRootDisallowed(parseRobots('User-agent: *\nAllow:\nDisallow: /\n'), 'GPTBot'),
+      parseRobots('User-agent: *\nAllow:\nDisallow: /\n').isRootDisallowed('GPTBot'),
       true,
     );
     assert.equal(
-      isRootDisallowed(parseRobots('User-agent: *\nDisallow: /\nAllow: /$\n'), 'GPTBot'),
+      parseRobots('User-agent: *\nDisallow: /\nAllow: /$\n').isRootDisallowed('GPTBot'),
       false,
     );
-    assert.equal(isRootDisallowed(parseRobots('User-agent: *\nDisallow: /*\n'), 'GPTBot'), true);
+    assert.equal(parseRobots('User-agent: *\nDisallow: /*\n').isRootDisallowed('GPTBot'), true);
   });
 
   it('reads Sitemap: lines whatever their case', () => {
@@ -940,6 +1026,42 @@ describe('readiness: robots.txt parsing', () => {
     assert.deepEqual(
       [...groups.sitemaps()],
       ['https://s.example/a.xml', 'https://s.example/b.xml'],
+    );
+  });
+});
+
+describe('readiness: the scoring version', () => {
+  it('is in the report of a site scan and of a page scan', async () => {
+    const report = await scanRoutes('https://store.example', GOOD_ROUTES);
+    assert.equal(report.scoringVersion, SCORING_VERSION);
+
+    const { fetch: routed } = routedFetch(GOOD_ROUTES);
+    const options = { fetch: routed, resolveDns: stubResolver({}) };
+    const origin = await scanOrigin('https://store.example', options);
+    const page = await scanPage('https://store.example/about', origin, options);
+    assert.equal(page.scoringVersion, SCORING_VERSION);
+  });
+
+  // One line for each scoring version. The digest covers the points of each
+  // part, the tier thresholds, and the bucket and weight of each check.
+  const SCORING_DIGESTS: Readonly<Record<number, string>> = {
+    1: '95312baf6d096240',
+    2: 'e4a533ec77d974cd',
+    // Two more probes of `agent-ua-reachability`. No weight changed, so the digest is the same.
+    3: 'e4a533ec77d974cd',
+  };
+
+  it('changes when a weight, a bucket, a point total or a tier threshold changes', () => {
+    const scoring = {
+      points: [CORE_POINTS, EXTENDED_POINTS, EMERGING_CAP],
+      tiers: TIERS.map((band) => [band.id, band.minimum]),
+      checks: CHECKS.map((check) => [check.id, check.bucket, check.weight]),
+    };
+    const digest = createHash('sha256').update(JSON.stringify(scoring)).digest('hex').slice(0, 16);
+    assert.equal(
+      digest,
+      SCORING_DIGESTS[SCORING_VERSION],
+      'the scoring changed: increase SCORING_VERSION, add its digest here, and add a CHANGELOG line',
     );
   });
 });
@@ -957,97 +1079,306 @@ describe('readiness: registry integrity', () => {
     );
   });
 
+  it('starts each tier at its documented score', () => {
+    const tierOf = (score: number): string => tierForScore(score).id;
+    assert.deepEqual([100, 85, 84.9, 65, 64.9, 40, 39.9, 0].map(tierOf), [
+      'agent-ready',
+      'agent-ready',
+      'operable',
+      'operable',
+      'struggling',
+      'struggling',
+      'not-ready',
+      'not-ready',
+    ]);
+  });
+
   it('has unique ids and complete definitions', () => {
     const ids = CHECKS.map((check) => check.id);
     assert.equal(new Set(ids).size, ids.length, 'duplicate check id');
     for (const check of CHECKS) {
-      assert.ok(check.id !== '' && check.name !== '' && check.remediation !== '');
+      assert.ok(check.name !== '' && check.remediation !== '');
       assert.ok(typeof check.run === 'function');
-      assert.ok(['core', 'extended'].includes(check.bucket));
-      assert.ok(Number.isInteger(check.weight) && check.weight > 0, `bad weight on ${check.id}`);
+      assert.ok(['core', 'extended', 'emerging'].includes(check.bucket));
+      const hasWeight = check.bucket === 'emerging' ? check.weight === 0 : check.weight > 0;
+      assert.ok(Number.isInteger(check.weight) && hasWeight, `bad weight on ${check.id}`);
     }
+  });
+
+  it('has one folder for each check, and each folder is in the registry', () => {
+    const folders = readdirSync(new URL('../../src/readiness/checks/', import.meta.url), {
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+    assert.deepEqual(folders.toSorted(), CHECKS.map((check) => check.id).toSorted());
   });
 });
 
 describe('readiness: DNS is a required control', () => {
   it('refuses to scan when address checks cannot run', async () => {
-    const validFetch = (async () => new Response('ok')) as unknown as typeof fetch;
+    const validFetch = fetchWith(async () => new Response('ok'));
     await assert.rejects(
       () =>
         checkReadiness('example.com', {
           fetch: validFetch,
           resolveDns: stubResolver({ 'example.com': [] }),
         }),
-      /will not scan https:\/\/example\.com/,
+      honeyguideError('TARGET_UNREACHABLE', { origin: 'https://example.com', kind: 'dns' }),
     );
   });
 });
 
-describe('readiness: trust pages behind a shared navigation menu', () => {
-  it('tells pages apart by their own content, not the chrome they share', async () => {
-    // A long shared nav made every page look like every other page, so real
-    // about, contact and privacy pages were reported as missing.
-    const nav = `<nav>${Array.from({ length: 80 }, (_unused, index) => `<a href="/c${index}">Category number ${index} with a long label</a>`).join('')}</nav>`;
-    const page = (title: string, copy: string): string =>
-      `<html lang="en"><head><title>${title}</title></head><body><header>${nav}</header>` +
-      `<main><h1>${title}</h1><p>${copy.repeat(12)}</p></main><footer>${nav}</footer></body></html>`;
-    const routes = {
-      '/': {
-        headers: { 'content-type': 'text/html' },
-        chunks: [page('Home', 'Welcome to the shop, browse the catalogue. ')],
+describe('readiness: a site that answers HTTP 429', () => {
+  const llms = GOOD_ROUTES['/llms.txt'] as StubResponseSpec;
+
+  it('marks llms.txt unmeasured, with a rate-limit warning, when the retry also gets 429', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/llms.txt': { status: 429, headers: { 'retry-after': '0' } } },
+      { uaProbes: false },
+    );
+    const checks = checksById(report);
+    assert.equal(checks['llms-txt']?.status, 'na', checks['llms-txt']?.evidence);
+    assert.equal(checks['llms-txt']?.unmeasured, true);
+    assert.match(checks['llms-txt']?.evidence ?? '', /rate limited/);
+    assert.ok(
+      report.warnings.some((warning) => warning.includes('rate limited')),
+      report.warnings.join('\n'),
+    );
+  });
+
+  it('gives the real llms.txt result after a short Retry-After', async () => {
+    let calls = 0;
+    const report = await scanRoutes(
+      'https://busy.example',
+      {
+        ...GOOD_ROUTES,
+        '/llms.txt': () => {
+          calls += 1;
+          return calls === 1 ? { status: 429, headers: { 'retry-after': '1' } } : llms;
+        },
       },
-      '/about': {
-        headers: { 'content-type': 'text/html' },
-        chunks: [page('About', 'We have made boots since 1998 in a small workshop. ')],
-      },
-      '/contact': {
-        headers: { 'content-type': 'text/html' },
-        chunks: [page('Contact', 'Write to hello at the shop or call the workshop. ')],
-      },
-      '/privacy': {
-        headers: { 'content-type': 'text/html' },
-        chunks: [page('Privacy', 'What we store, for how long, and how to ask us to delete it. ')],
-      },
-    };
-    const report = await scanRoutes('https://nav.example', routes, { uaProbes: false });
-    const trust = report.checks.find((check) => check.id === 'trust-pages');
-    assert.equal(trust?.status, 'pass', trust?.evidence);
+      { uaProbes: false },
+    );
+    const checks = checksById(report);
+    assert.equal(calls, 2);
+    assert.equal(checks['llms-txt']?.status, 'pass', checks['llms-txt']?.evidence);
+    assert.equal(checks['llms-txt']?.unmeasured, undefined);
+    assert.ok(!report.warnings.some((warning) => warning.includes('rate limited')));
+  });
+
+  it('refuses a scan whose homepage stays rate limited', async () => {
+    await assert.rejects(
+      scanRoutes(
+        'https://busy.example',
+        { ...GOOD_ROUTES, '/': { status: 429, headers: { 'retry-after': '0' } } },
+        { uaProbes: false },
+      ),
+      (error: Error) =>
+        error.name === 'TargetUnreachableError' && error.message.includes('rate limited'),
+    );
   });
 });
 
-describe('readiness: robots.txt that cannot be fetched', () => {
-  it('treats a 5xx as disallow-all, and a 4xx as default-allow', async () => {
-    const status = async (code: number): Promise<string> => {
+describe('readiness: HTTP 429 across the split API and the probes', () => {
+  const busy = { status: 429, headers: { 'retry-after': '0' } } as const;
+
+  /** A fetch that answers HTTP 429 to the AI user agents and serves the routes to all else. */
+  function throttleAiAgents(routes: Routes): typeof fetch {
+    const { fetch: routed } = routedFetch(routes);
+    return fetchWith(async (url: string, init: RequestInit) => {
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      if (PROBE_NAMES.test(headers['user-agent'] ?? '')) {
+        return new Response('Too many', { status: 429, headers: { 'retry-after': '0' } });
+      }
+      return routed(url, init);
+    });
+  }
+
+  const isRateLimitWarning = (warning: string): boolean => warning.includes('rate limited');
+
+  it('keeps the rate-limit warning when scanOrigin and scanPage use separate clients', async () => {
+    const routes = { ...GOOD_ROUTES, '/llms.txt': busy };
+    const options = { resolveDns: stubResolver({}), uaProbes: false };
+    const origin = await scanOrigin('https://busy.example', {
+      ...options,
+      fetch: routedFetch(routes).fetch,
+    });
+    const report = await scanPage('https://busy.example/', origin, {
+      ...options,
+      fetch: routedFetch(routes).fetch,
+    });
+    assert.equal(origin.warnings.filter(isRateLimitWarning).length, 1, origin.warnings.join('\n'));
+    assert.equal(report.warnings.filter(isRateLimitWarning).length, 1, report.warnings.join('\n'));
+    assert.equal(checksById(report)['llms-txt']?.unmeasured, true);
+  });
+
+  it('gives one rate-limit warning when checkReadiness runs both phases on one client', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/llms.txt': busy },
+      { uaProbes: false },
+    );
+    const warnings = report.warnings.filter(isRateLimitWarning);
+    assert.equal(warnings.length, 1, report.warnings.join('\n'));
+    assert.match(warnings[0] ?? '', /^1 request/);
+  });
+
+  it('grades a 429 that only the AI user agents get as a block', async () => {
+    const report = await scanWithFetch(
+      'https://waf.example',
+      throttleAiAgents({
+        '/': { headers: { 'content-type': 'text/html' }, chunks: [RICH_HOME] },
+        '/robots.txt': { chunks: ['User-agent: *\nAllow: /\n'] },
+      }),
+    );
+    const check = checksById(report)['agent-ua-reachability'];
+    assert.equal(check?.status, 'fail', check?.evidence);
+    assert.equal(check?.unmeasured, undefined);
+    assert.match(check?.evidence ?? '', /Claude-User \(answered HTTP 429\)/);
+    assert.ok(!report.warnings.some(isRateLimitWarning), report.warnings.join('\n'));
+  });
+
+  it('keeps agent-ua-reachability unmeasured when other requests are rate limited too', async () => {
+    const report = await scanWithFetch(
+      'https://busy.example',
+      throttleAiAgents({ ...GOOD_ROUTES, '/llms.txt': busy }),
+    );
+    const check = checksById(report)['agent-ua-reachability'];
+    assert.equal(check?.status, 'na', check?.evidence);
+    assert.equal(check?.unmeasured, true);
+  });
+
+  it('marks mcp-discovery unmeasured when the JSON-RPC probe gets 429', async () => {
+    const report = await scanRoutes(
+      'https://busy.example',
+      { ...GOOD_ROUTES, '/.well-known/mcp.json': { status: 404 }, '/api/mcp': busy },
+      { uaProbes: false, probe: true },
+    );
+    const check = checksById(report)['mcp-discovery'];
+    assert.equal(check?.status, 'na', check?.evidence);
+    assert.equal(check?.unmeasured, true);
+    assert.match(check?.evidence ?? '', /rate limited/);
+    assert.match(report.mcp?.evidence ?? '', /not measured: .*rate limited/, report.mcp?.evidence);
+  });
+});
+
+describe('readiness: the page text that a check reads', () => {
+  const html = { 'content-type': 'text/html' };
+  const textPage = (chars: number): Route => ({
+    headers: html,
+    chunks: [`<html><body><main><p>${'x'.repeat(chars)}</p></main></body></html>`],
+  });
+
+  it('credits /pricing from 200 characters of text', async () => {
+    const shop: Route = {
+      headers: html,
+      chunks: [
+        `<html lang="en"><head><title>Shop</title></head><body><main><h1>Shop</h1>
+        <p>${'Boots for every trail. '.repeat(20)}</p><button>Add to cart</button></main></body></html>`,
+      ],
+    };
+    const status = async (chars: number): Promise<string> => {
       const report = await scanRoutes(
-        'https://r.example',
-        { ...GOOD_ROUTES, '/robots.txt': { status: code, headers: {}, chunks: ['down'] } },
+        'https://shop.example',
+        { '/': shop, '/pricing': textPage(chars) },
         { uaProbes: false },
       );
-      const check = report.checks.find((entry) => entry.id === 'ai-crawler-access');
-      return `${check?.status ?? 'missing'}: ${check?.evidence ?? ''}`;
+      return requireCheck(report, 'pricing-discoverable').status;
     };
-    // RFC 9309 §2.3.1.4: unavailable means fully disallowed until it recovers.
-    assert.match(await status(503), /^fail.*disallowed/);
-    assert.match(await status(404), /^partial.*default-allow/);
+
+    assert.equal(await status(200), 'pass');
+    assert.equal(await status(199), 'fail');
+  });
+
+  it('counts a page that llms.txt links to as readable from 200 characters of text', async () => {
+    const evidence = async (chars: number): Promise<string> => {
+      const report = await scanRoutes('https://store.example', {
+        ...GOOD_ROUTES,
+        '/docs': textPage(chars),
+      });
+      return requireCheck(report, 'llms-quality').evidence;
+    };
+
+    assert.match(
+      await evidence(200),
+      /The 2 links that the scanner requested gave readable content$/,
+    );
+    assert.match(
+      await evidence(199),
+      /1 of the 2 links that the scanner requested gave no readable content: https:/,
+    );
+  });
+
+  it('reads no content from the body of an error page', async () => {
+    const errorPage: Route = {
+      status: 500,
+      headers: html,
+      chunks: [
+        `<html lang="en"><head><title>Error</title>
+        <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Shop"}</script>
+        </head><body><main><h1>Error</h1><p>${'The server failed. '.repeat(40)}</p></main></body></html>`,
+      ],
+    };
+    const report = await scanRoutes(
+      'https://down.example',
+      { '/': errorPage },
+      { uaProbes: false },
+    );
+    const statuses = ['heading-hierarchy', 'json-ld', 'context-budget'].map(
+      (id) => `${id}: ${requireCheck(report, id).status}`,
+    );
+
+    assert.deepEqual(statuses, ['heading-hierarchy: fail', 'json-ld: fail', 'context-budget: na']);
   });
 });
 
-describe('readiness: trust pages that are nothing but navigation', () => {
-  it('does not credit a page whose only content is the shared chrome inside a wrapper', async () => {
-    // Chrome was excluded only as a direct child of <body>; one wrapper div --
-    // the commonest layout there is -- defeated it, and 276 characters of
-    // navigation cleared the threshold as "real content".
-    const nav = `<nav>${Array.from({ length: 18 }, (_unused, index) => `<a href="/c${index}">Category ${index}</a>`).join('')}</nav>`;
-    const chromeOnly = `<html lang="en"><head><title>T</title></head><body><div class="wrapper"><header>${nav}</header><footer><p>© Shop</p></footer></div></body></html>`;
-    const routes = {
-      ...GOOD_ROUTES,
-      '/about': { headers: { 'content-type': 'text/html' }, chunks: [chromeOnly] },
-      '/contact': { headers: { 'content-type': 'text/html' }, chunks: [chromeOnly] },
-      '/privacy': { headers: { 'content-type': 'text/html' }, chunks: [chromeOnly] },
-      '/privacy-policy': { headers: { 'content-type': 'text/html' }, chunks: [chromeOnly] },
+describe('readiness: one parse per page body', () => {
+  it('parses each page body one time in a scan', async () => {
+    const page = (name: string, extra = ''): string =>
+      `<html lang="en"><head><title>${name}</title></head><body><main><h1>${name}</h1>
+      <p>${`Copy of the ${name} page. `.repeat(20)}</p>${extra}</main></body></html>`;
+    const bodies: Readonly<Record<string, string>> = {
+      '/': page(
+        'home',
+        '<a href="/about">About</a><a href="/blog/post">Post</a><button>Add to cart</button>',
+      ),
+      '/about': page('about'),
+      '/contact': page('contact'),
+      '/privacy': page('privacy'),
+      '/pricing': page('pricing'),
+      '/cart': page('cart'),
+      '/blog/post': page('post'),
     };
-    const report = await scanRoutes('https://chrome.example', routes, { uaProbes: false });
-    const trust = report.checks.find((check) => check.id === 'trust-pages');
-    assert.notEqual(trust?.status, 'pass', trust?.evidence);
+    const softNotFound = page('not found');
+    const site = fetchWith(
+      async (input: string) =>
+        new Response(bodies[new URL(input).pathname] ?? softNotFound, {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+    );
+
+    const parse = vi.spyOn(HtmlDocument, 'parse');
+    let parsed: string[];
+    try {
+      await scanWithFetch('https://shop.example', site, { uaProbes: false });
+      parsed = parse.mock.calls.map(([html]) => html).filter((html) => html !== '');
+    } finally {
+      parse.mockRestore();
+    }
+
+    const nameOf = (html: string): string => /<title>(.*?)<\/title>/.exec(html)?.[1] ?? html;
+    assert.deepEqual(parsed.map(nameOf).sort(), [
+      'about',
+      'cart',
+      'contact',
+      'home',
+      'not found',
+      'post',
+      'pricing',
+      'privacy',
+    ]);
   });
 });

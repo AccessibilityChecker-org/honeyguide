@@ -1,6 +1,0 @@
-dist/
-build/
-node_modules/
-docs/rules/
-validation/
-package-lock.json

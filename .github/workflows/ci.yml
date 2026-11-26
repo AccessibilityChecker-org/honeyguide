@@ -19,11 +19,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm run lint
+      - name: Lint with oxlint, type-aware rules included
+        run: npm run lint
       - run: npm run format:check
 
   test:
@@ -31,8 +32,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # Node 24 is the lowest major version that the `engines` field allows.
+      # Node 26 is the active LTS release.
       matrix:
-        node-version: [18, 20, 22, 24]
+        node-version: [24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -40,7 +43,51 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      - if: matrix.node-version != 24
+        run: npm test
+      # One Node version measures the coverage and shows it on the run summary.
+      # The coverage run skips the cost property tests, because the coverage
+      # code makes the scan slower. The other Node versions run those tests.
+      - if: matrix.node-version == 24
+        run: npm run test:coverage
+      - name: Coverage summary
+        if: matrix.node-version == 24
+        run: |
+          {
+            echo '## Coverage'
+            echo '```'
+            cat coverage/coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The command and the package must work on Windows: other path separators,
+  # `file:` URLs with a drive letter, and `cmd.exe` for the npm scripts.
+  test-windows:
+    name: Tests (Windows, Node 26)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
       - run: npm test
+
+  site-list:
+    name: Site list replay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # The scan reads the recorded responses of the site list and sends no
+      # request. When each printed difference is right, run
+      # `npm run replay:sites -- --update` and commit the result.
+      - run: npm run replay:sites
 
   package:
     name: Package contents and generated docs
@@ -49,7 +96,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
       - run: npm ci
       - name: Generated rule docs are in sync with the registry
@@ -59,3 +106,41 @@ jobs:
             || (echo "::error::docs/ is out of date, run 'npm run docs' and commit." && exit 1)
       - name: The published package contains what it should, and nothing else
         run: node scripts/check-package.mjs
+
+  api-reference:
+    name: API reference
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Build the API reference from the type declarations
+        run: npm run docs:api
+      # `git status` also reports a page that is new, which `git diff` does not.
+      - name: The committed API reference is in sync with the types
+        run: |
+          test -z "$(git status --porcelain docs/api)" \
+            || (git status --short docs/api \
+              && echo "::error::docs/api is out of date, run 'npm run docs:api' and commit." \
+              && exit 1)
+
+  dead-code:
+    name: Unused code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # fallow-baseline.json lists the findings that exist today, so this job
+      # fails only on a new finding. After you remove a finding, run
+      # `npm run dead-code:baseline` and commit the smaller baseline.
+      # The baseline also stores a hash of tsconfig.json. When you change
+      # tsconfig.json, the job stops with "baseline analysis identity is
+      # incompatible". Run the same command and commit the result.
+      - run: npm run dead-code

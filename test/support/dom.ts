@@ -6,7 +6,7 @@
 
 import { JSDOM } from 'jsdom';
 
-import { scan as honeyguideScan } from '../../src/index.js';
+import { scanDom } from '../../src/index.js';
 import type { EnrichedResults } from '../../src/results.js';
 
 export interface ScanFixtureOptions {
@@ -19,8 +19,8 @@ export function scanHtml(html: string, options: ScanFixtureOptions = {}): Enrich
     pretendToBeVisual: true,
   });
   try {
-    return honeyguideScan(
-      dom.window.document as unknown as Document,
+    return scanDom(
+      dom.window.document,
       options.only === undefined ? {} : { rules: [options.only] },
     );
   } finally {
@@ -38,6 +38,22 @@ export function violated(results: EnrichedResults, ruleId: string): boolean {
 
 export function needsReview(results: EnrichedResults, ruleId: string): boolean {
   return results.incomplete.some((finding) => finding.id === qualify(ruleId));
+}
+
+/** The outcome groups of a scan, in the order of the report. */
+const OUTCOMES = ['violations', 'incomplete', 'passes', 'inapplicable'] as const;
+
+/**
+ * Each outcome group that holds the rule. "No violation" is also true for a
+ * rule that reports the wrong outcome, so a test of a pass names the group.
+ */
+export function outcomesOf(
+  results: EnrichedResults,
+  ruleId: string,
+): readonly (typeof OUTCOMES)[number][] {
+  return OUTCOMES.filter((outcome) =>
+    results[outcome].some((finding) => finding.id === qualify(ruleId)),
+  );
 }
 
 export function violatingNodes(

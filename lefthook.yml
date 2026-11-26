@@ -1,0 +1,12 @@
+# Git hooks for contributors. `npm ci` and `npm install` install them through
+# the `prepare` script. Skip the hooks for one commit with `LEFTHOOK=0`.
+pre-commit:
+  piped: true
+  jobs:
+    - name: format
+      glob: '*.{js,mjs,cjs,ts,json,jsonc,md,yml,yaml}'
+      run: npx --no -- oxfmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+    - name: lint
+      glob: '*.{js,mjs,cjs,ts}'
+      run: npx --no -- oxlint --type-aware --no-error-on-unmatched-pattern {staged_files}

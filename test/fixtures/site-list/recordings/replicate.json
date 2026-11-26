@@ -1,0 +1,289 @@
+{
+  "site": "https://api.replicate.com",
+  "exchanges": [
+    {
+      "request": "GET https://api.replicate.com/",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/AGENTS.md",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/swagger.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/openapi.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/llms.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/openapi.yaml",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/llms-full.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/openapi.json",
+      "status": 200,
+      "headers": "h3",
+      "body": "b3"
+    },
+    {
+      "request": "GET https://api.replicate.com/api-docs",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/mcp.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/mcp/server-card.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/agents.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/api-catalog",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/ucp",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/acp.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/http-message-signatures-directory",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/webmcp.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/skills/index.json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/oauth-authorization-server",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/openid-configuration",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/oauth-protected-resource",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/.well-known/x402",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/cart",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/pricing",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/honeyguide-probe-0",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/ accept=text/markdown",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/about",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/contact",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/privacy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/ as=ChatGPT-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/ as=Claude-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/ as=Google-Agent",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/ as=Perplexity-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/ as=meta-externalfetcher",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://api.replicate.com/about-us",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/contact-us",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/privacy-policy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/robots.txt",
+      "status": 404,
+      "headers": "h4",
+      "body": "b4"
+    },
+    {
+      "request": "GET https://api.replicate.com/sitemap.xml",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://api.replicate.com/api/honeyguide-missing-0 accept=application/json",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-type": "application/json; charset=utf-8",
+      "link": "<https://api.replicate.com/openapi.json>; rel=\"service-desc\"",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=15552000",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "SAMEORIGIN"
+    },
+    "h2": {
+      "content-type": "application/problem+json",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=15552000",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "SAMEORIGIN"
+    },
+    "h3": {
+      "content-type": "application/json; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=15552000",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "SAMEORIGIN"
+    },
+    "h4": {
+      "content-type": "application/problem+json",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=15552000",
+      "vary": "accept-encoding",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "SAMEORIGIN"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE6uuBQBDv6ajAgAAAA==",
+    "b2": "H4sIAAAAAAACEwXBSwqAMAwFwKuErEVcdNVzeIHaPFEoDeazEu/uzMuCaPfgyvsFMjwJDwgZXNM6qGsOoalBB+jUnLLywh4t0rmWrXw/ZH+kPEQAAAA=",
+    "b3": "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",
+    "b4": "H4sIAAAAAAACEwMAAAAAAAAAAAA="
+  }
+}

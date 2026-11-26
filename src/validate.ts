@@ -1,22 +1,10 @@
 /**
- * Runtime validation for values crossing a trust boundary.
- *
- * TypeScript checks the code we compile; it cannot check what a JavaScript
- * caller passes in at runtime, what a network response contains, or what a
- * `JSON.parse` produced. Every one of those is validated here before it is
- * used, so a wrong type surfaces as a precise `InvalidArgumentError` naming the
- * parameter instead of a `TypeError` thrown five frames deeper.
- *
- * Two kinds of helper live here:
- *   - `assert*` throws on bad input. Use at PUBLIC entry points, where the
- *     caller made a mistake and needs to be told.
- *   - `as*` / `is*` narrows and returns a fallback. Use on REMOTE data, where
- *     malformed input is expected and must degrade rather than throw.
+ * Runtime validation for values that cross a trust boundary. `assert*` throws on bad input, for
+ * public entry points. `as*` and `is*` narrow or return a fallback, for remote data.
  */
 
 import { InvalidArgumentError } from './errors.js';
 
-/** A JSON object after parsing: keys present, value types still unknown. */
 export type JsonRecord = Record<string, unknown>;
 
 function describe(value: unknown): string {
@@ -31,11 +19,7 @@ function fail(path: string, expected: string, value: unknown): never {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Assertions for public entry points
-// ---------------------------------------------------------------------------
-
-export function assertString(value: unknown, path: string): asserts value is string {
+function assertString(value: unknown, path: string): asserts value is string {
   if (typeof value !== 'string') fail(path, 'a string', value);
 }
 
@@ -80,12 +64,12 @@ export function assertNumberInRange(
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- the assertion is deliberately about callability alone; the call site knows the signature.
+// oxlint-disable-next-line typescript/no-unsafe-function-type -- the assertion is deliberately about callability alone; the call site knows the signature.
 export function assertFunction(value: unknown, path: string): asserts value is Function {
   if (typeof value !== 'function') fail(path, 'a function', value);
 }
 
-export function assertPlainObject(value: unknown, path: string): asserts value is JsonRecord {
+function assertPlainObject(value: unknown, path: string): asserts value is JsonRecord {
   if (!isRecord(value)) fail(path, 'an object', value);
 }
 
@@ -96,7 +80,7 @@ export function assertStringArray(value: unknown, path: string): asserts value i
   }
 }
 
-/** Reject option keys we do not understand, so a typo is not silently ignored. */
+/** Reject unknown option keys, so a misspelled option is not ignored. */
 export function assertKnownKeys(value: JsonRecord, known: readonly string[], path: string): void {
   const unknownKeys = Object.keys(value).filter((key) => !known.includes(key));
   if (unknownKeys.length > 0) {
@@ -107,29 +91,18 @@ export function assertKnownKeys(value: JsonRecord, known: readonly string[], pat
   }
 }
 
-/**
- * Normalise an options argument. `undefined` becomes `{}`; anything that is not
- * a plain object is a caller mistake.
- */
+/** Normalise an options argument. `undefined` becomes `{}`. A value that is not a plain object throws. */
 export function optionsObject(value: unknown, path: string): JsonRecord {
   if (value === undefined) return {};
   assertPlainObject(value, path);
   return value;
 }
 
-// ---------------------------------------------------------------------------
-// Narrowing for remote / untrusted data
-// ---------------------------------------------------------------------------
-
 export function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Parse JSON that came from the network. Returns `null` for anything that is
- * not a JSON object, including valid JSON that happens to be a string, number
- * or array, so callers never index into a primitive.
- */
+/** Parse JSON from the network. Returns `null` for each value that is not a JSON object. */
 export function parseJsonObject(text: string): JsonRecord | null {
   if (typeof text !== 'string' || text.length === 0) return null;
   let parsed: unknown;
@@ -141,7 +114,6 @@ export function parseJsonObject(text: string): JsonRecord | null {
   return isRecord(parsed) ? parsed : null;
 }
 
-/** Parse JSON that may legitimately be an object or an array. */
 export function parseJsonValue(text: string): unknown {
   if (typeof text !== 'string' || text.length === 0) return undefined;
   try {
@@ -151,42 +123,28 @@ export function parseJsonValue(text: string): unknown {
   }
 }
 
-/** A record's property as a string, or `undefined` when absent or another type. */
 export function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** A record's property as a finite number, or `undefined`. */
-export function asNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-/** A record's property as a record, or `undefined`. */
 export function asRecord(value: unknown): JsonRecord | undefined {
   return isRecord(value) ? value : undefined;
 }
 
-/** A record's property as an array, or an empty array. Never throws. */
-export function asArray(value: unknown): readonly unknown[] {
+function asArray(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-/**
- * The values of a record, or an empty array for anything else.
- *
- * `Object.values` on a string returns its characters and on a number returns
- * `[]`; both are silent wrong answers when the input came off the network.
- */
+/** The values of a record, or an empty array: `Object.values` of a string gives its characters. */
 export function recordValues(value: unknown): readonly unknown[] {
   return isRecord(value) ? Object.values(value) : [];
 }
 
-/** The keys of a record, or an empty array for anything else. */
 export function recordKeys(value: unknown): readonly string[] {
   return isRecord(value) ? Object.keys(value) : [];
 }
 
-/** Every string in an array, dropping non-strings rather than throwing. */
+/** Each string in an array. Other values are dropped. */
 export function stringsOf(value: unknown): string[] {
   return asArray(value).filter((entry): entry is string => typeof entry === 'string');
 }

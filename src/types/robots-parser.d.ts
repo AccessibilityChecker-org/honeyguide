@@ -1,12 +1,8 @@
 /**
- * Type declarations for `robots-parser`.
- *
- * The package's own `index.d.ts` declares `export default function`, but the
- * module is CommonJS and assigns the function to `module.exports`, so at run
- * time the default import IS the function and `.default` does not exist. Under
- * `module: NodeNext` the correct declaration for that shape is `export =`,
- * which is what this file says; `paths` in tsconfig.json points the compiler
- * here instead of at the package's copy.
+ * The `index.d.ts` of `robots-parser` declares `export default function`, but the CommonJS module
+ * assigns the function to `module.exports`. With `module: NodeNext`, the correct declaration is
+ * `export =`. `include` in tsconfig.json loads this ambient declaration, and the compiler uses it
+ * before the copy of the package.
  */
 declare module 'robots-parser' {
   interface Robot {

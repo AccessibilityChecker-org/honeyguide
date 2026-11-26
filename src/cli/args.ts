@@ -1,28 +1,31 @@
 /**
- * Command-line argument parsing and the CI gate.
- *
- * Separated from the renderer so both are unit-testable without spawning a
- * process.
- *
- * The gate has one contract worth stating plainly: `--fail-on` with a TIER name
- * compares TIERS, using the tier the report actually shows including the
- * readable floor. Only a numeric threshold looks at the score. Converting a
- * tier into a score threshold would let the gate fail a report the tool itself
- * labelled `operable`, which is why it does not.
+ * Command-line argument parsing and the CI gate. `--fail-on` with a tier name compares tiers, with
+ * the tier that the report shows, the readable floor included. Only a number compares the score.
  */
 
 import { InvalidArgumentError } from '../errors.js';
-import { TIER_ORDER, tierRank } from '../readiness/index.js';
+import { CHECKS, TIER_ORDER, tierRank } from '../readiness/index.js';
 import type { ReadinessReport, Tier } from '../readiness/types.js';
 
 export type Gate =
   | { readonly kind: 'tier'; readonly tier: Tier }
   | { readonly kind: 'score'; readonly minimum: number };
 
+/** What the scan prints on stdout. */
+export type Format = (typeof FORMATS)[number];
+
+const FORMATS = ['text', 'json', 'markdown', 'sarif'] as const;
+
+/** The options that name a format without `--format`. */
+const FORMAT_FLAGS = ['json', 'sarif'] as const;
+
 export interface ParsedArgs {
   readonly target: string;
+  readonly format: Format;
+  /** True when `format` is `json`. */
   readonly json: boolean;
   readonly dom: boolean;
+  readonly styleSheets: boolean;
   readonly probe: boolean;
   readonly probeAllowCrossOrigin: boolean;
   readonly probeCallUnknownTool: boolean;
@@ -31,12 +34,28 @@ export interface ParsedArgs {
   readonly timeoutMs: number | undefined;
   readonly deadlineMs: number | undefined;
   readonly gate: Gate;
+  /** The path of the `--baseline` report. */
+  readonly baseline: string | undefined;
 }
 
-/** Flags that never take a value. */
+/** The arguments of `honeyguide explain`. */
+export interface ExplainArgs {
+  readonly checkId: string;
+  readonly json: boolean;
+}
+
+/** The arguments of `honeyguide verify`: the scan options that apply to one check. */
+export interface VerifyArgs extends ParsedArgs {
+  readonly checkId: string;
+}
+
+/** The options that `honeyguide verify` takes. Each other option is about the whole report. */
+const VERIFY_FLAGS = ['json', 'no-ua-probes', 'allow-private-addresses', 'timeout', 'deadline'];
+
 const BOOLEAN_FLAGS = [
-  'json',
+  ...FORMAT_FLAGS,
   'dom',
+  'no-style-sheets',
   'probe',
   'probe-cross-origin',
   'probe-error-contract',
@@ -44,38 +63,160 @@ const BOOLEAN_FLAGS = [
   'allow-private-addresses',
 ] as const;
 
-/** Flags that require `--name=value`. */
-const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline'] as const;
+const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline', 'baseline', 'format'] as const;
 
-/** Every tier except the best one, which would fail every scan. */
+/** Each tier except the best one, which would fail each scan. */
 const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(' | ');
 
-export const USAGE = `usage: honeyguide <domain-or-url> [options]
+/**
+ * The exit codes are public: a change breaks the CI jobs of users. 1 and 2 follow `grep` and
+ * `diff`. The other codes start at 20, clear of Node.js (1 to 14), `sysexits.h` (64 to 78) and the
+ * shell (126 and up).
+ */
+export const EXIT = {
+  ok: 0,
+  gateFailed: 1,
+  usage: 2,
+  unreachable: 20,
+  blocked: 21,
+  incomplete: 22,
+  /** 128 + 2, the code of a process that SIGINT stops. */
+  interrupted: 130,
+} as const;
 
-  --json                    full JSON report on stdout
-  --dom                     also run the DOM rules against the homepage HTML (needs jsdom)
+export const USAGE = `usage: honeyguide <domain-or-url> [options]
+       honeyguide explain <check-id> [--json]
+       honeyguide verify <domain-or-url> <check-id> [options]
+
+  explain <check-id>        print the guidance of one check. Sends no request
+  verify <site> <check-id>  run one check, and exit 1 while the check fails. Takes
+                            --json, --timeout, --deadline, --no-ua-probes and
+                            --allow-private-addresses
+
+  --json                    one JSON document on stdout: the report, or
+                            { "error": { "code", "message", ... } } when there is none
+  --format=<text|json|markdown|sarif>
+                            what stdout holds (default: text). --format=json is --json.
+                            markdown is for a coding assistant: each text of the site
+                            is in a code block, 200 characters at most
+  --sarif                   one SARIF 2.1.0 log on stdout, for a tool that shows findings
+                            in a CI run: one result for each check that fails or passes
+                            in part, and with --dom one for each element of a DOM rule
+  --dom                     also run the DOM rules against the homepage HTML and its
+                            style sheets (needs jsdom 31)
+  --no-style-sheets         with --dom, do not fetch the style sheets of the page
   --probe                   open a live MCP session and grade its contract
   --probe-cross-origin      let the probe follow MCP endpoints the target names
                             on other origins (off by default)
   --probe-error-contract    let the probe call a nonexistent tool to grade error
                             handling (off by default)
-  --no-ua-probes            skip the three AI-user-agent homepage fetches
+  --no-ua-probes            skip the five AI-user-agent homepage fetches
   --allow-private-addresses scan a host on a private network you control
   --timeout=<ms>            per-request timeout (default 12000)
   --deadline=<ms>           wall-clock limit for the whole scan (default 60000)
   --fail-on=<tier|score>    exit 1 when the result lands in <tier> or worse, or
                             below a numeric score. Tiers: ${GATEABLE_TIERS}
                             (default: not-ready)
-  --help                    this message`;
+  --baseline=<report.json>  compare with the --json report of an earlier scan, and
+                            exit 1 when the score is lower
+  --help                    this message
+
+exit codes:
+  ${EXIT.ok}   the scan finished and the --fail-on gate passed
+  ${EXIT.gateFailed}   the --fail-on gate failed, or the score is lower than the --baseline score,
+      or the check of verify fails
+  ${EXIT.usage}   a wrong argument, or a target that honeyguide does not scan
+  ${EXIT.unreachable}  the site gave no answer (DNS, connection, timeout, HTTP 429)
+  ${EXIT.blocked}  the site blocked the scanner (HTTP 401 or 403, a bot challenge, or a
+      consent or login page on another site)
+  ${EXIT.incomplete}  the scan did not finish (deadline, budget, or an internal error), or a
+      limit stopped the --dom phase
+  ${EXIT.interrupted} the user stopped the scan (Ctrl-C)`;
 
 /**
  * Parse argv.
  *
- * @throws {InvalidArgumentError} on an unknown flag, a missing target, or a
- *         flag value that is out of range. Silently ignoring a misspelled flag
- *         is how a CI gate ends up not gating anything.
+ * @throws {InvalidArgumentError} on an unknown flag, a missing target, or a flag value that is out
+ * of range. An ignored misspelled flag would leave a CI gate open.
  */
 export function parseArgs(argv: readonly string[]): ParsedArgs {
+  const { flags, positional } = readArguments(argv);
+  const target = positional[0];
+  if (target === undefined || target === '') {
+    throw new InvalidArgumentError(`no site given.\n\n${USAGE}`);
+  }
+  if (positional.length > 1) {
+    throw new InvalidArgumentError(
+      `honeyguide scans one site at a time, received ${positional.length}: ${positional.join(', ')}`,
+    );
+  }
+
+  return scanArgs(target, flags);
+}
+
+/**
+ * Parse the arguments after `explain`.
+ *
+ * @throws {InvalidArgumentError} on an option other than `--json`, and when
+ *         the arguments do not name one check.
+ */
+export function parseExplainArgs(argv: readonly string[]): ExplainArgs {
+  const { flags, positional } = readArguments(argv);
+  assertOnly(flags, ['json'], 'explain');
+  const [checkId, ...others] = positional;
+  if (checkId === undefined || others.length > 0) {
+    throw new InvalidArgumentError(
+      `honeyguide explain needs one check id: honeyguide explain <check-id>. ${CHECK_IDS}`,
+    );
+  }
+  assertCheckId(checkId);
+  return { checkId, json: flags.has('json') };
+}
+
+/**
+ * Parse the arguments after `verify`.
+ *
+ * @throws {InvalidArgumentError} on an option that is about the whole report,
+ *         and when the arguments do not name one site and one check.
+ */
+export function parseVerifyArgs(argv: readonly string[]): VerifyArgs {
+  const { flags, positional } = readArguments(argv);
+  assertOnly(flags, VERIFY_FLAGS, 'verify');
+  const [target, checkId, ...others] = positional;
+  if (target === undefined || checkId === undefined || others.length > 0) {
+    throw new InvalidArgumentError(
+      'honeyguide verify needs a site and one check id: ' +
+        `honeyguide verify <domain-or-url> <check-id>. ${CHECK_IDS}`,
+    );
+  }
+  assertCheckId(checkId);
+  return { ...scanArgs(target, flags), checkId };
+}
+
+const CHECK_IDS = `The check ids are: ${CHECKS.map((check) => check.id).join(', ')}`;
+
+function assertCheckId(checkId: string): void {
+  if (CHECKS.some((check) => check.id === checkId)) return;
+  throw new InvalidArgumentError(`no check has the id "${checkId}". ${CHECK_IDS}`);
+}
+
+function assertOnly(
+  flags: ReadonlyMap<string, string | true>,
+  allowed: readonly string[],
+  command: string,
+): void {
+  for (const name of flags.keys()) {
+    if (allowed.includes(name)) continue;
+    throw new InvalidArgumentError(`--${name} does not apply to honeyguide ${command}`);
+  }
+}
+
+interface Arguments {
+  readonly flags: Map<string, string | true>;
+  readonly positional: string[];
+}
+
+function readArguments(argv: readonly string[]): Arguments {
   const flags = new Map<string, string | true>();
   const positional: string[] = [];
 
@@ -90,21 +231,18 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     assertKnownFlag(name, value);
     flags.set(name, value);
   }
+  return { flags, positional };
+}
 
-  const target = positional[0];
-  if (target === undefined || target === '') {
-    throw new InvalidArgumentError(`no site given.\n\n${USAGE}`);
-  }
-  if (positional.length > 1) {
-    throw new InvalidArgumentError(
-      `honeyguide scans one site at a time, received ${positional.length}: ${positional.join(', ')}`,
-    );
-  }
-
+function scanArgs(target: string, flags: ReadonlyMap<string, string | true>): ParsedArgs {
+  const baseline = flags.get('baseline');
+  const format = readFormat(flags);
   return {
     target,
-    json: flags.has('json'),
+    format,
+    json: format === 'json',
     dom: flags.has('dom'),
+    styleSheets: !flags.has('no-style-sheets'),
     probe: flags.has('probe'),
     probeAllowCrossOrigin: flags.has('probe-cross-origin'),
     probeCallUnknownTool: flags.has('probe-error-contract'),
@@ -113,6 +251,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
     timeoutMs: readMilliseconds(flags.get('timeout'), 'timeout'),
     deadlineMs: readMilliseconds(flags.get('deadline'), 'deadline'),
     gate: parseGate(flags.get('fail-on')),
+    baseline: baseline === true ? undefined : baseline,
   };
 }
 
@@ -131,6 +270,26 @@ function assertKnownFlag(name: string, value: string | true): void {
   }
   if (name === 'help') return;
   throw new InvalidArgumentError(`unknown option --${name}.\n\n${USAGE}`);
+}
+
+function readFormat(flags: ReadonlyMap<string, string | true>): Format {
+  const value = flags.get('format');
+  const given = FORMAT_FLAGS.filter((flag) => flags.has(flag));
+  if (given.length > 1) {
+    throw new InvalidArgumentError(`--${given.join(' and --')} name two formats. Use one`);
+  }
+  const [named] = given;
+  if (value === undefined) return named ?? 'text';
+  const format = FORMATS.find((candidate) => candidate === value);
+  if (format === undefined) {
+    throw new InvalidArgumentError(
+      `unknown --format value "${String(value)}". Use one of: ${FORMATS.join(', ')}`,
+    );
+  }
+  if (named !== undefined && format !== named) {
+    throw new InvalidArgumentError(`--${named} and --format=${format} name two formats. Use one`);
+  }
+  return format;
 }
 
 function readMilliseconds(value: string | true | undefined, name: string): number | undefined {
@@ -170,19 +329,12 @@ export function parseGate(value: string | true | undefined): Gate {
   return { kind: 'tier', tier: value as Tier };
 }
 
-/**
- * Should this report fail the build?
- *
- * A tier gate compares the report's FINAL tier, the one printed in the report,
- * including any readable-floor adjustment. A score gate compares the score.
- * Mixing the two is what made the gate contradict its own output.
- */
+/** Does this report fail the build? A tier gate compares the final tier, a score gate the score. */
 export function gateFails(report: Pick<ReadinessReport, 'score' | 'tier'>, gate: Gate): boolean {
   if (gate.kind === 'score') return report.score < gate.minimum;
   return tierRank(report.tier) <= tierRank(gate.tier);
 }
 
-/** How the gate will be described in the failure message. */
 export function describeGate(gate: Gate): string {
   return gate.kind === 'score' ? `score below ${gate.minimum}` : `tier ${gate.tier} or worse`;
 }

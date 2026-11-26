@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
- * Assert what `npm publish` would actually ship.
+ * Assert what `npm publish` would ship.
  *
- * Two failure modes this catches. Shipping too little: a build that did not run
- * leaves `dist` out and the package installs but does not import. Shipping too
- * much: a stray `.env`, the test build, or the corpus data ending up on the
- * registry. Both are silent without a check like this one.
+ * Too little: a build that did not run leaves `dist` out, and the package installs but does not
+ * import. Too much: a stray `.env`, the test build or the corpus data on the registry. Neither
+ * shows without this check.
  */
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
+/**
+ * The files that `exports` in package.json does not name. The check reads
+ * the subpath targets from `exports`.
+ */
 const REQUIRED = [
   'src/index.ts',
   'package.json',
@@ -18,15 +21,10 @@ const REQUIRED = [
   'LICENSE',
   'SECURITY.md',
   'bin/honeyguide.js',
-  'dist/index.js',
-  'dist/index.d.ts',
-  'dist/readiness/index.js',
-  'dist/readiness/index.d.ts',
-  'dist/readiness/guidance.js',
-  'dist/adapters/axe.js',
+  // The bin file imports this one.
   'dist/cli/main.js',
-  'dist/html/document.js',
-  'dist/net/url-policy.js',
+  // The command starts this file as a child process for `--dom`.
+  'dist/cli/dom-child.js',
 ];
 
 /** Nothing matching these may ever be published. */
@@ -36,15 +34,15 @@ const FORBIDDEN = [
   /^build\//,
   /^validation\//,
   /^scripts\//,
+  /^tools\//,
   /^\.github\//,
   /\.test\.(?:js|ts)$/,
   /^node_modules\//,
 ];
 
 /**
- * The dependencies the package is documented as having. README, SECURITY.md,
- * SPEC.md and package.json's own comment all describe this list; a new entry
- * has to change them too, so an unreviewed addition fails here first.
+ * The documented dependencies of the package. README, SECURITY.md and SPEC.md describe this list.
+ * A new entry must change them too, so an addition fails here first.
  */
 const DOCUMENTED_DEPENDENCIES = [
   '@apidevtools/swagger-parser',
@@ -54,32 +52,45 @@ const DOCUMENTED_DEPENDENCIES = [
   'robots-parser',
   'undici',
 ];
-const declared = Object.keys(
-  JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).dependencies ?? {},
-).sort();
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const declared = Object.keys(pkg.dependencies ?? {}).sort();
 if (JSON.stringify(declared) !== JSON.stringify(DOCUMENTED_DEPENDENCIES)) {
   console.error(
     `package.json dependencies (${declared.join(', ')}) differ from the documented list ` +
-      `(${DOCUMENTED_DEPENDENCIES.join(', ')}). Update README.md, SECURITY.md, SPEC.md, ` +
-      'package.json "comment" and this script together.',
+      `(${DOCUMENTED_DEPENDENCIES.join(', ')}). Update README.md, SECURITY.md, SPEC.md ` +
+      'and this script together.',
   );
   process.exit(1);
 }
 
-const output = execFileSync('npm', ['pack', '--dry-run', '--json'], { encoding: 'utf8' });
+// Through the shell: on Windows, npm is `npm.cmd`, which Node starts only through a shell.
+const output = execSync('npm pack --dry-run --json', { encoding: 'utf8' });
 
 // `npm pack` runs the prepack lifecycle first, and anything those scripts print
-// lands on the same stream as the JSON. Take the JSON array, not the whole
-// stream.
-const start = output.indexOf('[');
+// lands on the same stream as the JSON. Take the JSON, not the whole stream:
+// it starts at the first line that opens an array or an object.
+const start = output.search(/^[[{]/m);
 if (start === -1) {
   console.error(`npm pack produced no JSON:\n${output}`);
   process.exit(1);
 }
-const [manifest] = JSON.parse(output.slice(start));
+// npm 10 and 11 print an array of manifests. npm 12 prints an object with the
+// package name as key.
+const packed = JSON.parse(output.slice(start));
+const manifest = Array.isArray(packed) ? packed[0] : packed[pkg.name];
+if (manifest === undefined) {
+  console.error(`npm pack reported no package with the name ${pkg.name}:\n${output}`);
+  process.exit(1);
+}
 const files = manifest.files.map((entry) => entry.path);
 
-const missing = REQUIRED.filter((name) => !files.includes(name));
+// A subpath whose target is not in the tarball installs and then fails on import.
+const exportTargets = Object.values(pkg.exports)
+  .flatMap((target) => (typeof target === 'string' ? [target] : Object.values(target)))
+  .map((target) => posix.normalize(target));
+const missing = [...new Set([...REQUIRED, ...exportTargets])].filter(
+  (name) => !files.includes(name),
+);
 const forbidden = files.filter((name) => FORBIDDEN.some((pattern) => pattern.test(name)));
 
 if (missing.length > 0) {

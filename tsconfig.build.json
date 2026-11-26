@@ -7,5 +7,6 @@
     "removeComments": false,
     "inlineSources": false
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/fixtures.ts"]
 }

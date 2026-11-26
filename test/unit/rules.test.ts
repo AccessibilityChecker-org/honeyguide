@@ -6,10 +6,11 @@
 
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
-import { scan } from '../../src/index.js';
-import { needsReview, scanHtml, violated } from '../support/dom.js';
+import { scanDom } from '../../src/index.js';
+import { assertCostOrder, JSDOM_SCAN_ORDER } from '../support/cost.js';
+import { needsReview, outcomesOf, scanHtml, violated, violatingNodes } from '../support/dom.js';
 
 describe('nonsemantic-control', () => {
   const only = 'nonsemantic-control';
@@ -23,12 +24,12 @@ describe('nonsemantic-control', () => {
       '<button onclick="buy()">Add to cart</button><a href="/cart">Cart</a>',
       { only },
     );
-    assert.ok(!violated(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 
   it('passes a div given a role and a tabindex', () => {
     const results = scanHtml('<div role="button" tabindex="0" onclick="buy()">Buy</div>', { only });
-    assert.ok(!violated(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 });
 
@@ -48,7 +49,7 @@ describe('ambiguous-control-name', () => {
 
   it('passes a purposeful name', () => {
     const results = scanHtml('<a href="/x">Add LiverMD to cart</a>', { only });
-    assert.ok(!violated(results, only) && !needsReview(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['passes']);
   });
 });
 
@@ -65,7 +66,7 @@ describe('disclosure-missing-expanded', () => {
     const results = scanHtml('<button aria-haspopup="true" aria-expanded="false">Menu</button>', {
       only,
     });
-    assert.ok(!violated(results, only) && !needsReview(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['passes']);
   });
 
   it('leaves required-state roles to conformance tooling', () => {
@@ -78,10 +79,9 @@ describe('input-missing-autocomplete', () => {
   const only = 'input-missing-autocomplete';
 
   it('re-reads the labels when the document changed between scans', () => {
-    // The `for=` index is cached per document. Keyed on the label COUNT alone,
-    // a framework re-render (new label nodes, same count) left every entry
-    // detached, every field lost its label text, and the rule reported
-    // `inapplicable` -- "this page has no checkout inputs at all".
+    // The `for=` index is kept for each document. A framework re-render (new label nodes, the same
+    // count) must not leave each entry detached: each field would lose its label text, and the rule
+    // would report `inapplicable`.
     const field = (index: number, label: string): string =>
       `<label for="g${index}">${label}</label><input id="g${index}" name="q${index}">`;
     const form =
@@ -93,9 +93,12 @@ describe('input-missing-autocomplete', () => {
 
     const dom = new JSDOM(`<!doctype html><html><body>${form}</body></html>`);
     try {
-      const doc = dom.window.document as unknown as Document;
+      const doc = dom.window.document;
       const reported = (): string[] =>
-        [...scan(doc, { rules: [only] }).violations, ...scan(doc, { rules: [only] }).incomplete]
+        [
+          ...scanDom(doc, { rules: [only] }).violations,
+          ...scanDom(doc, { rules: [only] }).incomplete,
+        ]
           .flatMap((finding) => finding.nodes)
           .map((node) => String(node.data?.['expected'] ?? '?'));
 
@@ -113,7 +116,7 @@ describe('input-missing-autocomplete', () => {
         'a re-rendered form must still be measured',
       );
 
-      // And a label re-worded on the SAME element must be re-read, not cached.
+      // The rule must also read a label with new text on the same element again.
       const label = doc.querySelector('label[for="g0"]');
       assert.ok(label !== null);
       label.textContent = 'Credit card number';
@@ -123,21 +126,34 @@ describe('input-missing-autocomplete', () => {
     }
   });
 
-  it('scales to a large labelled form', () => {
-    // Three per-node recomputations made this cubic in form size: the label
-    // lookup, the identity-field walk, and the label index rebuilt for each.
-    // 400 labelled fields blocked `scan()` for 40 seconds, and `scan()` has no
-    // deadline and no abort signal.
+  it('scales to a large labelled form', async () => {
+    // The label lookup, the identity-field walk and the label index must not each run again for
+    // each node: together they are cubic in the form size, and `scanDom()` has no deadline and no
+    // abort signal.
     const field = (index: number): string =>
       `<label for="f${index}">Email ${index}</label><input id="f${index}" name="email${index}">`;
-    const fields = Array.from({ length: 400 }, (_unused, index) => field(index)).join('');
+    const form = (count: number): string =>
+      `<form>${Array.from({ length: count }, (_unused, index) => field(index)).join('')}</form>`;
 
-    const started = Date.now();
-    const results = scanHtml(`<form>${fields}</form>`, { only });
-    const elapsed = Date.now() - started;
-
+    const results = scanHtml(form(400), { only });
     assert.equal(results.violations[0]?.nodes.length, 400, 'every field should still be reported');
-    assert.ok(elapsed < 3_000, `400 labelled fields took ${elapsed}ms`);
+
+    const doms: JSDOM[] = [];
+    try {
+      await assertCostOrder(
+        { order: JSDOM_SCAN_ORDER, what: 'labelled fields in one form', size: 400 },
+        (count) => {
+          const dom = new JSDOM(
+            `<!doctype html><html lang="en"><body>${form(count)}</body></html>`,
+          );
+          doms.push(dom);
+          return dom.window.document;
+        },
+        (doc) => scanDom(doc, { rules: [only] }),
+      );
+    } finally {
+      for (const dom of doms) dom.window.close();
+    }
   });
 
   it('reads a label bound by for= and one that wraps the field', () => {
@@ -170,7 +186,7 @@ describe('input-missing-autocomplete', () => {
       <input name="last_name" autocomplete="family-name">
       <input name="address1" autocomplete="address-line1">
     </form>`;
-    assert.ok(!violated(scanHtml(form, { only }), only));
+    assert.deepEqual(outcomesOf(scanHtml(form, { only }), only), ['passes']);
   });
 
   it('treats a lone newsletter field as needs-review, not a checkout barrier', () => {
@@ -181,7 +197,7 @@ describe('input-missing-autocomplete', () => {
 
   it('ignores a search box', () => {
     const results = scanHtml('<input name="q" type="search" placeholder="Search">', { only });
-    assert.ok(!violated(results, only) && !needsReview(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 });
 
@@ -195,16 +211,17 @@ describe('canvas-no-fallback', () => {
   it('passes a canvas with sub-DOM fallback', () => {
     const html =
       '<canvas width="400" height="300"><table><tr><td>Seat 1A</td></tr></table></canvas>';
-    assert.ok(!needsReview(scanHtml(html, { only }), only));
+    assert.deepEqual(outcomesOf(scanHtml(html, { only }), only), ['passes']);
   });
 
   it('passes a canvas marked decorative', () => {
     const html = '<canvas width="400" height="300" aria-hidden="true"></canvas>';
-    assert.ok(!needsReview(scanHtml(html, { only }), only));
+    assert.deepEqual(outcomesOf(scanHtml(html, { only }), only), ['inapplicable']);
   });
 
   it('ignores a tiny canvas', () => {
-    assert.ok(!needsReview(scanHtml('<canvas width="16" height="16"></canvas>', { only }), only));
+    const results = scanHtml('<canvas width="16" height="16"></canvas>', { only });
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 });
 
@@ -220,7 +237,7 @@ describe('pointer-only-interaction', () => {
 
   it('passes when a click or keyboard path exists', () => {
     const html = '<div onmouseover="openMenu()" onclick="openMenu()" tabindex="0">Products</div>';
-    assert.ok(!needsReview(scanHtml(html, { only }), only));
+    assert.deepEqual(outcomesOf(scanHtml(html, { only }), only), ['inapplicable']);
   });
 });
 
@@ -234,7 +251,8 @@ describe('agent-blocking-captcha', () => {
   });
 
   it('does not flag a form without one', () => {
-    assert.ok(!violated(scanHtml('<form><input name="email"></form>', { only }), only));
+    const results = scanHtml('<form><input name="email"></form>', { only });
+    assert.deepEqual(outcomesOf(results, only), ['inapplicable']);
   });
 });
 
@@ -248,14 +266,13 @@ describe('client-rendered-shell', () => {
   it('passes content-rich server HTML', () => {
     const html = `<main>${'Real server-rendered product copy. '.repeat(60)}</main>`;
     const results = scanHtml(html, { only });
-    assert.ok(!needsReview(results, only) && !violated(results, only));
+    assert.deepEqual(outcomesOf(results, only), ['passes']);
   });
 });
 
 describe('elements outside the accessibility tree are not barriers', () => {
   it('does not report a clickable div inside a hidden container', () => {
-    // A `display: none` menu is not something an agent is blocked by, and
-    // reporting it as a blocker sent people to fix menus that were closed.
+    // A `display: none` menu does not block an agent, so the rule must not report it.
     for (const wrapper of [
       '<div hidden>',
       '<div style="display:none">',
@@ -264,7 +281,7 @@ describe('elements outside the accessibility tree are not barriers', () => {
       const results = scanHtml(`${wrapper}<div onclick="go()">Buy now</div></div>`, {
         only: 'nonsemantic-control',
       });
-      assert.equal(violated(results, 'nonsemantic-control'), false, wrapper);
+      assert.deepEqual(outcomesOf(results, 'nonsemantic-control'), ['inapplicable'], wrapper);
     }
     // The same control, visible, is still reported.
     const shown = scanHtml('<div><div onclick="go()">Buy now</div></div>', {
@@ -272,26 +289,157 @@ describe('elements outside the accessibility tree are not barriers', () => {
     });
     assert.equal(violated(shown, 'nonsemantic-control'), true);
   });
+
+  it('does not report a control under hidden="until-found" in a browser', () => {
+    // Chrome gives the string 'until-found' for the `hidden` property and
+    // `display: block` for the element. jsdom gives `true`.
+    const dom = new JSDOM(
+      '<!doctype html><div id="panel" hidden="until-found"><div onclick="go()">Buy now</div></div>',
+    );
+    try {
+      const panel = dom.window.document.querySelector('#panel');
+      Object.defineProperty(panel, 'hidden', { value: 'until-found' });
+      const results = scanDom(dom.window.document, {
+        rules: ['nonsemantic-control'],
+      });
+      assert.equal(violated(results, 'nonsemantic-control'), false);
+    } finally {
+      dom.window.close();
+    }
+  });
+});
+
+describe('the jsdom version decides how the scan reads the hidden state', () => {
+  // A later rule shows the second menu again. Only the cascade knows that.
+  const MENUS =
+    '<!doctype html><style>.menu { display: none } .menu.open { display: block }</style>' +
+    '<div class="menu"><div onclick="go()">Closed</div></div>' +
+    '<div class="menu open"><div onclick="go()">Open</div></div>' +
+    '<div onclick="go()">Buy now</div>';
+
+  function reportedBy(major: number): (string | undefined)[] {
+    const dom = new JSDOM(MENUS);
+    Object.defineProperty(dom.window.navigator, 'userAgent', {
+      value: `Mozilla/5.0 (linux) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/${major}.0.1`,
+    });
+    try {
+      const results = scanDom(dom.window.document, {
+        rules: ['nonsemantic-control'],
+      });
+      return violatingNodes(results, 'nonsemantic-control').map((node) => node.target[0]);
+    } finally {
+      dom.window.close();
+    }
+  }
+
+  it('reads the declared styles of a jsdom before 31', () => {
+    assert.deepEqual(reportedBy(30), ['body > div:nth-of-type(3)']);
+  });
+
+  it('reads the cascade of jsdom 31 and of a later jsdom', () => {
+    const shown = ['body > div.menu:nth-of-type(2) > div', 'body > div:nth-of-type(3)'];
+    assert.deepEqual(reportedBy(31), shown);
+    assert.deepEqual(reportedBy(32), shown);
+  });
 });
 
 describe('the anti-flicker root does not hide the page', () => {
   it('still reports controls under <body style="display:none">', () => {
-    // `<body style="display:none">` and `<html style="display:none">` are the
-    // pattern a site's own JavaScript removes on load. Treating the root as
-    // hidden made every element-level rule inapplicable -- which reads as "no
-    // controls", not "the scan saw nothing".
+    // Sites use `<body style="display:none">` and `<html style="display:none">` against flicker,
+    // and their JavaScript removes it on load. If the root counted as hidden, each element-level
+    // rule would be inapplicable, which reads as "no controls".
     for (const root of ['body', 'html']) {
       const dom = new JSDOM(
         `<!doctype html><html${root === 'html' ? ' style="display:none"' : ''}><body${root === 'body' ? ' style="display:none"' : ''}>` +
           '<div onclick="go()">Buy now</div><a href="/x">click here</a></body></html>',
       );
       try {
-        const results = scan(dom.window.document as unknown as Document);
+        const results = scanDom(dom.window.document);
         assert.equal(violated(results, 'nonsemantic-control'), true, root);
         assert.equal(violated(results, 'ambiguous-control-name'), true, root);
       } finally {
         dom.window.close();
       }
     }
+  });
+});
+
+describe('a scan reads the page again', () => {
+  // The rules keep answers about ancestors and descendants while one scan
+  // runs. A page changes between two scans, so no answer may reach the next.
+  function eachFinding(doc: Document, rule: string): string[] {
+    const results = scanDom(doc, { rules: [rule] });
+    return [...results.violations, ...results.incomplete, ...results.passes]
+      .flatMap((finding) => finding.nodes)
+      .map((node) => `${node.target.join(' ')} ${JSON.stringify(node.data)}`);
+  }
+
+  function withPage(body: string, work: (doc: Document) => void): void {
+    const dom = new JSDOM(`<!doctype html><html lang="en"><body>${body}</body></html>`, {
+      pretendToBeVisual: true,
+    });
+    try {
+      work(dom.window.document);
+    } finally {
+      dom.window.close();
+    }
+  }
+
+  it('after an ancestor became a control, and after it stopped', () => {
+    withPage('<div id="wrap"><span onclick="buy()">Buy</span></div>', (doc) => {
+      const wrap = doc.querySelector('#wrap');
+      assert.ok(wrap !== null);
+      assert.equal(eachFinding(doc, 'nonsemantic-control').length, 1);
+      wrap.setAttribute('role', 'button');
+      assert.deepEqual(eachFinding(doc, 'nonsemantic-control'), []);
+      wrap.removeAttribute('role');
+      assert.equal(eachFinding(doc, 'nonsemantic-control').length, 1);
+    });
+  });
+
+  it('after a stylesheet gave an element a pointer cursor', () => {
+    withPage('<div class="card">Open</div>', (doc) => {
+      assert.deepEqual(eachFinding(doc, 'nonsemantic-control'), []);
+      const style = doc.createElement('style');
+      style.textContent = '.card { cursor: pointer }';
+      doc.head.append(style);
+      assert.deepEqual(eachFinding(doc, 'nonsemantic-control'), [
+        'div.card {"name":"Open","via":"cursor-pointer","wrapsControl":false}',
+      ]);
+      style.remove();
+      assert.deepEqual(eachFinding(doc, 'nonsemantic-control'), []);
+    });
+  });
+
+  it('after a control appeared in an element with a handler', () => {
+    withPage('<div onclick="open()"><p>Chair</p></div>', (doc) => {
+      const wrapsControl = (): boolean =>
+        eachFinding(doc, 'nonsemantic-control').join().includes('"wrapsControl":true');
+      assert.equal(wrapsControl(), false);
+      doc.querySelector('p')?.insertAdjacentHTML('afterend', '<a href="/chair">Chair</a>');
+      assert.equal(wrapsControl(), true);
+      doc.querySelector('a')?.remove();
+      assert.equal(wrapsControl(), false);
+    });
+  });
+
+  it('after a form got its third identity field, and after a field moved into it', () => {
+    withPage(
+      '<form><input name="email"><input name="phone"></form><input id="out" name="postcode">',
+      (doc) => {
+        const inCheckoutForm = (): number =>
+          eachFinding(doc, 'input-missing-autocomplete').filter((finding) =>
+            finding.includes('"inCheckoutForm":true'),
+          ).length;
+        const form = doc.querySelector('form');
+        const outside = doc.querySelector('#out');
+        assert.ok(form !== null && outside !== null);
+        assert.equal(inCheckoutForm(), 0);
+        form.insertAdjacentHTML('beforeend', '<input name="first_name">');
+        assert.equal(inCheckoutForm(), 3);
+        form.append(outside);
+        assert.equal(inCheckoutForm(), 4);
+      },
+    );
   });
 });

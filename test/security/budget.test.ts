@@ -1,18 +1,19 @@
 /**
- * The scan budget as a real ceiling.
- *
- * These are the discriminating versions of the limit tests: each one is built
- * so that it FAILS when the control it names is removed, rather than passing
- * because the workload never approached the limit.
+ * The scan budget as a real limit. Each test fails when the control that it names is removed, and
+ * does not pass only because the load stays below the limit.
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { getEventListeners } from 'node:events';
 
+import { describe, it } from 'vitest';
+
+import { AbortedError, BudgetExceededError, DeadlineExceededError } from '../../src/errors.js';
 import { ScanBudget } from '../../src/net/budget.js';
 import { HttpClient } from '../../src/net/http-client.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
-import { FakeClock, stubResolver } from '../support/net.js';
+import { FakeClock, fetchWith, stubResolver } from '../support/net.js';
+import { runOnFakeClock } from '../support/time.js';
 
 const KILOBYTE = 1024;
 
@@ -46,7 +47,7 @@ function clientWith(options: {
     maxRequests: 100,
   });
   const client = new HttpClient({
-    fetchImpl: options.fetchImpl as never,
+    fetchImpl: options.fetchImpl,
     policy: new UrlPolicy({ resolve: stubResolver({}) }),
     budget,
     userAgent: 'honeyguide-test',
@@ -64,7 +65,7 @@ describe('aggregate byte budget', () => {
     // Every response would individually take the whole remaining allowance. If
     // the allowance is sampled per response rather than reserved, six parallel
     // reads spend it six times over.
-    const fetchImpl = (async () => chunkedResponse(200, KILOBYTE)) as unknown as typeof fetch;
+    const fetchImpl = fetchWith(async () => chunkedResponse(200, KILOBYTE));
     const { client, budget } = clientWith({
       maxTotalBytes: 64 * KILOBYTE,
       maxResponseBytes: 64 * KILOBYTE,
@@ -83,11 +84,9 @@ describe('aggregate byte budget', () => {
     );
     assert.equal(budget.snapshot().bytesRead, totalRead);
 
-    // The cap assertion alone is satisfied by the bug it is here to catch:
-    // if five of the six reads come back as SUCCESSFUL EMPTY documents, the
-    // total is trivially under the cap and nothing downstream can tell that
-    // the scanner declined to read them. Every response must be either a
-    // complete read or an explicit budget failure -- never a silent fragment.
+    // The cap assertion alone is not sufficient: if five of the six reads come back as successful
+    // empty documents, the total is below the cap. Each response must be a complete read or an
+    // explicit budget failure, never a silent fragment.
     for (const response of responses) {
       if (response.failure !== null) {
         assert.equal(response.failure.kind, 'budget');
@@ -106,7 +105,7 @@ describe('aggregate byte budget', () => {
   });
 
   it('actually reaches the limit, so the assertion can fail', async () => {
-    const fetchImpl = (async () => chunkedResponse(100, KILOBYTE)) as unknown as typeof fetch;
+    const fetchImpl = fetchWith(async () => chunkedResponse(100, KILOBYTE));
     const { client, budget } = clientWith({
       maxTotalBytes: 8 * KILOBYTE,
       maxResponseBytes: 8 * KILOBYTE,
@@ -135,11 +134,11 @@ describe('concurrency limit', () => {
     });
 
     let started = 0;
-    const fetchImpl = (async () => {
+    const fetchImpl = fetchWith(async () => {
       started += 1;
       // The first two responses hold their bodies open; later ones do not.
       return started <= 2 ? chunkedResponse(4, KILOBYTE, held) : chunkedResponse(1, KILOBYTE);
-    }) as unknown as typeof fetch;
+    });
 
     const { client } = clientWith({
       maxTotalBytes: 1024 * KILOBYTE,
@@ -175,7 +174,7 @@ describe('scan deadline', () => {
       now: clock.now,
     });
     const client = new HttpClient({
-      fetchImpl: (async () => new Response('never reached')) as never,
+      fetchImpl: async () => new Response('never reached'),
       policy: new UrlPolicy({
         resolve: async () =>
           new Promise<string[]>(() => {
@@ -190,16 +189,17 @@ describe('scan deadline', () => {
       sleep: async () => undefined,
     });
 
-    const startedAt = Date.now();
-    const response = await client.get('https://example.com/');
-    const elapsed = Date.now() - startedAt;
+    const { elapsedMs, value: response } = await runOnFakeClock(async () =>
+      client.get('https://example.com/'),
+    );
 
     assert.equal(response.status, 0, 'a hung resolver must not produce a response');
-    assert.ok(
-      response.failure?.kind === 'timeout' || response.failure?.kind === 'aborted',
-      `expected a timeout, got ${JSON.stringify(response.failure)}`,
+    assert.equal(
+      response.failure?.kind,
+      'timeout',
+      `a hung resolver must end as a timeout, got ${JSON.stringify(response.failure)}`,
     );
-    assert.ok(elapsed < 1_000, `waited ${elapsed}ms on a 120ms request timeout`);
+    assert.equal(elapsedMs, 120, 'the request ends at its 120ms timeout');
   });
 
   it('stops in-flight work when the caller aborts mid-request', async () => {
@@ -211,14 +211,14 @@ describe('scan deadline', () => {
       signal: controller.signal,
     });
     const client = new HttpClient({
-      fetchImpl: (async (_url: string, init: RequestInit) =>
+      fetchImpl: async (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () => {
             const error = new Error('aborted');
             error.name = 'AbortError';
             reject(error);
           });
-        })) as never,
+        }),
       policy: new UrlPolicy({ resolve: stubResolver({}) }),
       budget,
       userAgent: 'honeyguide-test',
@@ -229,25 +229,31 @@ describe('scan deadline', () => {
     });
 
     // Abort only after the request is genuinely under way.
+    const startedAt = Date.now();
     const pending = client.get('https://example.com/');
     setTimeout(() => {
       controller.abort();
     }, 20);
 
     const response = await pending;
+    const elapsed = Date.now() - startedAt;
     assert.equal(response.status, 0);
-    assert.ok(
-      response.failure?.kind === 'aborted' || response.failure?.kind === 'timeout',
-      `expected cancellation, got ${JSON.stringify(response.failure)}`,
+    // This transport rejects with a plain AbortError that does not carry the
+    // abort reason, so the client cannot tell the caller abort from a timeout.
+    // Only the elapsed time shows that the abort, not the 30s timer, stopped it.
+    assert.equal(
+      response.failure?.kind,
+      'timeout',
+      `an AbortError without a reason must end as a timeout, got ${JSON.stringify(response.failure)}`,
     );
+    assert.ok(elapsed < 1_000, `the caller abort took ${elapsed}ms to stop the request`);
   });
 
   it('cancels a response whose body stalls after the headers arrive', async () => {
     const stalled = new Promise<void>(() => {
       // deliberately never settles
     });
-    const fetchImpl = (async () =>
-      chunkedResponse(10, KILOBYTE, stalled)) as unknown as typeof fetch;
+    const fetchImpl = fetchWith(async () => chunkedResponse(10, KILOBYTE, stalled));
     const budget = new ScanBudget({
       deadlineMs: 30_000,
       maxTotalBytes: 1024 * KILOBYTE,
@@ -264,14 +270,289 @@ describe('scan deadline', () => {
       sleep: async () => undefined,
     });
 
-    const startedAt = Date.now();
-    const response = await client.get('https://example.com/');
-    const elapsed = Date.now() - startedAt;
+    const { elapsedMs, value: response } = await runOnFakeClock(async () =>
+      client.get('https://example.com/'),
+    );
 
-    assert.ok(elapsed < 2_000, `a stalled body held the scan for ${elapsed}ms`);
+    assert.equal(elapsedMs, 150, 'the read ends at the 150ms request timeout');
     assert.ok(
       response.failure !== null || response.truncated,
       'a stalled body should end as a failure or a truncated read',
     );
+  });
+});
+
+/** A transport that waits for the request signal and rejects with its reason, as fetch does. */
+const fetchUntilAborted = fetchWith(
+  async (_url: string, init: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      const signal = init.signal;
+      if (signal === null || signal === undefined) return;
+      signal.addEventListener('abort', () => {
+        const reason: unknown = signal.reason;
+        reject(reason instanceof Error ? reason : new Error(String(reason)));
+      });
+    }),
+);
+
+/** A resolver that never answers, so the address check waits until the budget stops it. */
+const hungResolver = async (): Promise<string[]> => new Promise<string[]>(() => undefined);
+
+function abortableClient(
+  budget: ScanBudget,
+  requestTimeoutMs: number,
+  resolve: (hostname: string) => Promise<readonly string[]> = stubResolver({}),
+): HttpClient {
+  return new HttpClient({
+    fetchImpl: fetchUntilAborted,
+    policy: new UrlPolicy({ resolve }),
+    budget,
+    userAgent: 'honeyguide-test',
+    requestTimeoutMs,
+    maxRetries: 0,
+    random: () => 0,
+    sleep: async () => undefined,
+  });
+}
+
+function cancellableBudget(signal: AbortSignal): ScanBudget {
+  return new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 10, signal });
+}
+
+describe('why a request stopped', () => {
+  it('reports a per-request timeout as a timeout with its limit', async () => {
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 10 });
+    const response = await abortableClient(budget, 40).get('https://example.com/');
+
+    assert.deepEqual(response.failure, { kind: 'timeout', message: 'request exceeded 40ms' });
+  });
+
+  it('shortens the request timeout to what is left of the scan deadline', async () => {
+    const clock = new FakeClock();
+    const budget = new ScanBudget({
+      deadlineMs: 1_000,
+      maxTotalBytes: KILOBYTE,
+      maxRequests: 10,
+      now: clock.now,
+    });
+    clock.advance(960);
+    const client = abortableClient(budget, 30_000);
+
+    const response = await client.get('https://example.com/');
+    assert.deepEqual(response.failure, { kind: 'timeout', message: 'request exceeded 40ms' });
+  });
+
+  it('reports a caller abort as an abort, during a request and during the address check', async () => {
+    const controller = new AbortController();
+    const budget = cancellableBudget(controller.signal);
+    const pending = Promise.all([
+      abortableClient(budget, 30_000).get('https://example.com/'),
+      abortableClient(budget, 30_000, hungResolver).get('https://example.com/'),
+    ]);
+    setTimeout(() => {
+      controller.abort('the user pressed stop');
+    }, 20);
+
+    const aborted = { kind: 'aborted', message: 'the scan was aborted by its caller' };
+    const [request, addressCheck] = await pending;
+    assert.deepEqual(request.failure, aborted);
+    assert.deepEqual(addressCheck.failure, aborted);
+  });
+
+  it('reports a hung address check as a timeout with its limit', async () => {
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 10 });
+    const response = await abortableClient(budget, 40, hungResolver).get('https://example.com/');
+
+    assert.deepEqual(response.failure, { kind: 'timeout', message: 'address check exceeded 40ms' });
+  });
+
+  it('gives a hook signal a Honeyguide reason for a timeout and for a caller abort', async () => {
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 10 });
+    const timed = budget.signalForRequest(20);
+    await new Promise((resolve) => {
+      timed.signal.addEventListener('abort', resolve);
+    });
+    assert.ok(timed.signal.reason instanceof DeadlineExceededError);
+    timed[Symbol.dispose]();
+
+    const controller = new AbortController();
+    const request = cancellableBudget(controller.signal).signalForRequest(30_000);
+    controller.abort('the user pressed stop');
+    assert.ok(request.signal.reason instanceof AbortedError);
+    request[Symbol.dispose]();
+  });
+
+  it('stops listening to the caller signal once a request is disposed', () => {
+    // One caller signal can serve many scans and many requests in each. A
+    // listener left on it for each one leaks, and past ten Node prints a warning.
+    const controller = new AbortController();
+    for (let scan = 0; scan < 3; scan += 1) {
+      const budget = cancellableBudget(controller.signal);
+      for (let request = 0; request < 3; request += 1) {
+        budget.signalForRequest(30_000)[Symbol.dispose]();
+      }
+    }
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+  });
+
+  it('holds the process open only while the work is pending', async () => {
+    // A caller hook can be a promise that holds no timer and no socket. Only
+    // this timer then stops Node from exiting before the limit ends the wait.
+    const budget = new ScanBudget({ deadlineMs: 30_000, maxTotalBytes: KILOBYTE, maxRequests: 1 });
+    const before = heldTimers();
+    const pending = budget.race(Promise.resolve('settled'), 'hook', 30_000);
+    assert.equal(heldTimers(), before + 1);
+    assert.equal(await pending, 'settled');
+    assert.equal(heldTimers(), before);
+  });
+});
+
+/** The timers that keep this process alive. An unref'd or a cleared timer does not count. */
+function heldTimers(): number {
+  return process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length;
+}
+
+describe('budget: a scan that stops its requests', () => {
+  it('turns each later request away without a call of the transport', async () => {
+    let calls = 0;
+    const { client, budget } = clientWith({
+      maxTotalBytes: 64 * KILOBYTE,
+      maxResponseBytes: 8 * KILOBYTE,
+      maxConcurrent: 2,
+      fetchImpl: (async () => {
+        calls += 1;
+        return chunkedResponse(1, 16);
+      }) as unknown as typeof fetch,
+    });
+    const first = await client.get('https://site.example/');
+    assert.equal(first.ok, true);
+
+    budget.stopRequests();
+    const second = await client.get('https://site.example/llms.txt');
+    assert.equal(calls, 1);
+    assert.equal(second.failure?.kind, 'budget');
+    assert.equal(second.failure.message, 'not requested: the scan read the homepage only');
+    assert.equal(budget.refusals, 1);
+    assert.equal(budget.snapshot().requestsMade, 1);
+  });
+});
+
+describe('the accounts of the scan budget', () => {
+  const budgetOf = (
+    options: Partial<ConstructorParameters<typeof ScanBudget>[0]> = {},
+  ): ScanBudget =>
+    new ScanBudget({ deadlineMs: 1_000, maxTotalBytes: 100, maxRequests: 2, ...options });
+
+  it('gives no reason while each limit has room, and then the reason of the limit that is spent', () => {
+    assert.equal(budgetOf().exhaustionReason, null);
+
+    const clock = new FakeClock();
+    const late = budgetOf({ now: clock.now });
+    clock.advance(999);
+    assert.equal(late.exhaustionReason, null);
+    clock.advance(1);
+    assert.equal(late.exhaustionReason, 'the 1000ms scan deadline was reached');
+
+    const busy = budgetOf();
+    busy.tryConsumeRequest();
+    assert.equal(busy.exhaustionReason, null);
+    busy.tryConsumeRequest();
+    assert.equal(busy.exhaustionReason, 'the 2-request budget was spent');
+
+    const full = budgetOf();
+    full.reserveBytes(99);
+    assert.equal(full.exhaustionReason, null);
+    full.reserveBytes(1);
+    assert.equal(full.exhaustionReason, 'the 100-byte response budget was spent');
+  });
+
+  it('gives the cancel as the reason, also when a limit is spent', () => {
+    const controller = new AbortController();
+    const cancelled = budgetOf({ signal: controller.signal, maxRequests: 0 });
+    assert.equal(cancelled.aborted, false);
+    assert.equal(cancelled.exhaustionReason, 'the 0-request budget was spent');
+    controller.abort();
+    assert.equal(cancelled.aborted, true);
+    assert.equal(cancelled.exhaustionReason, 'the scan was cancelled');
+  });
+
+  it('counts a request only while no limit is spent', () => {
+    const budget = budgetOf();
+    assert.equal(budget.tryConsumeRequest(), true);
+    assert.equal(budget.tryConsumeRequest(), true);
+    assert.equal(budget.tryConsumeRequest(), false);
+    assert.deepEqual(
+      [budget.snapshot().requestsMade, budget.requestsRemaining, budget.exhausted],
+      [2, 0, true],
+    );
+
+    const noBytes = budgetOf();
+    noBytes.reserveBytes(100);
+    assert.equal(noBytes.tryConsumeRequest(), false);
+    assert.equal(noBytes.snapshot().requestsMade, 0);
+  });
+
+  it('grants a read no more than the bytes that are free, and frees the part that the read did not use', () => {
+    const budget = budgetOf();
+    assert.equal(budget.reserveBytes(60), 60);
+    assert.equal(budget.bytesRemaining, 40);
+    assert.equal(budget.reserveBytes(60), 40);
+    assert.equal(budget.reserveBytes(60), 0);
+    assert.equal(budget.exhausted, true);
+
+    budget.settleBytes(60, 10);
+    assert.equal(budget.bytesRemaining, 50);
+    assert.equal(budget.exhausted, false);
+    budget.settleBytes(40, 40);
+    assert.deepEqual(
+      [budget.snapshot().bytesRead, budget.bytesRemaining, budget.exhausted],
+      [50, 50, false],
+    );
+  });
+
+  it('grows a reservation up to the wanted total, and no more than the bytes that are free', () => {
+    const budget = budgetOf();
+    const first = budget.reserveBytes(10);
+    assert.equal(budget.extendReservation(first, 30), 30);
+    assert.equal(budget.bytesRemaining, 70);
+    assert.equal(budget.extendReservation(30, 20), 30);
+    assert.equal(budget.bytesRemaining, 70);
+    assert.equal(budget.extendReservation(30, 500), 100);
+    assert.equal(budget.bytesRemaining, 0);
+  });
+
+  it('throws when the reads are over the byte limit, and not at the limit', () => {
+    const budget = budgetOf();
+    budget.settleBytes(0, 100);
+    assert.equal(budget.bytesRemaining, 0);
+    assert.throws(
+      () => {
+        budget.settleBytes(0, 1);
+      },
+      (error: unknown) =>
+        error instanceof BudgetExceededError &&
+        error.message === 'scan read 101 bytes, over its 100-byte budget' &&
+        JSON.stringify(error.details) === '{"bytesRead":101,"maxTotalBytes":100}',
+    );
+  });
+
+  it('gives the time that passed and the time that is left, and never less than 0', () => {
+    const clock = new FakeClock();
+    const budget = budgetOf({ now: clock.now });
+    clock.advance(400);
+    assert.deepEqual([budget.elapsedMs, budget.remainingMs, budget.exhausted], [400, 600, false]);
+    assert.equal(budget.timeoutFor(5_000), 600);
+    assert.equal(budget.timeoutFor(200), 200);
+    clock.advance(700);
+    assert.deepEqual([budget.elapsedMs, budget.remainingMs, budget.exhausted], [1_100, 0, true]);
+    assert.equal(budget.timeoutFor(5_000), 1);
+  });
+
+  it('counts each refusal', () => {
+    const budget = budgetOf();
+    assert.equal(budget.refusals, 0);
+    budget.noteRefusal();
+    budget.noteRefusal();
+    assert.equal(budget.refusals, 2);
   });
 });

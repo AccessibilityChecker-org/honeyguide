@@ -1,0 +1,278 @@
+{
+  "site": "https://petstore3.swagger.io",
+  "exchanges": [
+    {
+      "request": "GET https://petstore3.swagger.io/",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/llms.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/llms-full.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/openapi.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/AGENTS.md",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/openapi.yaml",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/openapi.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/api-docs",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/swagger.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/mcp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/mcp/server-card.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/agent-card.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/agents.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/ucp",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/api-catalog",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/acp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/skills/index.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/http-message-signatures-directory",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/webmcp.json",
+      "status": 404,
+      "headers": "h3",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/openid-configuration",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/pricing",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/oauth-protected-resource",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/x402",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/.well-known/oauth-authorization-server",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/cart",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/robots.txt",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/about",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/honeyguide-probe-0",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/ accept=text/markdown",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/contact",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/privacy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/ as=ChatGPT-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/ as=Perplexity-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/ as=Google-Agent",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/ as=meta-externalfetcher",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/ as=Claude-User",
+      "status": 200,
+      "headers": "h1",
+      "body": "b1"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/sitemap.xml",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/contact-us",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/about-us",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/privacy-policy",
+      "status": 404,
+      "headers": "h2",
+      "body": "b2"
+    },
+    {
+      "request": "GET https://petstore3.swagger.io/api/honeyguide-missing-0 accept=application/json",
+      "status": 404,
+      "headers": "h4",
+      "body": "b3"
+    }
+  ],
+  "headers": {
+    "h1": {
+      "content-security-policy": "frame-ancestors 'none'",
+      "content-type": "text/html",
+      "last-modified": "Mon, 16 Nov 2026 04:01:45 GMT",
+      "vary": "Accept-Encoding",
+      "x-frame-options": "DENY"
+    },
+    "h2": {
+      "content-security-policy": "frame-ancestors 'none'",
+      "content-type": "text/html",
+      "vary": "Accept-Encoding",
+      "x-frame-options": "DENY"
+    },
+    "h3": {
+      "content-type": "text/html",
+      "vary": "Accept-Encoding"
+    },
+    "h4": {
+      "content-type": "application/json"
+    }
+  },
+  "bodies": {
+    "b1": "H4sIAAAAAAACE5WQPROCMAyG/0rtDl09TbP4seqAg2OhEeqVwrUF4d97iKirGXK5N0/eXAKr/WmXXc8HVsXaIkyZWeVKyclxhIqURqgpKlZUygeKkl+yY7LmCNFESzh8AsSsQCi8aSNuQbwrELNP3ugRwTWLbG5e1cRCHC1Jrk1orRo3rnHEEcTcRRDfAW16ZrTk4aHKknzSmQnUpl+WsuALyVPxBZK8c9pSeg8Tuhj90sMfPTGfIF7fegJhUXFxPQEAAA==",
+    "b2": "H4sIAAAAAAACE7PJKMnNsbPJSE1MsbMpySzJSbWrQAY2+hBBG32IkqT8lEo7m+TUvJLUIjubDEN01RmGdjb6cOkiuFKoNExGH2KOPth2AHtJ9buEAAAA",
+    "b3": "H4sIAAAAAAACE6tWSs5PSVWyMjEw0VHKTS0uTkxPVbJSqsAASrUAZD+tVCsAAAA="
+  }
+}

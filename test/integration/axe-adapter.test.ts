@@ -8,23 +8,19 @@
 import assert from 'node:assert/strict';
 import axe from 'axe-core';
 import { JSDOM } from 'jsdom';
-import { describe, it } from 'node:test';
+import { describe, it } from 'vitest';
 
 import { InvalidArgumentError } from '../../src/errors.js';
+import { honeyguideError } from '../support/errors.js';
 import { configure, run, toAxePayload } from '../../src/adapters/axe.js';
 import { enrich } from '../../src/results.js';
-import { scan } from '../../src/index.js';
+import { scanDom } from '../../src/index.js';
 import type { EnrichedFinding } from '../../src/results.js';
 
 /**
- * What each engine found, in terms that are comparable between them.
- *
- * The two engines write node targets differently: axe emits its own short
- * selectors, Honeyguide emits a path. That is each engine's own business, so
- * the comparison resolves every target against its own document and compares
- * the ELEMENTS identified, plus the rule, the impact and the data each finding
- * carried. A finding that moved bucket, lost a node, pointed somewhere else or
- * dropped its data still shows up; a difference in selector syntax does not.
+ * The findings of each engine, in terms that compare. axe writes short selectors and Honeyguide
+ * writes a path, so the comparison resolves each target against its document and compares the
+ * elements, plus the rule, the impact and the data of each finding.
  */
 function summarise(findings: readonly EnrichedFinding[], doc: Document): unknown[] {
   return findings
@@ -50,12 +46,11 @@ function summarise(findings: readonly EnrichedFinding[], doc: Document): unknown
  */
 function resolveTarget(target: readonly string[], doc: Document): string {
   const selector = target.join(' ');
-  let element: Element | null = null;
-  assert.doesNotThrow(() => {
-    element = doc.querySelector(selector);
-  }, `target is not a valid selector: ${selector}`);
+  const find = (): Element | null => doc.querySelector(selector);
+  assert.doesNotThrow(find, `target is not a valid selector: ${selector}`);
+  const element = find();
   assert.ok(element !== null, `target matched no element: ${selector}`);
-  return (element as unknown as Element).outerHTML.slice(0, 120);
+  return element.outerHTML.slice(0, 120);
 }
 
 interface GlobalOverrides {
@@ -105,11 +100,11 @@ describe('axe adapter', () => {
     const adapterDom = new JSDOM(fixture);
     const previous = installGlobals(adapterDom);
     try {
-      const standalone = scan(standaloneDom.window.document as unknown as Document);
+      const standalone = scanDom(standaloneDom.window.document);
       const viaAxe = await run(axe, adapterDom.window.document.documentElement);
 
-      const adapterDoc = adapterDom.window.document as unknown as Document;
-      const standaloneDoc = standaloneDom.window.document as unknown as Document;
+      const adapterDoc = adapterDom.window.document;
+      const standaloneDoc = standaloneDom.window.document;
       assert.deepEqual(
         summarise(viaAxe.violations, adapterDoc),
         summarise(standalone.violations, standaloneDoc),
@@ -126,7 +121,7 @@ describe('axe adapter', () => {
         { ...standalone.honeyguide.byAgentImpact },
       );
       // A comparison of two empty lists proves nothing.
-      assert.ok(viaAxe.violations.length >= 2, 'the fixture should produce several violations');
+      assert.equal(viaAxe.violations.length, 3);
     } finally {
       restoreGlobals(previous);
       adapterDom.window.close();
@@ -134,27 +129,30 @@ describe('axe adapter', () => {
     }
   });
 
+  it('sends no rule switch and no check options to axe', () => {
+    const payload = toAxePayload();
+    for (const rule of payload.rules) assert.equal('enabled' in rule, false, rule.id);
+    for (const check of payload.checks) assert.equal('options' in check, false, check.id);
+  });
+
   it('produces a payload with one check per rule', () => {
     const payload = toAxePayload();
-    assert.equal(payload.rules.length, payload.checks.length);
-    assert.ok(payload.rules.length >= 8);
+    assert.equal(payload.rules.length, 8);
+    assert.equal(payload.checks.length, 8);
   });
 
   it('rejects anything that is not an axe instance, by name', () => {
     for (const value of [undefined, null, {}, 'axe', 42]) {
       assert.throws(() => configure(value), InvalidArgumentError);
     }
-    assert.throws(() => configure({}), /no configure\(\)\/run\(\)/);
+    assert.throws(() => configure({}), honeyguideError('INVALID_ARGUMENT'));
   });
 });
 
 describe('enrich() over results that are not all Honeyguide rules', () => {
   it('gives every finding a metadata block, whatever rule produced it', async () => {
-    // `AxeRunOptions.runOnly` is part of the adapter's public surface, and
-    // using it to run Honeyguide's rules alongside axe's own returned findings
-    // with no `honeyguide` key at all — while the declared type said the field
-    // was always there. A caller reading `finding.honeyguide.agentImpact` got
-    // a TypeError out of a function whose type said it could not happen.
+    // `AxeRunOptions.runOnly` can run the Honeyguide rules together with the rules of axe. A
+    // finding of an axe rule must still have the `honeyguide` key that the declared type promises.
     const dom = new JSDOM(
       '<!doctype html><html lang="en"><body><img src="a.png"><button></button>' +
         '<div onclick="buy()">Buy now</div></body></html>',
@@ -194,11 +192,8 @@ describe('enrich() over results that are not all Honeyguide rules', () => {
 
 describe('enrich() over axe\u2019s own node data', () => {
   it('keeps the node fields axe supplies and invents no severity', () => {
-    // Rebuilding a node from its declared fields alone dropped
-    // `failureSummary` -- axe's primary human-readable remediation string --
-    // along with its any/all/none check detail and per-node impact, for every
-    // consumer of `honeyguide/axe`. And axe sets `impact: null` on passes, so
-    // substituting "moderate" reported a severity the run never produced.
+    // A node keeps `failureSummary`, the any/all/none check detail and the impact that axe gave it.
+    // axe sets `impact: null` on passes, and the result must not replace it with a severity.
     const axeShaped = {
       violations: [
         {
@@ -234,7 +229,7 @@ describe('enrich() over axe\u2019s own node data', () => {
       ],
     };
 
-    const enriched = enrich(axeShaped as unknown as Parameters<typeof enrich>[0]);
+    const enriched = enrich(axeShaped);
     const node = enriched.violations[0]?.nodes[0] as unknown as Record<string, unknown>;
     assert.equal(node['failureSummary'], 'Fix any of the following: Element has no alt');
     assert.equal(node['impact'], 'critical');

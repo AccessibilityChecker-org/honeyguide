@@ -1,16 +1,10 @@
 /**
- * Differential testing: prove a replacement behaves exactly like what it replaced.
+ * Differential tests: prove that a replacement behaves exactly as the code that it replaces.
  *
- * Every regression this suite has shipped came from the same move — swapping an
- * algorithm for a faster one and then verifying only the symptom that prompted
- * the swap. A quadratic tokenizer was replaced and timed at 62ms; nobody
- * checked that it produced the SAME TOKENS, so a Turkish `İ` desynchronised
- * every offset after it and JSON-LD stopped parsing. Twice more after that, in
- * the same shape.
- *
- * So: when a change is meant to preserve behaviour, keep the old
- * implementation, assert the two agree over a corpus wide enough to include
- * the awkward cases, and only then delete it.
+ * A faster algorithm that is checked only for speed can change the output: a tokenizer that
+ * searches a lower-case copy gives other tokens after a Turkish `İ`. So a change that must keep the
+ * behaviour keeps the earlier implementation as a reference, and asserts that the two agree over a
+ * corpus that includes the difficult cases.
  */
 
 import assert from 'node:assert/strict';
@@ -41,17 +35,11 @@ export function assertSameBehaviour<TInput, TOutput>(
     options.compare ?? ((output: TOutput): string => JSON.stringify(output) ?? 'undefined');
   const describe = options.describe ?? preview;
 
-  // A differential test whose two sides are the same code asserts `f(x) ===
-  // f(x)` and cannot fail. One shipped, over five hundred inputs, in the file
-  // whose own docstring warns that a mandated mechanism wired to nothing is
-  // worth less than no mechanism.
+  // A differential test whose two sides are the same code asserts `f(x) === f(x)` and cannot fail.
   //
-  // This catches the literal shape and nothing more: any wrapper defeats it
-  // (`(x) => f(x)` against `(y) => f(y)`), and no amount of source inspection
-  // fixes that. What actually establishes a differential case is MUTATION —
-  // change the function under test and watch the case fail — which is why the
-  // protocol requires it for every sweep, and why at least one side of the
-  // pair has to reach production code rather than a second reimplementation.
+  // This check finds only the literal case: a wrapper defeats it (`(x) => f(x)` against `(y) =>
+  // f(y)`). A differential case is proven only when a change of the function under test makes it
+  // fail, and when at least one side is production code.
   assert.notEqual(
     options.before,
     options.after,
@@ -95,25 +83,3 @@ export const AWKWARD_CHARACTERS: readonly { readonly char: string; readonly why:
   { char: '﻿', why: 'byte order mark' },
   { char: ' ', why: 'non-breaking space: whitespace to some APIs, not others' },
 ];
-
-/**
- * The same text with an awkward character inserted at every interesting offset.
- *
- * Used to check that a parser's output is invariant apart from the inserted
- * character itself: an offset bug shows up as a shifted or truncated result.
- */
-export function withAwkwardCharacters(template: string, marker = '@'): string[] {
-  const positions = [...template.matchAll(new RegExp(marker, 'g'))].map(
-    (match) => match.index ?? 0,
-  );
-  const variants: string[] = [template.replaceAll(marker, '')];
-  for (const { char } of AWKWARD_CHARACTERS) {
-    variants.push(template.replaceAll(marker, char));
-    for (const position of positions) {
-      const once = template.split('');
-      for (const other of positions) once[other] = other === position ? char : '';
-      variants.push(once.join(''));
-    }
-  }
-  return variants;
-}
