@@ -141,7 +141,7 @@ function gradeToolListing(tools: readonly McpTool[], add: AddCheck): void {
   add({
     id: 'mcp-tool-listing',
     name: 'Tool listing',
-    status: status,
+    status,
     evidence: `${tools.length} tool(s) exposed${names}`,
     remediation:
       'A thin tool surface rarely covers a real workflow. Grow it until the main jobs on your platform can be done end to end.',
@@ -215,7 +215,7 @@ function gradeNaming(tools: readonly McpTool[], add: AddCheck): void {
   add({
     id: 'mcp-tool-naming',
     name: 'Tool naming',
-    status: status,
+    status,
     evidence: allGood
       ? `all ${tools.length} names consistent, descriptive, non-generic`
       : `${descriptive}/${tools.length} descriptive${mixed}`,
@@ -277,7 +277,7 @@ async function gradeErrorContract(
     id: 'mcp-error-handling',
     name: 'Error handling',
     status: structured || toolError ? 'pass' : 'fail',
-    evidence: evidence,
+    evidence,
     remediation:
       'Invalid calls should come back as proper JSON-RPC errors. A crash or an empty response leaves the caller with nothing to handle.',
   });
