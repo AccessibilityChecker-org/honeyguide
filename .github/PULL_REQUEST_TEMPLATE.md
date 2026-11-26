@@ -1,12 +1,19 @@
-## What & why
+## What and why
 
-Brief description. If adding/changing a rule, state the agent behavior it addresses.
+Say what the change does. For a rule or a check, name the agent behavior.
 
-## Checklist
+## Checklist for all changes
 
-- [ ] Rule is **additive** (axe-core doesn't already cover it)
-- [ ] `evaluate` works in both browser and jsdom (no hard dependence on computed style for violations)
-- [ ] Added violating + passing (+ incomplete, if applicable) fixtures in `test/`
 - [ ] `npm run check` passes
-- [ ] `npm run docs` run and `docs/` committed
-- [ ] Evidence/reference cited for any new rule
+
+## Checklist for a DOM rule
+
+- [ ] axe-core has no rule for the barrier
+- [ ] `evaluate` works in a browser and in jsdom, and a violation does not need a computed style
+- [ ] A fixture that fails, a fixture that passes, and a needs-review fixture if the rule uses it
+- [ ] `npm run docs` ran, and the change to `docs/` is in the commit
+- [ ] The evidence or the reference for a new rule
+
+## Checklist for a readiness check
+
+See the checklist in [docs/adding-a-check.md](https://github.com/AccessibilityChecker-org/honeyguide/blob/main/docs/adding-a-check.md#checklist-for-the-pull-request).

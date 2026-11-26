@@ -19,7 +19,7 @@ false positive is the most useful contribution.
 
 ## Adding a rule
 
-One file holds all parts of a rule. The `defineRule` factory makes the rule from that
+All parts of a rule are in one file. The `defineRule` factory makes the rule from that
 file:
 
 1. Create `src/rules/<your-rule-id>.ts`. The id has no `honeyguide-` prefix. Use a rule
@@ -108,11 +108,13 @@ short:
 
 A readiness check is one folder, `src/readiness/checks/<id>/`, with three files: the
 definition in `check.ts`, the guidance in `guidance.ts`, and the tests in `check.test.ts`.
-Two lines in `src/readiness/checks/registry.ts` add the check to the scanner (the type
-check fails without the guidance line). The core weights must sum to 75. A new core check thus
-needs a lower weight on another core check. If your check needs a document that the
-scanner does not fetch yet, add one line to `RESOURCE_PATHS` in `src/readiness/types.ts`.
-Then update [docs/requests.md](docs/requests.md).
+To add the check to the scanner, add two imports to `src/readiness/checks/registry.ts`,
+and one entry each in `DEFINITIONS` and `GUIDANCE`. The type check fails without the
+`GUIDANCE` entry. The core weights must sum to 75. A new core check thus needs a lower
+weight on another core check. If your check needs a document that the scanner does not
+fetch yet, add one line to `RESOURCE_PATHS` in `src/readiness/types.ts` and one line to
+`RESOURCE_KINDS` in `src/readiness/context.ts`. Then update
+[docs/requests.md](docs/requests.md).
 
 Code that sends a request uses `context.http`. Do not call `fetch` directly. Only that
 client applies the URL policy, the size limits and the scan budget.
@@ -136,8 +138,8 @@ PR.
 
 ## Governance
 
-The maintainers that the repo lists manage Honeyguide. A decision follows the evidence and
-keeps the spec neutral. Propose a large change (a new rule category, or a change to the
+The maintainers that the repo lists manage Honeyguide. The maintainers decide on evidence:
+an agent failure that a person can reproduce. Propose a large change (a new rule category, or a change to the
 severity model) as an issue first. See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 [docs/releasing.md](./docs/releasing.md) gives the steps of a release.
 

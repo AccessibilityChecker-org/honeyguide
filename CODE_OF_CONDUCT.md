@@ -4,10 +4,11 @@ This project follows the [Contributor Covenant](https://www.contributor-covenant
 version 2.1.
 
 In short: be respectful, assume good faith, and keep discussion focused on the work.
-Harassment or discrimination of any kind is not tolerated.
+The maintainers do not accept harassment or discrimination of any kind.
 
-Accessibility is a field about including people. We hold ourselves to that standard in how
-we treat each other, too. Contributors and users with disabilities are especially welcome: if any part of contributing is inaccessible to you, that is a bug; please tell us.
+Accessibility is a field about including people. Contributors and users with disabilities
+are welcome. If a part of the process is not accessible to you, tell us. We treat it as a
+bug.
 
 ## Reporting
 

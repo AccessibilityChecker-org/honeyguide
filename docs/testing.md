@@ -7,7 +7,7 @@ where one kind of defect can occur, and asserts the property that excludes the d
 new defect of that kind then fails a test when a person writes it.
 
 This document gives the reason for the property tests, the property that each test
-covers, and two rules for a change to a hot path or a parser.
+covers, and two rules for a change.
 
 ## Agreement between jsdom and a browser
 
@@ -86,33 +86,33 @@ passed, and it did not measure the parser.
 
 A property test that cannot fail gives false confidence. For each property test, a
 maintainer put the original defect back into the code and made sure that the test failed.
-The table gives the result at the time of each check. The cost tests measured a duration
-then.
+The table gives the result at the time of each check. For a cost test, the result is a
+duration.
 
-| Test                 | Defect that was put back                              | Result          |
-| -------------------- | ----------------------------------------------------- | --------------- |
-| `regex-cost`         | `/Access denied \| .* used Cloudflare/`               | 711ms           |
-| `regex-cost`         | `/(?:^\|\n)\s*#{1,6}\s.*\bapi\b/`                     | 13.6s           |
-| `regex-cost`         | `/^\s*(?:```\|~~~)/m` fence count                     | 13.6s           |
-| `regex-cost`         | `/\]\((https?:\/\/[^)\s]+)\)/g`                       | 1.5s            |
-| `text-body-cost`     | the `](` regular expression that backtracks           | 26.9s           |
-| `text-body-cost`     | the quadratic scan that replaced it                   | 1.1s            |
-| `cost`               | `[...parent.children].filter().indexOf()`             | 11.9s           |
-| `cost`               | the hidden-text test, run again for each child        | 6.5s            |
-| `cost`               | the label index, built again for each node            | 22.3s           |
-| `browser-parity`     | `<?xml …?>` given as text                             | 3 cases         |
-| `browser-parity`     | a truncated tag given as text                         | 4 cases         |
-| `browser-parity`     | an end tag without a name given as text               | 3 cases         |
-| `browser-parity`     | nesting of an unclosed `<a>`                          | 2 cases         |
-| `offsets`            | a tokenizer that searches a lower-case copy (removed) | `İ` everywhere  |
-| `offsets`            | a URL scanner that searches a lower-case copy         | `İ` prefix      |
-| `address-classes`    | the `::` and `::1` exception on the embedded bytes    | 2 IPv6 forms    |
-| `concurrency`        | a gate that increments the count after an `await`     | peak 2 of 1     |
-| `evidence`           | `llms-txt` that reports `HTTP 200`                    | 6 kinds of site |
-| `evidence`           | `/cart` that gets credit on a catch-all page          | 1 kind of site  |
-| `evidence`           | a user-agent probe that was not sent, graded as fail  | 1 budget        |
-| `evidence`           | `parseJsonBody` that ignores `response.ok`            | 1 body          |
-| `score-monotonicity` | unmeasured checks removed from the divisor            | 3 kinds of site |
+| Test                 | Defect that was put back                             | Result          |
+| -------------------- | ---------------------------------------------------- | --------------- |
+| `regex-cost`         | `/Access denied \| .* used Cloudflare/`              | 711ms           |
+| `regex-cost`         | `/(?:^\|\n)\s*#{1,6}\s.*\bapi\b/`                    | 13.6s           |
+| `regex-cost`         | `/^\s*(?:```\|~~~)/m` fence count                    | 13.6s           |
+| `regex-cost`         | `/\]\((https?:\/\/[^)\s]+)\)/g`                      | 1.5s            |
+| `text-body-cost`     | the `](` regular expression that backtracks          | 26.9s           |
+| `text-body-cost`     | the quadratic scan that replaced it                  | 1.1s            |
+| `cost`               | `[...parent.children].filter().indexOf()`            | 11.9s           |
+| `cost`               | the hidden-text test, run again for each child       | 6.5s            |
+| `cost`               | the label index, built again for each node           | 22.3s           |
+| `browser-parity`     | `<?xml …?>` given as text                            | 3 cases         |
+| `browser-parity`     | a truncated tag given as text                        | 4 cases         |
+| `browser-parity`     | an end tag without a name given as text              | 3 cases         |
+| `browser-parity`     | nesting of an unclosed `<a>`                         | 2 cases         |
+| `offsets`            | a tokenizer that searches a lower-case copy          | `İ` everywhere  |
+| `offsets`            | a URL scanner that searches a lower-case copy        | `İ` prefix      |
+| `address-classes`    | the `::` and `::1` exception on the embedded bytes   | 2 IPv6 forms    |
+| `concurrency`        | a gate that increments the count after an `await`    | peak 2 of 1     |
+| `evidence`           | `llms-txt` that reports `HTTP 200`                   | 6 kinds of site |
+| `evidence`           | `/cart` that gets credit on a catch-all page         | 1 kind of site  |
+| `evidence`           | a user-agent probe that was not sent, graded as fail | 1 budget        |
+| `evidence`           | `parseJsonBody` that ignores `response.ok`           | 1 body          |
+| `score-monotonicity` | unmeasured checks removed from the divisor           | 3 kinds of site |
 
 Do this check for each new property test. If the test still passes with the defect in the
 code, the test is wrong. The first version of `concurrency` passed with the defective
@@ -153,5 +153,5 @@ slow, so CI does not run it. Run it before a pull request that changes `src/`.
 ### Examine the previous change first
 
 A correction can add a defect, and a rewrite has more risk than the defect that it
-removes. Before a reader examines new work for other faults, the reader examines the last
-change and its differential tests.
+removes. When you review a change, first look at the previous change to the same code and
+at its differential tests.

@@ -30,14 +30,15 @@ npx honeyguide www.gov.uk
 ```
 
 This is the output of a scan of www.gov.uk. Each `...` replaces lines of the full report.
-The recording shows the full run:
+This recording shows a full run of another scan:
 
 ![A terminal recording of the command npx honeyguide www.gov.uk. The report gives the score and the tier, then the result and the evidence of each check, then a list of corrections.](./docs/assets/cli-govuk.gif)
 
 [![CI](https://github.com/AccessibilityChecker-org/honeyguide/actions/workflows/ci.yml/badge.svg)](https://github.com/AccessibilityChecker-org/honeyguide/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/honeyguide)](https://www.npmjs.com/package/honeyguide) [![license](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
 With `--json`, the command prints the report as one JSON document. This sample shows some
-fields of the report for www.gov.uk, and one of its 37 checks:
+fields of the report for www.gov.uk, and one of its 37 checks. The sample is from another
+scan, so the time differs from the time in the text sample:
 
 ```bash
 npx honeyguide www.gov.uk --json | jq '{site, score, tier, label, coverage, check: .checks[0]}'
@@ -79,8 +80,9 @@ Honeyguide needs Node 24 or later. CI tests it on Node 24 and Node 26. The brows
 ## What Honeyguide tests
 
 Browser agents (ChatGPT agent, Comet from Perplexity, Claude) read the accessibility
-tree, the same layer that screen readers use. A site thus fails for agents where it fails
-for blind users. It also fails in places that accessibility tools do not test:
+tree, the same layer that screen readers use. A barrier in the accessibility tree is then
+a barrier for agents too. A site can also fail in places that accessibility tools do not
+test:
 
 - A WAF blocks the user agents of AI agents, and robots.txt allows them.
 - An app shell renders nothing without JavaScript.
@@ -118,16 +120,16 @@ permission to test. [SECURITY.md](./SECURITY.md) lists what the scanner refuses 
 and the risks that it does not remove.
 
 During a scan, the CLI shows the current step on one line of the terminal: the homepage,
-the other files of the site, then each check by name. The line goes to stderr and only
-when stderr is a terminal, so a pipe, a log file and the `--json` document stay as they
-are. A program gets the same steps from the `onProgress` option of `checkReadiness`
+the other files of the site, then each check by name. The progress line goes to stderr
+only when stderr is a terminal. stdout gets only the report. A program gets the same steps from the `onProgress` option of `checkReadiness`
 ([docs/readiness.md](./docs/readiness.md#progress)).
 
 ### Exit codes
 
 The CI gate compares the tier that the report shows, and the readable floor below is
 part of that tier. `--fail-on=struggling` thus never fails a report that shows
-`operable`. Give a number in place of a tier name for a score threshold.
+`operable`. Give a number in place of a tier name for a score threshold. Without
+`--fail-on`, the gate is `not-ready`: a site in that tier gives exit code 1.
 
 Each outcome has its own exit code, so a CI job can tell a low score from a site that the
 scanner could not read:
@@ -137,19 +139,19 @@ scanner could not read:
 | 0    | The scan finished and the `--fail-on` gate passed.                                                                           |
 | 1    | The `--fail-on` gate failed, or the score is lower than the score of the `--baseline` report. For `verify`: the check fails. |
 | 2    | A wrong argument, or a target that Honeyguide does not scan (a private address).                                             |
-| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage.                                              |
+| 20   | The site gave no answer: DNS, connection, timeout, or HTTP 429 on the homepage. Also a target that is not a domain or a URL. |
 | 21   | The site blocked the scanner: HTTP 401 or 403, a bot challenge, or a consent or login page on another site. No score.        |
 | 22   | The scan did not finish: the deadline, a budget, or an internal error.                                                       |
 | 130  | The user stopped the scan with Ctrl-C (SIGINT).                                                                              |
 
-Codes 20 to 22 and 130 print the reason and the error code on stderr, and print no
-report. The one exception is a `--dom` phase that a limit stops: the command then prints
+Codes 20 to 22 and 130 print the reason on stderr, and the error code when the error has
+one. They print no report. The one exception is a `--dom` phase that a limit stops: the command then prints
 the report with `dom.stopped`, and the exit code is 22. 130 is 128 plus the signal
 number, the code that a shell gives for a command that SIGINT stops.
 
-With `--json`, stdout holds one JSON document and nothing else, whatever the exit code.
+With `--json`, stdout gets one JSON document and nothing else, whatever the exit code.
 Codes 0 and 1 give the report, and so does code 22 after a `--dom` phase that a limit
-stopped. Each other code gives an error document, and stderr keeps the text for a person.
+stopped. Each other code gives an error document, and stderr gets the text for a person.
 This is the error document for a private address, with exit code 2:
 
 ```bash
@@ -215,8 +217,8 @@ passes in part. A check that fails has the level `error` when its impact is high
 `warning` when it is not. A check that passes in part has the level `note`. With `--dom`,
 the log also has one result for each element that breaks a DOM rule, with the CSS path of
 the element as a logical location. For one rule, the log lists 100 elements at most, and
-stops when the paths have 16,384 characters. A notification says how many elements the
-page has.
+stops when the paths have 16,384 characters. When the log cuts the list, a notification
+gives the full count.
 
 A finding is about a URL, and not about a file of your repository. Each location is a
 URI relative to the origin of the site, such as `./` for the homepage, and
@@ -257,7 +259,7 @@ output states the request count.
 | 130      | The user stopped the command.                                         |
 
 `verify` takes `--json`, `--timeout`, `--deadline`, `--no-ua-probes` and
-`--allow-private-addresses`. With `--json`, stdout holds one document with `site`,
+`--allow-private-addresses`. With `--json`, stdout gets one document with `site`,
 `finalUrl`, `check` (as in the report) and `requestsMade`, or the error document above.
 To scan a site that has the host name `explain` or `verify`, give it as a URL:
 `honeyguide https://verify`.
@@ -297,9 +299,10 @@ The score is from 0 to 100 and has three parts:
 - Emerging (up to +5): credit for standards that are too new to require.
 
 The score gives a tier: `agent-ready`, `operable`, `struggling` or `not-ready`. One rule
-changes the tier, the readable floor. A site that an agent can reach and that the server
-renders is never below `operable`, also when it has little metadata and no protocol
-surfaces. A tier describes what agents can do, and an agent can use a site that it can
+changes the tier, the readable floor. A site is never below `operable` when these checks
+pass: `http-accessibility`, `agent-ua-reachability`, `redirect-hygiene`, and
+`server-rendered-content` (pass or partial). This is also true when the site has little
+metadata and no protocol surfaces. A tier describes what agents can do, and an agent can use a site that it can
 read. Hacker News is an example.
 
 Each check reports an `impact` (`high`, `medium` or `low`), the audiences that it
@@ -313,7 +316,7 @@ Some checks that a crawler does not do:
 
 - **Measured reachability.** The scanner fetches your homepage with the user agents of
   five agents that fetch for a person (ChatGPT-User, Claude-User, Perplexity-User,
-  Google-Agent and Meta-ExternalFetcher), and compares each answer with a baseline fetch.
+  Google-Agent and meta-externalfetcher), and compares each answer with a baseline fetch.
   An allow rule in robots.txt has no effect if the WAF answers 403 to the same user
   agents. The requests do not come from the IP addresses of those providers.
 - **Sample of interior pages.** This finds a site where the server renders only the
@@ -349,8 +352,9 @@ document (in a browser, in jsdom or in Playwright) and report the nodes with a b
 import { scanDom } from 'honeyguide';
 
 const results = scanDom(document); // synchronous, no network
-for (const v of results.violations) {
-  console.log(v.honeyguide.agentImpact, v.id, v.nodes[0].target, v.honeyguide.remediation);
+for (const violation of results.violations) {
+  const { agentImpact, remediation } = violation.honeyguide;
+  console.log(agentImpact, violation.id, violation.nodes[0].target, remediation);
 }
 ```
 
@@ -402,11 +406,12 @@ optional peer dependency, and the package does not contain it.
 
 ## Validated against real agents
 
-The maintainers tested each DOM rule on a corpus of real browser-agent runs on more than
-100 live e-commerce sites (324 DOM snapshots of full purchase tasks). After that test,
-the maintainers removed one rule, which reported more than 1,000 findings on a page of
-stores where the agent completed the task. They changed two more rules to needs-review
-and kept the others.
+The maintainers tested each DOM rule on a corpus of real browser-agent runs on 108 live
+e-commerce sites (324 DOM snapshots of purchase attempts). After a corpus scan of 85
+store homepages, the maintainers removed one rule that gave more than 1,000 findings on
+one page. On the agent
+runs, `disclosure-missing-expanded` reports needs-review, and `input-missing-autocomplete`
+reports a violation only in checkout and address forms.
 [docs/validation.md](./docs/validation.md) gives the method. A new rule must pass the
 same test: evidence of the behavior of a real agent.
 
@@ -420,8 +425,9 @@ with scripts off. On 56 real pages it gives the findings that Chrome gives for t
 bytes, except for 1 finding on 1 page. It follows an `@import` rule in a sheet of the
 page, and not in an imported sheet.
 
-A sheet that the scan could not read stays in `dom.unreadStyleSheets`: a control that
-such a sheet hides is still reported, and a pointer cursor from such a sheet is not seen.
+`dom.unreadStyleSheets` is the number of sheets that the scan could not read. The scan
+still reports a control that such a sheet hides, and it does not see a pointer cursor from
+such a sheet.
 A sheet that a script loads is not read. For the page as a user gets it, load
 `honeyguide/browser-bundle` in a browser.
 
@@ -453,7 +459,7 @@ The final test is a real agent that does the tasks of your site.
 
 Rule proposals, reports of a false positive and new readiness checks are welcome. Give a
 URL with a report of a wrong result; the maintainers reproduce each one. See
-[CONTRIBUTING.md](./CONTRIBUTING.md): a new check or rule is one small PR. The roadmap is
+[CONTRIBUTING.md](./CONTRIBUTING.md) for the steps of a new check or rule. The roadmap is
 in [ROADMAP.md](./ROADMAP.md).
 
 ```bash
@@ -465,5 +471,5 @@ npm run check   # typecheck, lint, format check, unused code, tests
 
 MIT, see [LICENSE](./LICENSE). Built by
 [AccessibilityChecker.org](https://www.accessibilitychecker.org).
-axe-core is an optional peer dependency used only by the `honeyguide/axe` adapter. It is
-not bundled, forked, or modified.
+axe-core is an optional peer dependency. Only the `honeyguide/axe` adapter uses it. The
+package does not contain axe-core and does not change it.
