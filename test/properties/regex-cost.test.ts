@@ -53,13 +53,11 @@ function collectPatterns(repoRoot: string): FoundPattern[] {
     new Visitor({
       Literal(node) {
         if (!('regex' in node) || node.raw === null) return;
-        const compiled = compile(node.raw);
-        if (compiled === null) return;
         patterns.push({
           file: relative(repoRoot, file),
           line: text.slice(0, node.start).split('\n').length,
           source: node.raw,
-          regex: compiled,
+          regex: compile(node.raw),
         });
       },
     }).visit(parsed.program);
@@ -67,17 +65,13 @@ function collectPatterns(repoRoot: string): FoundPattern[] {
   return patterns;
 }
 
-function compile(literal: string): RegExp | null {
+function compile(literal: string): RegExp {
   const lastSlash = literal.lastIndexOf('/');
   const body = literal.slice(1, lastSlash);
   // The global and sticky flags carry `lastIndex` between calls, which would
   // make repeated measurement meaningless. Behaviour under stress is the same.
   const flags = literal.slice(lastSlash + 1).replace(/[gy]/g, '');
-  try {
-    return new RegExp(body, flags);
-  } catch {
-    return null;
-  }
+  return new RegExp(body, flags);
 }
 
 /** Characters every pattern is stressed with, whatever it looks like. */

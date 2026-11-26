@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
+import { UrlRefusedError } from '../../src/errors.js';
 import { classifyAddressText } from '../../src/net/ip.js';
 import { UrlPolicy } from '../../src/net/url-policy.js';
 import { stubResolver } from '../support/net.js';
@@ -117,19 +118,22 @@ describe('property: an IPv4 address classifies the same however it is wrapped', 
     }
     assert.ok(candidates.length > 50, `only ${candidates.length} candidates built`);
 
+    // Only a refusal for the address meets the requirement. Each other outcome,
+    // a crash in the policy included, goes in the list.
     const allowed: string[] = [];
     for (const url of candidates) {
       try {
         await policy.assertAllowed(url);
         allowed.push(url);
-      } catch {
-        // Refused, which is the requirement.
+      } catch (error) {
+        if (error instanceof UrlRefusedError && error.reason === 'non-public-address') continue;
+        allowed.push(`${url} (${String(error)})`);
       }
     }
     assert.deepEqual(
       allowed,
       [],
-      `the policy allowed addresses it refuses bare:\n  ${allowed.join('\n  ')}`,
+      `the policy did not refuse addresses that it refuses bare:\n  ${allowed.join('\n  ')}`,
     );
   });
 

@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'vitest';
 
+import { BudgetExceededError, TargetUnreachableError } from '../../src/errors.js';
 import { TIERS, checkReadiness } from '../../src/readiness/index.js';
 import type { ReadinessReport } from '../../src/readiness/types.js';
 import { GOOD_ROUTES, MINIMAL_HOME, RICH_HOME } from '../support/fixtures.js';
@@ -60,10 +61,13 @@ async function scanAt(routes: Routes, maxRequests: number): Promise<ReadinessRep
       uaProbes: false,
       maxRequests,
     });
-  } catch {
+  } catch (error) {
     // Below the measurable threshold the scan is refused outright, which is a
-    // stricter answer than the property asks for.
-    return null;
+    // stricter answer than the property asks for. Each other error is a crash.
+    if (error instanceof BudgetExceededError || error instanceof TargetUnreachableError) {
+      return null;
+    }
+    throw error;
   }
 }
 

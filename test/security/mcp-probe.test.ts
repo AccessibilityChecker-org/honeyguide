@@ -208,7 +208,7 @@ describe('MCP probe: endpoint trust boundary', () => {
     await scanRoutes('https://store.example', routes, {
       probe: true,
       probeEndpointHosts: ['partner.test'],
-      fetch: fetchWith(async (url: string, init: RequestInit) => {
+      fetch: fetchWith(async (url: string, init) => {
         contacted.push(url);
         return routed(url, init);
       }),
@@ -230,7 +230,7 @@ describe('MCP probe: endpoint trust boundary', () => {
     };
     const report = await scanRoutes('https://store.example', routes, {
       probe: true,
-      fetch: fetchWith(async (url: string, init: RequestInit) => {
+      fetch: fetchWith(async (url: string, init) => {
         contacted.push(url);
         const { fetch: routed } = await import('../support/readiness.js').then((module) =>
           module.routedFetch(routes),

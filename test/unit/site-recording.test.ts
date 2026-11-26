@@ -555,6 +555,31 @@ describe('site recording: the other documents and the headers', () => {
     });
   });
 
+  it('masks each IP address in a JSON document, and keeps its length', () => {
+    // An echo service returns the request headers, with the address of the
+    // person who recorded the site.
+    const echo = JSON.stringify({
+      headers: {
+        'X-Forwarded-For': '3fff:1234:5678:0:abcd:ef01:2345:6789',
+        'X-Real-Ip': '198.51.100.7',
+        Via: '1.1 proxy (203.0.113.9, ::ffff:203.0.113.9)',
+      },
+      origin: '2001:db8:1234::abcd, 198.51.100.7',
+      note: 'Seen at host:203.0.113.9.',
+      time: '12:30:00',
+    });
+    assert.deepEqual(JSON.parse(cleanBody(exchange(`${SITE}/headers`, echo))), {
+      headers: {
+        'X-Forwarded-For': '0xxx:0000:0000:0:xxxx:xx00:0000:0000',
+        'X-Real-Ip': '000.00.000.0',
+        Via: '1.1 proxy (000.0.000.0, ::xxxx:000.0.000.0)',
+      },
+      origin: '0000:xx0:0000::xxxx, 000.00.000.0',
+      note: 'Seen at host:000.0.000.0.',
+      time: '12:30:00',
+    });
+  });
+
   it('keeps each string of an OpenAPI document that has a meaning', () => {
     const openapi = JSON.stringify({
       swagger: '2.0',

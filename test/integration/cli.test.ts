@@ -394,8 +394,8 @@ describe('CLI: --dom is bounded by the flags the banner promised', () => {
     const deadlineMs = 3_000;
     let domRequestStarted = 0;
     let domRequestWaited = 0;
-    const stalling: typeof fetch = fetchWith(async (url: string, init: RequestInit) => {
-      const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
+    const stalling: typeof fetch = fetchWith(async (url: string, init) => {
+      const agent = init.headers?.['user-agent'] ?? '';
       if (agent.startsWith('Honeyguide-DOM')) {
         domRequestStarted = Date.now();
         return new Promise<Response>((_resolve, reject) => {
@@ -844,7 +844,7 @@ describe('CLI: end to end', () => {
       exit: 20,
       fields: { access: 'unreachable', kind: 'timeout' },
       serve: fetchWith(
-        async (_url: string, init: RequestInit) =>
+        async (_url: string, init) =>
           new Promise<Response>((_resolve, reject) => {
             init.signal?.addEventListener('abort', () => {
               reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
@@ -929,7 +929,7 @@ describe('CLI: end to end', () => {
   });
 
   it('exits 22 when the deadline leaves too little to score', async () => {
-    const onlyHome: typeof fetch = fetchWith(async (url: string, init: RequestInit) => {
+    const onlyHome: typeof fetch = fetchWith(async (url: string, init) => {
       if (new URL(url).pathname === '/') return routedFetch(ROUTES).fetch(url, init);
       return new Promise<Response>((_resolve, reject) => {
         init.signal?.addEventListener('abort', () => {
@@ -1064,8 +1064,8 @@ describe('CLI: an abort (SIGINT)', () => {
     const routed = routedFetch(ROUTES).fetch;
     let sentAfterAbort = 0;
     let stoppedBy: unknown;
-    currentFetch = fetchWith(async (url: string, init: RequestInit) => {
-      const agent = (init.headers as Record<string, string> | undefined)?.['user-agent'] ?? '';
+    currentFetch = fetchWith(async (url: string, init) => {
+      const agent = init.headers?.['user-agent'] ?? '';
       if (controller.signal.aborted) sentAfterAbort += 1;
       if (at(agent)) {
         controller.abort();

@@ -52,7 +52,7 @@ describe('final origin: the DNS check covers the host where the homepage landed'
   it('resolves each host before the first request to it', async () => {
     const events: string[] = [];
     const routed = originRoutedFetch(TO_WWW);
-    const recording = fetchWith(async (input: string, init: RequestInit) => {
+    const recording = fetchWith(async (input: string, init) => {
       events.push(`request ${new URL(input).hostname}`);
       return routed.fetch(input, init);
     });
@@ -181,7 +181,7 @@ describe('final origin: the active probes after a redirect to another site', () 
   ): Promise<{ hosts: string[]; warnings: readonly string[] }> => {
     const posted = new Set<string>();
     const routed = originRoutedFetch(sites);
-    const recording = fetchWith(async (input: string, init: RequestInit) => {
+    const recording = fetchWith(async (input: string, init) => {
       if (init.method === 'POST') posted.add(new URL(input).host);
       return routed.fetch(input, init);
     });
