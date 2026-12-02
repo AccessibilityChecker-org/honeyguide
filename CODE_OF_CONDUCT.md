@@ -12,7 +12,7 @@ bug.
 
 ## Reporting
 
-Report unacceptable behavior to us by e-mail at `REPLACE-WITH-CONDUCT-ADDRESS`.
+Report unacceptable behavior to us by e-mail at [hello@accessibilitychecker.org](mailto:hello@accessibilitychecker.org).
 We handle each report confidentially and in good faith.
 
 The full text of the Contributor Covenant 2.1 governs enforcement:
