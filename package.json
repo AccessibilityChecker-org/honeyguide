@@ -1,6 +1,6 @@
 {
   "name": "honeyguide",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Agent accessibility for the web: a scored site readiness audit plus element-level DOM rules. Can an AI agent actually find, read, and use your website?",
   "keywords": [
     "accessibility",
@@ -52,7 +52,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "honeyguide": "./bin/honeyguide.js"
+    "honeyguide": "bin/honeyguide.js"
   },
   "files": [
     "dist",

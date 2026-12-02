@@ -8,7 +8,14 @@ change increases the `scoringVersion` of the report.
 
 ## Unreleased
 
+## 1.0.1
+
 ### Fixed
+
+- The `honeyguide` command. In 1.0.0, npm removed the `bin` entry while publishing,
+  because it rejected the path `./bin/honeyguide.js`, so the package installed but
+  `npx honeyguide` had no command to run. The path is now `bin/honeyguide.js`, and the
+  package check fails when `npm publish` would correct `package.json`.
 
 - `examples/webmcp-probe.js` lists tools with `getTools()`, the method in the WebMCP
   spec. It called `listTools()`, which current Chrome does not have, so the probe

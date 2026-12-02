@@ -127,3 +127,26 @@ if (missing.length > 0 || forbidden.length > 0 || danglingMaps.length > 0) {
     `Package contents OK: ${files.length} files, ${manifest.size} bytes packed, all source maps resolve.`,
   );
 }
+
+// `npm publish` normalises package.json as it uploads and DROPS what it judges
+// invalid, with only a warning. 1.0.0 shipped without its `bin` entry that way:
+// npm 11.20 rejected `./bin/honeyguide.js`, so the package installed but
+// `npx honeyguide` had no command. `npm pack` does not apply that normalisation;
+// a dry-run publish does, so ask it, and fail on any correction at all.
+const publishDryRun = execSync('npm publish --dry-run --ignore-scripts 2>&1', {
+  encoding: 'utf8',
+});
+if (/auto-corrected|was invalid and removed/i.test(publishDryRun)) {
+  const corrections = publishDryRun
+    .split('\n')
+    .filter((line) => /warn publish/i.test(line))
+    .join('\n');
+  console.error(`npm publish would change package.json while publishing:\n${corrections}`);
+  console.error('Run "npm pkg fix" and commit the result.');
+  process.exitCode = 1;
+}
+const binFiles = Object.values(pkg.bin ?? {});
+if (binFiles.length === 0) {
+  console.error('package.json declares no bin, so `npx honeyguide` would have nothing to run.');
+  process.exitCode = 1;
+}
