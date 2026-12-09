@@ -6,7 +6,7 @@
  * import. Too much: a stray `.env`, the test build or the corpus data on the registry. Neither
  * shows without this check.
  */
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
@@ -133,9 +133,19 @@ if (missing.length > 0 || forbidden.length > 0 || danglingMaps.length > 0) {
 // npm 11.20 rejected `./bin/honeyguide.js`, so the package installed but
 // `npx honeyguide` had no command. `npm pack` does not apply that normalisation;
 // a dry-run publish does, so ask it, and fail on any correction at all.
-const publishDryRun = execSync('npm publish --dry-run --ignore-scripts 2>&1', {
+// The dry run exits 1 when this version is already on npm, which is the normal state of a
+// pull request that does not change the version. Its warnings come before that error, so
+// read them either way, and fail only on another error.
+const dryRun = spawnSync('npm', ['publish', '--dry-run', '--ignore-scripts'], {
   encoding: 'utf8',
+  shell: process.platform === 'win32',
 });
+const publishDryRun = `${dryRun.stdout ?? ''}${dryRun.stderr ?? ''}`;
+const alreadyPublished = /cannot publish over|previously published|EPUBLISHCONFLICT/i;
+if (dryRun.status !== 0 && !alreadyPublished.test(publishDryRun)) {
+  console.error(`npm publish --dry-run failed:\n${publishDryRun.slice(-2000)}`);
+  process.exitCode = 1;
+}
 if (/auto-corrected|was invalid and removed/i.test(publishDryRun)) {
   const corrections = publishDryRun
     .split('\n')

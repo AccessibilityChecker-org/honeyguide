@@ -18,11 +18,15 @@ change increases the `scoringVersion` of the report.
   `examples/workflows` have workflows to copy.
 - `--json-file=<path>` and `--sarif-file=<path>` write the JSON report and the SARIF log
   to files as well as the format on stdout, so one scan gives all three.
+- After a text report, the CLI prints a README badge with the score (a static shields.io
+  image). The README shows the snippet.
 
 ### Changed
 
 - The release workflow publishes only for a full version tag (`v1.1.0`), so the moving
   major tag of the action (`v1`) does not start a release.
+- Honeyguide runs on Node 22.22 or later (was 24). CI tests Node 22, 24 and 26.
+- docs/comparison.md compares Honeyguide with Cloudflare's isitagentready.com.
 
 ## 1.0.1
 

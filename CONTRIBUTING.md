@@ -68,7 +68,7 @@ npm run format    # apply oxfmt
 npm run dead-code # fallow: unused files, exports and dependencies
 ```
 
-The package and its development tools need Node 24 or later. `.nvmrc` selects Node 26.
+The package runs on Node 22.22 or later. Develop on Node 24 or later: `.nvmrc` selects Node 26.
 
 ### Git hooks
 

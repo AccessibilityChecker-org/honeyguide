@@ -55,6 +55,7 @@ import {
 } from './style-sheets.js';
 import { renderMarkdown } from './markdown.js';
 import { renderSarif } from './sarif.js';
+import { badgeMarkdown } from './badge.js';
 import { printable, printableCopy, toJson } from './terminal.js';
 
 const CATEGORY_LABELS: Readonly<Record<CheckCategory, string>> = {
@@ -478,6 +479,9 @@ function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: R
   if (dom !== null) renderDom(dom, renderer);
   if (change !== null) renderChange(report, change, renderer);
   renderWarnings(report, renderer);
+  output.log('');
+  output.log(`  ${paint(DIM, 'Add this badge to your README (run the scan again to update it):')}`);
+  output.log(`  ${badgeMarkdown(report.score, report.tier)}`);
   output.log('');
 }
 
