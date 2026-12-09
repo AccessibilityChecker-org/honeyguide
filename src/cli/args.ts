@@ -3,6 +3,9 @@
  * the tier that the report shows, the readable floor included. Only a number compares the score.
  */
 
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
 import { InvalidArgumentError } from '../errors.js';
 import { CHECK_DEFINITIONS } from '../readiness/checks/registry.js';
 import { TIER_ORDER, tierRank } from '../readiness/index.js';
@@ -39,6 +42,10 @@ export interface ParsedArgs {
   readonly gate: Gate;
   /** The path of the `--baseline` report. */
   readonly baseline: string | undefined;
+  /** Where `--json-file` writes the JSON report, as well as stdout. */
+  readonly jsonFile: string | undefined;
+  /** Where `--sarif-file` writes the SARIF log, as well as stdout. */
+  readonly sarifFile: string | undefined;
 }
 
 /** The arguments of `honeyguide explain`. */
@@ -66,7 +73,15 @@ const BOOLEAN_FLAGS = [
   'allow-private-addresses',
 ] as const;
 
-const VALUE_FLAGS = ['fail-on', 'timeout', 'deadline', 'baseline', 'format'] as const;
+const VALUE_FLAGS = [
+  'fail-on',
+  'timeout',
+  'deadline',
+  'baseline',
+  'format',
+  'json-file',
+  'sarif-file',
+] as const;
 
 /** Each tier except the best one, which would fail each scan. */
 const GATEABLE_TIERS = TIER_ORDER.filter((tier) => tier !== 'agent-ready').join(' | ');
@@ -120,6 +135,10 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
   --fail-on=<tier|score>    exit 1 when the result lands in <tier> or worse, or
                             below a numeric score. Tiers: ${GATEABLE_TIERS}
                             (default: not-ready)
+  --json-file=<path>        also write the --json report to a file, whatever the format
+                            on stdout. The file works as a later --baseline
+  --sarif-file=<path>       also write the SARIF log to a file, whatever the format on
+                            stdout
   --baseline=<report.json>  compare with the --json report of an earlier scan, and
                             exit 1 when the score is lower
   --help                    this message
@@ -254,6 +273,8 @@ function scanArgs(target: string, flags: ReadonlyMap<string, string | true>): Pa
     deadlineMs: readMilliseconds(flags.get('deadline'), 'deadline'),
     gate: parseGate(flags.get('fail-on')),
     baseline: baseline === true ? undefined : baseline,
+    jsonFile: readOutputFile(flags.get('json-file'), 'json-file'),
+    sarifFile: readOutputFile(flags.get('sarif-file'), 'sarif-file'),
   };
 }
 
@@ -292,6 +313,15 @@ function readFormat(flags: ReadonlyMap<string, string | true>): Format {
     throw new InvalidArgumentError(`--${named} and --format=${format} name two formats. Use one`);
   }
   return format;
+}
+
+/** A report file must go to a directory that exists: a typo must not cost a scan. */
+function readOutputFile(value: string | true | undefined, name: string): string | undefined {
+  if (value === undefined || value === true) return undefined;
+  if (!existsSync(dirname(resolve(value)))) {
+    throw new InvalidArgumentError(`--${name}: the directory of ${value} does not exist`);
+  }
+  return value;
 }
 
 function readMilliseconds(value: string | true | undefined, name: string): number | undefined {

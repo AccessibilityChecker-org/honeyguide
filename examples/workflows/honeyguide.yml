@@ -1,0 +1,20 @@
+# Copy this file to .github/workflows/honeyguide.yml and change the url.
+name: Agent readiness
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write # to send the findings to code scanning
+
+jobs:
+  honeyguide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: AccessibilityChecker-org/honeyguide@v1
+        with:
+          url: https://example.com
+          fail-on: struggling # fail when the site is struggling or not-ready

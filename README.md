@@ -10,6 +10,27 @@ A site can look open and still stop agents. robots.txt allows the AI user agents
 WAF answers 403 to them. Or the server sends an empty app shell, so an agent without
 JavaScript reads nothing.
 
+## Add to CI in 30 seconds
+
+Save this as `.github/workflows/honeyguide.yml`, with your URL:
+
+```yaml
+name: Agent readiness
+on: { pull_request: {}, push: { branches: [main] } }
+permissions: { contents: read, security-events: write }
+jobs:
+  honeyguide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: AccessibilityChecker-org/honeyguide@v1
+        with: { url: https://example.com, fail-on: struggling }
+```
+
+The job fails when the site is `struggling` or worse, the job summary shows the report,
+and each failed check goes to code scanning. [The action](#the-github-action) lists the
+inputs, and [examples/workflows](./examples/workflows) has a version that scans a
+preview deployment against production.
+
 ## Scan a site
 
 Honeyguide needs Node 24 or later.
@@ -89,6 +110,31 @@ npx honeyguide yoursite.com --sarif > honeyguide.sarif    # a SARIF log
 
 Each outcome has its own exit code, so a job can tell a low score from a site that did not
 answer. [docs/cli.md](./docs/cli.md) lists the exit codes, the options and the formats.
+
+`--json-file=<path>` and `--sarif-file=<path>` write the JSON report and the SARIF log to
+files as well, so one scan gives a readable report, a baseline for the next run and a
+code scanning upload.
+
+### The GitHub Action
+
+`uses: AccessibilityChecker-org/honeyguide@v1` runs one scan with the honeyguide version
+of the action release.
+
+| Input          | Default     | Meaning                                                                                                     |
+| -------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `url`          | (required)  | The site to scan.                                                                                           |
+| `fail-on`      | `not-ready` | Fail in this tier or worse (`operable`, `struggling`, `not-ready`), or below a score. `never` only reports. |
+| `baseline`     |             | The JSON report of an earlier scan. The job fails when the score is lower.                                  |
+| `sarif`        | `true`      | Send the findings to code scanning. Needs `security-events: write`.                                         |
+| `format`       | `markdown`  | The job summary: `markdown` (the full report) or `json` (the score and the failed checks).                  |
+| `node-version` | `24`        | The Node.js version of the scan.                                                                            |
+| `dom`          | `false`     | Also run the DOM rules on the homepage.                                                                     |
+| `ua-probes`    | `true`      | Fetch the homepage with the user agents of AI agents.                                                       |
+| `args`         |             | More flags, for example `--deadline=90000`.                                                                 |
+
+The outputs are `score`, `tier`, `exit-code`, `report-file` (the JSON report) and
+`sarif-file`. Code scanning on a private repository needs GitHub Advanced Security: set
+`sarif: 'false'` without it.
 
 ## Test the page itself
 

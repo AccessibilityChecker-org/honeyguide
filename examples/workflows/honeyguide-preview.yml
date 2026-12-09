@@ -1,0 +1,31 @@
+# Scan each preview deployment, and fail the pull request when its score is lower than
+# the score of production. Change the two URLs: the preview URL often comes from the
+# deployment_status event (Vercel, Netlify and others send one), or from an output of
+# your deploy step.
+name: Agent readiness of the preview
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  honeyguide:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      # The baseline: the JSON report of production.
+      - id: production
+        uses: AccessibilityChecker-org/honeyguide@v1
+        with:
+          url: https://example.com
+          fail-on: never
+          sarif: 'false'
+          format: json
+
+      - uses: AccessibilityChecker-org/honeyguide@v1
+        with:
+          url: ${{ github.event.deployment_status.environment_url }}
+          baseline: ${{ steps.production.outputs.report-file }}
+          sarif: 'false'

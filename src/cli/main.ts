@@ -1,5 +1,7 @@
 /** The `honeyguide` command. `main` returns an exit code, so tests run the command in-process. */
 
+import { writeFile } from 'node:fs/promises';
+
 import { ScanBudget } from '../net/budget.js';
 import { HttpClient } from '../net/http-client.js';
 import type { FetchLike } from '../net/http-client.js';
@@ -280,11 +282,28 @@ async function runScan(
   const change = baseline === null ? null : compareWithBaseline(report, baseline);
   const failures = gateFailures(report, args, change);
 
+  // The files first: a CI step that reads them runs after the process ends.
+  await writeReportFiles(args, report, { dom, change });
   printReport(args.format, report, { dom, change }, renderer);
   if (!args.json) {
     for (const failure of failures) output.error(paint(RED, `  gate failed: ${failure}`));
   }
   return exitCodeOf(failures.length > 0, dom);
+}
+
+/** `--json-file` and `--sarif-file`: the same documents as `--json` and `--sarif`. */
+async function writeReportFiles(
+  args: ParsedArgs,
+  report: ReadinessReport,
+  extras: ReportExtras,
+): Promise<void> {
+  const { dom, change } = extras;
+  if (args.jsonFile !== undefined) {
+    await writeFile(args.jsonFile, `${toJson({ ...report, dom, baseline: change })}\n`);
+  }
+  if (args.sarifFile !== undefined) {
+    await writeFile(args.sarifFile, `${toJson(renderSarif(report, dom))}\n`);
+  }
 }
 
 function printReport(

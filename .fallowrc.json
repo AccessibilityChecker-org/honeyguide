@@ -4,6 +4,7 @@
     "scripts/*.{js,mjs}",
     "tools/*.ts",
     "examples/*.js",
+    "action/*.mjs",
     "test/**/*.test.ts",
     "src/**/*.test.ts"
   ],
