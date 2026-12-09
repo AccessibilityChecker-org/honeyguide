@@ -8,6 +8,22 @@ change increases the `scoringVersion` of the report.
 
 ## Unreleased
 
+## 1.1.0
+
+### Added
+
+- A GitHub Action: `uses: AccessibilityChecker-org/honeyguide@v1`. One scan writes the
+  markdown report to the job summary, sends the findings to code scanning, fails the job
+  below a tier or a baseline, and sets the outputs `score` and `tier`. The README and
+  `examples/workflows` have workflows to copy.
+- `--json-file=<path>` and `--sarif-file=<path>` write the JSON report and the SARIF log
+  to files as well as the format on stdout, so one scan gives all three.
+
+### Changed
+
+- The release workflow publishes only for a full version tag (`v1.1.0`), so the moving
+  major tag of the action (`v1`) does not start a release.
+
 ## 1.0.1
 
 ### Fixed

@@ -130,6 +130,19 @@ URI relative to the origin of the site, such as `./` for the homepage, and
 `originalUriBaseIds.SITE` gives the origin. The message of a result is the evidence of
 the check, which quotes the scanned site.
 
+### Write the report to files as well
+
+```bash
+npx honeyguide yoursite.com --format=markdown \
+  --json-file=report.json --sarif-file=honeyguide.sarif > report.md
+```
+
+`--json-file` and `--sarif-file` write the same documents as `--json` and `--sarif` to a
+file, whatever the format on stdout. One scan then gives a report to read, a JSON report
+for a later `--baseline`, and a log for code scanning. The directory of the file must
+exist: honeyguide checks it before the first request, and exits 2 when it does not. A run
+that gives no report writes no file.
+
 ### The DOM phase in the report
 
 `--dom` reads the homepage HTML and its external style sheets with jsdom, and adds a

@@ -1,0 +1,107 @@
+name: 'Honeyguide agent readiness'
+description: 'Check whether AI agents can find, read and use a website. Fails the job below a tier and reports to code scanning.'
+author: 'AccessibilityChecker.org'
+branding:
+  icon: 'compass'
+  color: 'orange'
+
+inputs:
+  url:
+    description: 'The site to scan: a domain or a URL, for example example.com or https://preview.example.com.'
+    required: true
+  fail-on:
+    description: 'Fail the job when the site lands in this tier or worse (operable, struggling, not-ready), or below this score (0 to 100). "never" only reports.'
+    required: false
+    default: 'not-ready'
+  baseline:
+    description: 'Path of the JSON report of an earlier scan (the report-file output). The job fails when the score is lower.'
+    required: false
+    default: ''
+  sarif:
+    description: 'Upload the findings to GitHub code scanning. Needs "permissions: security-events: write", and GitHub Advanced Security on a private repository.'
+    required: false
+    default: 'true'
+  format:
+    description: 'What the job summary shows: "markdown" (the full report) or "json" (the score and the failed checks; the JSON report is the report-file output either way).'
+    required: false
+    default: 'markdown'
+  node-version:
+    description: 'The Node.js version for the scan. Honeyguide needs Node 24 or later.'
+    required: false
+    default: '24'
+  dom:
+    description: 'Also run the element-level DOM rules on the homepage (installs jsdom).'
+    required: false
+    default: 'false'
+  ua-probes:
+    description: 'Fetch the homepage with the user agents of AI agents, to find a firewall that blocks them. Set "false" for a site behind a firewall you do not control.'
+    required: false
+    default: 'true'
+  args:
+    description: 'More honeyguide flags, for example --deadline=90000.'
+    required: false
+    default: ''
+  version:
+    description: 'The honeyguide version on npm. Empty: the version of this action release.'
+    required: false
+    default: ''
+  cli:
+    description: 'For testing the action itself: the path of a built honeyguide command to run instead of the npm package.'
+    required: false
+    default: ''
+
+outputs:
+  score:
+    description: 'The score, 0 to 100.'
+    value: ${{ steps.scan.outputs.score }}
+  tier:
+    description: 'The tier: agent-ready, operable, struggling or not-ready.'
+    value: ${{ steps.scan.outputs.tier }}
+  exit-code:
+    description: 'The exit code of honeyguide: 0 passed, 1 failed the gate or the baseline, 2 wrong input, 20 no answer, 21 blocked, 22 did not finish.'
+    value: ${{ steps.scan.outputs.exit-code }}
+  report-file:
+    description: 'Path of the JSON report. Keep it as an artifact and pass it as the baseline of a later run.'
+    value: ${{ steps.scan.outputs.report-file }}
+  sarif-file:
+    description: 'Path of the SARIF log.'
+    value: ${{ steps.scan.outputs.sarif-file }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Scan with Honeyguide
+      id: scan
+      shell: bash
+      env:
+        HG_URL: ${{ inputs.url }}
+        HG_FAIL_ON: ${{ inputs.fail-on }}
+        HG_BASELINE: ${{ inputs.baseline }}
+        HG_FORMAT: ${{ inputs.format }}
+        HG_DOM: ${{ inputs.dom }}
+        HG_UA_PROBES: ${{ inputs.ua-probes }}
+        HG_ARGS: ${{ inputs.args }}
+        HG_VERSION: ${{ inputs.version }}
+        HG_CLI: ${{ inputs.cli }}
+      run: node "$GITHUB_ACTION_PATH/action/run.mjs"
+
+    - name: Upload to code scanning
+      if: ${{ always() && inputs.sarif == 'true' && steps.scan.outputs.sarif-file != '' }}
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: honeyguide
+
+    - name: Apply the gate
+      if: ${{ always() }}
+      shell: bash
+      env:
+        HG_EXIT: ${{ steps.scan.outputs.exit-code }}
+      run: |
+        if [ -z "$HG_EXIT" ]; then echo "::error::The scan step gave no exit code."; exit 1; fi
+        exit "$HG_EXIT"

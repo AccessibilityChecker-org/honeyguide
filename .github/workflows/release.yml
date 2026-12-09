@@ -8,9 +8,10 @@ name: Release
 # and registry disagree. Publishing also requires the protected `npm-publish`
 # environment, so a tag alone is not enough to release.
 
+# Only a full version tag publishes. The moving major tag of the GitHub Action (v1) must not.
 on:
   push:
-    tags: ['v*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
 
 permissions:
   contents: read

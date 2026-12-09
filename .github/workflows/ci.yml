@@ -144,3 +144,70 @@ jobs:
       # tsconfig.json, the job stops with "baseline analysis identity is
       # incompatible". Run the same command and commit the result.
       - run: npm run dead-code
+
+  action:
+    name: GitHub Action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # A local site, so the job depends on no site on the internet. The action runs the
+      # command of this commit (the cli input), not the release on npm.
+      - name: Serve a test site
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          printf '<!doctype html><html lang="en"><head><title>Test shop</title></head><body><main><h1>Test shop</h1><p>Shoes, bags and hats, with free returns for thirty days.</p></main></body></html>\n' > "$RUNNER_TEMP/site/index.html"
+          printf 'User-agent: *\nAllow: /\n' > "$RUNNER_TEMP/site/robots.txt"
+          cd "$RUNNER_TEMP/site" && nohup python3 -m http.server 8080 > /dev/null 2>&1 &
+          sleep 2
+      - id: report
+        uses: ./
+        with:
+          url: http://127.0.0.1:8080
+          cli: bin/honeyguide.js
+          fail-on: never
+          sarif: 'false'
+          ua-probes: 'false'
+          args: --allow-private-addresses
+      - name: The outputs are set
+        env:
+          SCORE: ${{ steps.report.outputs.score }}
+          TIER: ${{ steps.report.outputs.tier }}
+          CODE: ${{ steps.report.outputs.exit-code }}
+          REPORT: ${{ steps.report.outputs.report-file }}
+          SARIF: ${{ steps.report.outputs.sarif-file }}
+        run: |
+          echo "score=$SCORE tier=$TIER exit=$CODE"
+          test -n "$SCORE" && test -n "$TIER" && test "$CODE" = 0
+          test -s "$REPORT" && test -s "$SARIF"
+      - id: gate
+        uses: ./
+        continue-on-error: true
+        with:
+          url: http://127.0.0.1:8080
+          cli: bin/honeyguide.js
+          fail-on: '100'
+          sarif: 'false'
+          ua-probes: 'false'
+          args: --allow-private-addresses
+      - name: The gate fails the step
+        env:
+          OUTCOME: ${{ steps.gate.outcome }}
+          CODE: ${{ steps.gate.outputs.exit-code }}
+        run: test "$OUTCOME" = failure && test "$CODE" = 1
+      - id: baseline
+        uses: ./
+        with:
+          url: http://127.0.0.1:8080
+          cli: bin/honeyguide.js
+          baseline: ${{ steps.report.outputs.report-file }}
+          fail-on: never
+          format: json
+          sarif: 'false'
+          ua-probes: 'false'
+          args: --allow-private-addresses
