@@ -28,6 +28,13 @@ change increases the `scoringVersion` of the report.
 - Honeyguide runs on Node 22.22 or later (was 24). CI tests Node 22, 24 and 26.
 - docs/comparison.md compares Honeyguide with Cloudflare's isitagentready.com.
 
+### Documentation
+
+- docs/validation.md and the README describe the 108-store corpus accurately: the agent
+  was a rule-based script in headless Chromium, and most of the 65 runs that did not
+  reach checkout ended because the script did not find a product page. A new section lists
+  the limits of the validation.
+
 ## 1.0.1
 
 ### Fixed
@@ -106,8 +113,8 @@ An optional one-line adapter (`honeyguide/axe`) registers them on an existing ax
 setup; axe-core is an optional peer dependency and is never bundled.
 
 [docs/validation.md](./docs/validation.md) gives the corpus results that set the rule
-set and its severities. The corpus has real browser-agent runs on more than 100 live
-e-commerce sites.
+set and its severities. The corpus has scripted browser-agent runs on 108 live
+e-commerce sites (a rule-based agent, not a language model; corrected in 1.1).
 
 ### Safety
 

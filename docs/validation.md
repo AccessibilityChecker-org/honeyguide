@@ -1,11 +1,16 @@
 # Validating Honeyguide against real AI agents
 
-We compare each DOM rule with the behavior of autonomous agents on live
-sites. This document describes the method and the results.
+We compare each DOM rule with the behavior of browser agents on live sites. This document
+describes the method, the results and the limits.
+
+The agent in these runs was a rule-based script (Playwright, headless Chromium, July 2026).
+It found controls by role and accessible name, as an agent that reads the accessibility tree
+does, but no language model chose its actions. A language-model agent drove the browser on a
+few sites only.
 
 ## The loop
 
-1. A real browser agent tries to buy a product on a live site. The agent harness records
+1. A browser agent tries to buy a product on a live site. The agent harness records
    the outcome (the stage that the agent reached) and saves a DOM snapshot of each page.
 2. Honeyguide scans each saved DOM snapshot.
 3. A tool compares the two results for each run, and puts each run in one of three groups:
@@ -76,17 +81,22 @@ noisy. It does not show that the findings are correct.
 
 ## Deep corpus: 108 stores, from the homepage to the payment page
 
-In a second pass, the checkout agent ran on 108 stores. The agent harness saved the
-rendered DOM at each stage: home, product, cart, checkout and payment. That gave 324
-snapshots with the outcome of each run. The agent reached the payment page on 10 stores
-and stopped at "add to cart" on 65 stores. An accessibility barrier blocked the agent on
-3 stores.
+In a second pass, the scripted checkout agent ran once on each of 108 stores (2026-07-20).
+The agent harness saved the rendered DOM at each stage: home, product, cart, checkout and
+payment. That gave 324 snapshots with the outcome of each run. The agent reached the payment
+page on 10 stores. On 65 stores it did not reach checkout; in most of those runs the script
+never found its way from the homepage to a product page, which is a limit of the script, not
+a finding about the stores. On 3 stores it reached the payment page and found no
+place-order control by role and name; the payment fields of those pages were in a hosted
+iframe, which the scan does not inspect. A bot wall, a CAPTCHA or a technical failure ended
+the other 30 runs.
 
 The comparison with this corpus gave these results:
 
 - **Agreement with the agent harness.** The agent harness recorded an agent-specific
   barrier code in 7 runs. Honeyguide reported a matching rule in each of the 7 runs. This
-  number applies to those 7 runs only. The other runs have no agent-specific code, and
+  number applies to those 7 runs only, and the comparison output of July 2026 is not kept,
+  so it cannot be checked again. The other runs have no agent-specific code, and
   nobody labelled them for a barrier that both tools missed.
 - **Rules that the homepage scan could not test.** `agent-blocking-captcha` reports a
   finding on approximately 10% of the stores (home, product and cart pages), and
@@ -108,6 +118,17 @@ The comparison with this corpus gave these results:
   `pointer-only-interaction` reported almost nothing on the 108 stores. They stay in
   version 1, because canvas apps and drag interfaces exist outside e-commerce. They gave
   no false positive in this corpus.
+
+## Limits of this validation
+
+- One run per store, from one network, on one day, with a headless browser. A bot wall can
+  treat a real browser or another network differently.
+- The agent was a script. A language-model agent recovers from some dead ends that stop a
+  script, and fails in other places.
+- A finding next to a stop is not the cause of the stop. The stores where the script reached
+  the payment page had accessibility failures too.
+- The stores were chosen, not sampled at random: mostly well-known direct-to-consumer
+  brands, more than half on Shopify, and 22 large retailers.
 
 ## What this gives a new rule
 
