@@ -10,6 +10,10 @@ A site can look open and still stop agents. robots.txt allows the AI user agents
 WAF answers 403 to them. Or the server sends an empty app shell, so an agent without
 JavaScript reads nothing.
 
+**Try it without installing:** the free scanner on
+[AccessibilityChecker.org](https://www.accessibilitychecker.org/?utm_source=github&utm_medium=readme&utm_campaign=honeyguide)
+runs these checks in the browser.
+
 ## Add to CI in 30 seconds
 
 Save this as `.github/workflows/honeyguide.yml`, with your URL:
@@ -33,7 +37,7 @@ preview deployment against production.
 
 ## Scan a site
 
-Honeyguide needs Node 24 or later.
+Honeyguide needs Node 22.22 or later. CI tests Node 22, 24 and 26.
 
 ```bash
 npx honeyguide www.gov.uk
@@ -82,6 +86,17 @@ The tiers are `agent-ready`, `operable`, `struggling` and `not-ready`. Some chec
 further than a crawler: the scanner fetches your homepage with the user agents of five
 real agents, samples interior pages, and with `--probe` grades a live MCP server.
 [docs/readiness.md](./docs/readiness.md) gives each check, its weight and the tier rules.
+
+### Show the score in your README
+
+After a text report, the CLI prints a badge with the score, for example:
+
+```markdown
+[![Honeyguide score: 89.5 / 100](https://img.shields.io/badge/honeyguide-89.5%2F100-brightgreen)](https://github.com/AccessibilityChecker-org/honeyguide)
+```
+
+The badge is a static image: run the scan again to update it. The colour follows the tier
+(`agent-ready` green, `operable` yellow-green, `struggling` orange, `not-ready` red).
 
 ## Fix a check
 
@@ -206,6 +221,9 @@ method and the results.
 Honeyguide finds what an agent needs. It does not prove that an agent can finish a task:
 test that with a real agent.
 
+To see where real agents actually get stuck on your site, AccessibilityChecker.org runs
+them for you (a paid service). Honeyguide stays free and open source.
+
 - The DOM rules are static analysis. They do not see event listeners, CSS `:hover` or
   JavaScript at runtime, so some rules report "needs review".
 - The site scan only fetches. It does not see JSON-LD that JavaScript adds.
@@ -215,8 +233,8 @@ test that with a real agent.
 - [docs/readiness.md](./docs/readiness.md): the checks and the scoring.
 - [docs/cli.md](./docs/cli.md): the commands, the formats and the exit codes.
 - [docs/server-config.md](./docs/server-config.md): server config examples for the fixes.
-- [docs/comparison.md](./docs/comparison.md): sample scores and a comparison with
-  Lighthouse.
+- [docs/comparison.md](./docs/comparison.md): sample scores, and how Honeyguide compares
+  with Lighthouse Agentic Browsing and Cloudflare's isitagentready.com.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) and [SPEC.md](./SPEC.md): the design and
   the rule specification.
 

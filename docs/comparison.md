@@ -1,4 +1,4 @@
-# Sample scores and a comparison with Lighthouse
+# Sample scores, and a comparison with Lighthouse and isitagentready.com
 
 ## Sample results
 
@@ -40,6 +40,31 @@ layout shift. The facts below are from the source of Lighthouse 13.3.0.
 
 Lighthouse runs in a browser on one page. Honeyguide runs from a terminal or CI on a site,
 and has the element-level rules too.
+
+## Cloudflare's isitagentready.com
+
+Cloudflare published its Agent Readiness score and the scanner
+[isitagentready.com](https://isitagentready.com/) on 2026-04-17
+([announcement](https://blog.cloudflare.com/agent-readiness/)). The facts below are from
+that post and the scanner's homepage, read on 2026-12-09.
+
+| Area                   | isitagentready.com                                                                                                                                                                                                                                     | Honeyguide                                                                                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What it checks         | Agent standards a site publishes: robots.txt and its AI rules, sitemap, Link headers, Markdown for agents, Content Signals, Web Bot Auth, Agent Skills, API Catalog, OAuth discovery, MCP Server Card, WebMCP. Commerce protocols run and do not count | Most of the same standards (as `ai-crawler-access`, `sitemap`, `markdown-negotiation`, `content-signals`, `web-bot-auth`, `agent-skills`, `api-catalog`, `oauth-discovery`, `mcp-discovery`, `webmcp`, `ucp` and more), plus whether an agent can reach and read the site |
+| Agent user agents      | not stated                                                                                                                                                                                                                                             | `agent-ua-reachability` fetches the homepage as five AI agents, to find a firewall that blocks them                                                                                                                                                                       |
+| Content an agent reads | Markdown negotiation; llms.txt only in a custom scan                                                                                                                                                                                                   | server rendering, interior pages, headings, landmarks, link text, image text, llms.txt and its quality                                                                                                                                                                    |
+| Element level          | not stated: the checks are files, endpoints and headers                                                                                                                                                                                                | 8 DOM rules (`--dom`) that name each element with a barrier                                                                                                                                                                                                               |
+| Scoring                | a level for the site; the weights are not published as far as we found                                                                                                                                                                                 | 0 to 100 with published weights and tier rules ([readiness.md](./readiness.md))                                                                                                                                                                                           |
+| Where it runs          | hosted: the website, an MCP server, and an option of Cloudflare's URL Scanner API                                                                                                                                                                      | anywhere: a CLI, a library, a GitHub Action, SARIF for code scanning, and the `--fail-on` and `--baseline` gates                                                                                                                                                          |
+| Source                 | no public repository of the scanner found                                                                                                                                                                                                              | MIT, this repository                                                                                                                                                                                                                                                      |
+| Live MCP server        | finds the server card                                                                                                                                                                                                                                  | `--probe` opens a session and grades the contract of the server                                                                                                                                                                                                           |
+
+The two tools work well together. isitagentready.com tracks the newest agent standards
+and Cloudflare's own ones closely, and its fixes come as prompts for a coding agent.
+Honeyguide runs in CI on each change, shows its evidence and weights, and adds the
+element-level rules. The DOM rules were compared with recorded runs of a scripted
+browser agent on 108 stores; [validation.md](./validation.md) gives the method and its
+limits. If the two disagree on a site, we want to know: open an issue with both results.
 
 ## What Honeyguide does not test
 
