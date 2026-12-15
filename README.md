@@ -210,13 +210,6 @@ console.log(report.score, report.tier);
 
 The [API reference](./docs/api/README.md) lists each export.
 
-## How the rules were tested
-
-Each DOM rule was compared with scripted purchase attempts on 108 live e-commerce sites
-(324 DOM snapshots, July 2026). The script was a rule-based browser agent, not a language
-model. [docs/validation.md](./docs/validation.md) gives the method, the results and the
-limits.
-
 ## Limits
 
 Honeyguide finds what an agent needs. It does not prove that an agent can finish a task:

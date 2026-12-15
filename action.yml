@@ -26,7 +26,7 @@ inputs:
     required: false
     default: 'markdown'
   node-version:
-    description: 'The Node.js version for the scan. Honeyguide needs Node 24 or later.'
+    description: 'The Node.js version for the scan. Honeyguide needs Node 22.22 or later.'
     required: false
     default: '24'
   dom:
