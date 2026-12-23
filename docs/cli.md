@@ -19,6 +19,7 @@ npx honeyguide yoursite.com --json                # JSON report
 npx honeyguide yoursite.com --format=markdown     # for a coding assistant
 npx honeyguide yoursite.com --sarif               # SARIF 2.1.0, for a CI tool
 npx honeyguide yoursite.com --dom                 # also run the DOM rules on the homepage (needs jsdom 31 or later)
+npx honeyguide yoursite.com --no-badge            # leave out the README badge
 npx honeyguide yoursite.com --probe               # also grade a live MCP server
 npx honeyguide yoursite.com --fail-on=struggling  # exit 1 when struggling or worse
 npx honeyguide yoursite.com --deadline=30000      # limit the time of the full scan
