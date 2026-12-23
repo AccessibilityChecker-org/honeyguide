@@ -30,6 +30,8 @@ export interface ParsedArgs {
   readonly format: Format;
   /** True when `format` is `json`. */
   readonly json: boolean;
+  /** Do not print the README badge after a text report. */
+  readonly noBadge: boolean;
   readonly dom: boolean;
   readonly styleSheets: boolean;
   readonly probe: boolean;
@@ -65,6 +67,7 @@ const VERIFY_FLAGS = ['json', 'no-ua-probes', 'allow-private-addresses', 'timeou
 const BOOLEAN_FLAGS = [
   ...FORMAT_FLAGS,
   'dom',
+  'no-badge',
   'no-style-sheets',
   'probe',
   'probe-cross-origin',
@@ -122,6 +125,7 @@ export const USAGE = `usage: honeyguide <domain-or-url> [options]
                             in part, and with --dom one for each element of a DOM rule
   --dom                     also run the DOM rules against the homepage HTML and its
                             style sheets (needs jsdom 31)
+  --no-badge                leave out the README badge after a text report
   --no-style-sheets         with --dom, do not fetch the style sheets of the page
   --probe                   open a live MCP session and grade its contract
   --probe-cross-origin      let the probe follow MCP endpoints the target names
@@ -262,6 +266,7 @@ function scanArgs(target: string, flags: ReadonlyMap<string, string | true>): Pa
     target,
     format,
     json: format === 'json',
+    noBadge: flags.has('no-badge'),
     dom: flags.has('dom'),
     styleSheets: !flags.has('no-style-sheets'),
     probe: flags.has('probe'),
