@@ -276,6 +276,92 @@ Put the files in the publish directory (Netlify) or the build output directory
   Content-Type: application/json
 ```
 
+### Express
+
+In Express, serve the text file before the static middleware. This example assumes
+`public/llms.txt` contains the site's guidance. The explicit content type makes the
+response independent of filename-to-MIME configuration.
+
+```js
+import express from "express";
+import { readFile } from "node:fs/promises";
+
+const app = express();
+
+app.get("/llms.txt", async (_request, response, next) => {
+  try {
+    const content = await readFile("public/llms.txt", "utf8");
+    response.type("text/plain").send(content);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/", async (request, response, next) => {
+  response.vary("Accept");
+  if (!request.accepts("text/markdown")) return next();
+
+  try {
+    const markdown = await readFile("public/index.md", "utf8");
+    response.type("text/markdown").send(markdown);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.use(express.static("public"));
+app.use((_request, response) => {
+  response.status(404).type("text/plain").send("Not found");
+});
+
+app.listen(3000);
+```
+
+Keep the final 404 handler after the static middleware. Do not add a catch-all that sends
+`index.html` with status 200 for unknown paths. The root handler adds `Vary: Accept`
+before passing an HTML request to the static middleware.
+
+### Next.js (App Router)
+
+Put `llms.txt` and `index.md` in the `public/` directory. Next.js serves public files
+from the site root, so `public/llms.txt` is available at `/llms.txt` with a
+`text/plain` content type.
+
+Use middleware to negotiate Markdown for the homepage and add `Vary: Accept` to both
+the Markdown and HTML responses. This example uses the root middleware convention:
+
+```ts
+import { NextRequest, NextResponse } from "next/server";
+
+export function middleware(request: NextRequest) {
+  if (
+    request.nextUrl.pathname === "/" &&
+    request.headers.get("accept")?.includes("text/markdown")
+  ) {
+    const markdownUrl = request.nextUrl.clone();
+    markdownUrl.pathname = "/index.md";
+    const response = NextResponse.rewrite(markdownUrl);
+    response.headers.set("Vary", "Accept");
+    return response;
+  }
+
+  const response = NextResponse.next();
+  if (request.nextUrl.pathname === "/") {
+    response.headers.set("Vary", "Accept");
+  }
+  return response;
+}
+
+export const config = {
+  matcher: ["/"],
+};
+```
+
+Next.js returns a real 404 for an unmatched route by default. If the app has a catch-all
+route or a middleware rewrite that sends unknown paths to the homepage, remove that
+fallback or call `notFound()` from the catch-all route. A custom `app/not-found.tsx`
+can change the 404 page without changing its status.
+
 ### Shopify
 
 A merchant cannot put a file in the root of a Shopify store. Shopify serves these paths:
@@ -366,6 +452,20 @@ header +Vary Accept
 header @markdown Content-Type "text/markdown; charset=utf-8"
 rewrite @markdown /index.md
 ```
+
+### Express
+
+The Express example in [Files at a fixed path](#express) serves `index.md` when the
+homepage request accepts Markdown. It also sends `Vary: Accept` for the HTML response,
+because the representation depends on that request header.
+
+### Next.js (App Router)
+
+The Next.js middleware example in [Files at a fixed path](#nextjs-app-router) rewrites
+the homepage to the public `index.md` file for Markdown requests. It sends
+`Vary: Accept` for both representations. Keep the matcher limited to the homepage;
+other routes should continue through Next.js routing so missing paths retain their 404
+status.
 
 ### Cloudflare
 
