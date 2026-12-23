@@ -208,6 +208,17 @@ console.log(report.score, report.tier);
 | `honeyguide/browser`        | The entry point for a bundler that targets a browser             |
 | `honeyguide/browser-bundle` | One browser script with no imports                               |
 
+To scan a text file with one URL per line and save the results as CSV:
+
+```bash
+npm run build
+npm run example:list -- sites.txt
+```
+
+The CSV contains the site, score, tier and failed check IDs. If a site cannot be
+scanned, its error code is written in the `failed_checks` column and the next site
+is still processed.
+
 The [API reference](./docs/api/README.md) lists each export.
 
 ## Limits

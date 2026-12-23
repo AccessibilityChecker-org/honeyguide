@@ -100,7 +100,8 @@
     "replay:sites": "npm run tools:build && node build/tools/replay-site-list.js",
     "record:browser-findings": "npm run build && node scripts/record-browser-findings.mjs",
     "prepare": "lefthook install",
-    "prebuild": "node scripts/sync-version.mjs && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
+    "prebuild": "node scripts/sync-version.mjs && node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "example:list": "node examples/scan-list.js"
   },
   "peerDependencies": {
     "axe-core": ">=4.8.0"
