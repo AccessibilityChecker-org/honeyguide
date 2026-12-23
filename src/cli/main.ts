@@ -321,7 +321,7 @@ function printReport(
   } else if (format === 'sarif') {
     renderer.output.log(toJson(renderSarif(report, dom)));
   } else {
-    renderReport(printableCopy(report), { dom: printableCopy(dom), change }, renderer);
+    renderReport(printableCopy(report), { dom: printableCopy(dom), change }, renderer, args.noBadge);
   }
 }
 
@@ -439,7 +439,7 @@ interface ReportExtras {
   readonly change: BaselineChange | null;
 }
 
-function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: Renderer): void {
+function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: Renderer, noBadge = false): void {
   const { output, paint } = renderer;
   const { dom, change } = extras;
   const icon = (status: CheckStatus): string => paint(...STATUS_STYLE[status]);
@@ -479,10 +479,12 @@ function renderReport(report: ReadinessReport, extras: ReportExtras, renderer: R
   if (dom !== null) renderDom(dom, renderer);
   if (change !== null) renderChange(report, change, renderer);
   renderWarnings(report, renderer);
-  output.log('');
-  output.log(`  ${paint(DIM, 'Add this badge to your README (run the scan again to update it):')}`);
-  output.log(`  ${badgeMarkdown(report.score, report.tier)}`);
-  output.log('');
+  if (!noBadge) {
+    output.log('');
+    output.log(`  ${paint(DIM, 'Add this badge to your README (run the scan again to update it):')}`);
+    output.log(`  ${badgeMarkdown(report.score, report.tier)}`);
+    output.log('');
+  }
 }
 
 function renderBuckets(report: ReadinessReport, { output, paint }: Renderer): void {
