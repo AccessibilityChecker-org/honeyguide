@@ -30,4 +30,9 @@ describe('README badge', () => {
       assert.doesNotMatch(run.out.join('\n'), /shields\.io/, format);
     }
   });
+  it('omits the README badge with --no-badge', async () => {
+    const run = await runCli([...CLI_SCAN_ARGS, '--no-badge']);
+    assert.doesNotMatch(run.out.join('\n'), /shields\.io|Add this badge to your README/);
+  });
+
 });
